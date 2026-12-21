@@ -1,0 +1,332 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\CenterHourType;
+use App\Enums\PtCancelPolicy;
+use App\Traits\CreatesWithUniqueCode;
+use App\Traits\UseMedia;
+use App\Utils\Environment;
+use App\Utils\StringUtils;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Spatie\MediaLibrary\HasMedia;
+
+class Center extends BaseModel implements HasMedia
+{
+    use HasFactory, SoftDeletes, UseMedia, CreatesWithUniqueCode;
+
+    protected $collection = 'logo_img';
+
+    protected $guarded = ['id'];
+
+    protected $casts = [
+    ];
+
+    protected $attributes = [
+        'booking_cancel_policy' => PtCancelPolicy::PREVIOUS_DAY,
+    ];
+
+    const BOOKING_CANCEL_HOURS_OPTIONS = [1, 2, 3, 6, 12, 24, 48];
+
+    public function hasBookingCancelPolicy(string $cancelPolicy, ?int $cancelHours): bool
+    {
+        return $this->booking_cancel_policy === $cancelPolicy && $this->booking_cancel_hours === $cancelHours;
+    }
+
+    const NOT_SELECTED_MESSAGE = '선택한 헬스장이 없습니다.';
+
+    const UNUSABLE_MESSAGE = '지금 이용할 수 없는 헬스장입니다.';
+
+    const REQUEST_HEADER = 'X-Center-Id';
+
+    const EARTH_RADIUS_KM = 6371;
+
+    public ?float $distance = null;
+
+    const CHECK_IN_CODE_LENGTH = 32;
+
+    protected static function booted(): void
+    {
+        static::creating(function (Center $center) {
+            if ($center->check_in_code === null) {
+                $center->check_in_code = static::generateCheckInCode();
+            }
+        });
+
+        static::created(function (Center $center) {
+            $center->createDefaultHours();
+            CenterSubscription::createFor($center);
+        });
+    }
+
+    public function registerMediaCollections(): void
+    {
+        $this->addOptimizedMediaCollection('logo_img')->singleFile();
+        $this->addOptimizedMediaCollection('photo_imgs');
+    }
+
+    public function logoImg()
+    {
+        $this->collection = 'logo_img';
+        return $this;
+    }
+
+    public function photoImgs()
+    {
+        $this->collection = 'photo_imgs';
+        return $this;
+    }
+
+    public static function generateCode(): string
+    {
+        return StringUtils::uniqueCode(fn (string $code) => static::withTrashed()->where('code', $code)->exists());
+    }
+
+    public static function generateCheckInCode(): string
+    {
+        return Str::random(static::CHECK_IN_CODE_LENGTH);
+    }
+
+    public static function createWithCode(array $attributes): static
+    {
+        return static::createWithUniqueCode('code', fn () => static::generateCode(), $attributes);
+    }
+
+    public function createDefaultHours(): void
+    {
+        $rows = collect(CenterHourType::getValues())
+            ->flatMap(fn ($type) => collect(CenterHour::DEFAULT_HOURS)->map(fn ($hour) => [...$hour, 'type' => $type]));
+
+        $this->hours()->createMany($rows->all());
+    }
+
+    public function scopeNearest(Builder $query, float $latitude, float $longitude): void
+    {
+        $latitudeColumn = $query->qualifyColumn('latitude');
+        $longitudeColumn = $query->qualifyColumn('longitude');
+        $longitudeScale = cos(deg2rad($latitude));
+
+        $query->orderByRaw("({$latitudeColumn} is null or {$longitudeColumn} is null)")
+            ->orderByRaw(
+                "({$latitudeColumn} - ?) * ({$latitudeColumn} - ?) + ({$longitudeColumn} - ?) * ? * ({$longitudeColumn} - ?) * ?",
+                [$latitude, $latitude, $longitude, $longitudeScale, $longitude, $longitudeScale]
+            )
+            ->orderBy($query->qualifyColumn('name'))
+            ->orderBy($query->qualifyColumn('id'));
+    }
+
+    public function distanceFrom(?float $latitude, ?float $longitude): ?float
+    {
+        if ($latitude === null || $longitude === null || $this->latitude === null || $this->longitude === null) {
+            return null;
+        }
+
+        $latitudeDelta = deg2rad($this->latitude - $latitude);
+        $longitudeDelta = deg2rad($this->longitude - $longitude);
+
+        $haversine = sin($latitudeDelta / 2) ** 2
+            + cos(deg2rad($latitude)) * cos(deg2rad($this->latitude)) * sin($longitudeDelta / 2) ** 2;
+
+        return round(2 * self::EARTH_RADIUS_KM * asin(min(1, sqrt($haversine))), 1);
+    }
+
+    public function setContactAttribute($contact)
+    {
+        $this->attributes['contact'] = StringUtils::extractNumber($contact);
+    }
+
+    public function isUsable(): bool
+    {
+        return $this->subscription->isUsable();
+    }
+
+    public function scopeWhereUsable(Builder $query): void
+    {
+        $query->whereHas('subscription', fn (Builder $subscriptionQuery) => $subscriptionQuery->whereUsable());
+    }
+
+    public function subscription()
+    {
+        return $this->hasOne(CenterSubscription::class);
+    }
+
+    public function owner()
+    {
+        return $this->belongsTo(Owner::class)->withTrashed();
+    }
+
+    public function hours()
+    {
+        return $this->hasMany(CenterHour::class);
+    }
+
+    public function operationHours()
+    {
+        return $this->hasMany(CenterHour::class)->where('type', CenterHourType::OPERATION);
+    }
+
+    public function consultationHours()
+    {
+        return $this->hasMany(CenterHour::class)->where('type', CenterHourType::CONSULTATION);
+    }
+
+    public function todayOperationHour()
+    {
+        return $this->hasOne(CenterHour::class)
+            ->where('type', CenterHourType::OPERATION)
+            ->where('day', Holiday::getWeekdayOf(today()));
+    }
+
+    public function facilities()
+    {
+        return $this->hasMany(CenterFacility::class)->ordered();
+    }
+
+    public function centerTrainers()
+    {
+        return $this->hasMany(CenterTrainer::class);
+    }
+
+    public function trainers()
+    {
+        return $this->belongsToMany(Trainer::class, 'center_trainers', 'center_id', 'trainer_id')
+            ->withPivot('status', 'joined_on')
+            ->withTimestamps();
+    }
+
+    public function centerUsers()
+    {
+        return $this->hasMany(CenterUser::class);
+    }
+
+    public function membershipProducts()
+    {
+        return $this->hasMany(MembershipProduct::class);
+    }
+
+    public function ptProducts()
+    {
+        return $this->hasMany(PtProduct::class);
+    }
+
+    public function exercises()
+    {
+        return $this->belongsToMany(Exercise::class, 'center_exercises', 'center_id', 'exercise_id')->withTimestamps();
+    }
+
+    public function addExercises(Collection $exerciseIds): void
+    {
+        $now = now();
+
+        DB::table('center_exercises')->insertOrIgnore(
+            $exerciseIds->map(fn ($exerciseId) => (int) $exerciseId)->unique()->map(fn (int $exerciseId) => [
+                'center_id' => $this->id,
+                'exercise_id' => $exerciseId,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ])->values()->all()
+        );
+    }
+
+    public function tossKey()
+    {
+        return $this->hasOne(CenterTossKey::class);
+    }
+
+    public function checkIns()
+    {
+        return $this->hasMany(CheckIn::class);
+    }
+
+    public function availabilities()
+    {
+        return $this->hasMany(Availability::class);
+    }
+
+    public function ptBookings()
+    {
+        return $this->hasMany(PtBooking::class);
+    }
+
+    public function consultations()
+    {
+        return $this->hasMany(Consultation::class);
+    }
+
+    public function conversations()
+    {
+        return $this->hasMany(Conversation::class);
+    }
+
+    public function notices()
+    {
+        return $this->hasMany(Notice::class);
+    }
+
+    public function inquiries()
+    {
+        return $this->hasMany(Inquiry::class);
+    }
+
+    public function receivesAppPayment(): bool
+    {
+        return !Environment::isProd() || $this->tossKey !== null;
+    }
+
+    public function isPointEnabled(): bool
+    {
+        return (int) $this->is_point_enabled === 1;
+    }
+
+    public function canEnablePoint(): bool
+    {
+        return $this->receivesAppPayment();
+    }
+
+    public function getPaymentTossKeyId(): ?int
+    {
+        return Environment::isProd() ? $this->tossKey->id : null;
+    }
+
+    public function hasBeacon(): bool
+    {
+        return $this->beacon_uuid !== null;
+    }
+
+    public function getBeaconRejectedMessage(string $beaconUuid, ?int $beaconMajor): ?string
+    {
+        if (!$this->hasBeacon()) {
+            return '지금 헬스장에 체크인 비콘이 없습니다.';
+        }
+
+        $isSameUuid = Str::upper($beaconUuid) === Str::upper($this->beacon_uuid);
+        $isSameMajor = $this->beacon_major === null || ($beaconMajor !== null && $beaconMajor === (int) $this->beacon_major);
+
+        if (!$isSameUuid || !$isSameMajor) {
+            return '지금 헬스장의 비콘이 아닙니다.';
+        }
+
+        return null;
+    }
+
+    public static function isBeaconTaken(?string $beaconUuid, ?int $beaconMajor, int $exceptCenterId): bool
+    {
+        if ($beaconUuid === null) {
+            return false;
+        }
+
+        return static::withTrashed()
+            ->whereKeyNot($exceptCenterId)
+            ->where('beacon_uuid', $beaconUuid)
+            ->when(
+                $beaconMajor !== null,
+                fn (Builder $query) => $query->where(fn (Builder $majorQuery) => $majorQuery->whereNull('beacon_major')->orWhere('beacon_major', $beaconMajor)),
+            )
+            ->exists();
+    }
+}

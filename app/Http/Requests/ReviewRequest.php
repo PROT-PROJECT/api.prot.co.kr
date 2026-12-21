@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Http\Requests;
+
+use App\Models\Review;
+
+class ReviewRequest extends BaseFormRequest
+{
+    public function index()
+    {
+        if ($this->isAdmin) {
+            return [
+                'center_id' => ['nullable', 'integer'],
+                'trainer_id' => ['nullable', 'integer'],
+                'is_private' => ['nullable', 'boolean'],
+                'is_reported' => ['nullable', 'boolean'],
+                'word' => ['nullable', 'string', 'max:500'],
+                'started_at' => ['nullable', 'date'],
+                'ended_at' => ['nullable', 'date', 'after_or_equal:started_at'],
+                'order_by' => ['nullable', 'in:id,report_count,created_at'],
+                'order_direction' => ['nullable', 'in:asc,desc'],
+                'per_page' => ['nullable', 'integer', 'min:1'],
+            ];
+        }
+
+        return [
+            'per_page' => ['nullable', 'integer', 'min:1'],
+        ];
+    }
+
+    public function update()
+    {
+        if ($this->isAdmin) {
+            return [
+                'content' => ['required', 'string', 'max:' . Review::MAX_LENGTH],
+                'reply' => ['nullable', 'string', 'max:' . Review::MAX_LENGTH],
+                'is_private' => ['required', 'boolean'],
+            ];
+        }
+
+        return [];
+    }
+
+    public function destroy()
+    {
+        if ($this->isAdmin) {
+            return [
+                'ids' => ['required', 'array'],
+                'ids.*' => ['required', 'integer'],
+            ];
+        }
+
+        return [];
+    }
+
+    public function rules(): array
+    {
+        return parent::rules();
+    }
+}

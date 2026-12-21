@@ -1,0 +1,1010 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\CenterTrainerStatus;
+use App\Enums\LessonStatus;
+use App\Enums\PaymentStatus;
+use App\Enums\PtBookingStatus;
+use App\Models\Center;
+use App\Models\CenterUser;
+use App\Models\CenterTrainer;
+use App\Models\Lesson;
+use App\Models\Owner;
+use App\Models\Payment;
+use App\Models\PtBooking;
+use App\Models\PtProduct;
+use App\Models\PtTicket;
+use App\Models\Trainer;
+use App\Models\TrainerUser;
+use App\Models\User;
+use App\Utils\Constants;
+use Carbon\Carbon;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Tests\BaseTestCase;
+
+class CenterTrainersTest extends BaseTestCase
+{
+    private Center $gangnam;
+
+    private Center $yeoksam;
+
+    private Center $seolleung;
+
+    private Trainer $trainer;
+
+    private CenterTrainer $gangnamCenterTrainer;
+
+    private CenterTrainer $seolleungCenterTrainer;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $owner = Owner::factory()->create();
+        $this->gangnam = Center::factory()->create(['owner_id' => $owner->id, 'name' => '스트롱핏 강남점', 'code' => 'KS482']);
+        $this->yeoksam = Center::factory()->create(['owner_id' => $owner->id, 'name' => '스트롱핏 역삼점', 'code' => 'YS728']);
+        $this->seolleung = Center::factory()->create(['name' => '짐무드 선릉점', 'code' => 'GM351']);
+
+        $this->trainer = Trainer::factory()->create(['name' => '김민수']);
+        $this->gangnamCenterTrainer = $this->addCenterTrainer($this->trainer, $this->gangnam, CenterTrainerStatus::ACTIVE, 3);
+        $this->seolleungCenterTrainer = $this->addCenterTrainer($this->trainer, $this->seolleung, CenterTrainerStatus::ACTIVE, 2);
+        $this->trainer->update(['center_id' => $this->gangnam->id]);
+
+        $this->actingAs($this->trainer);
+    }
+
+    private function addCenterTrainer(Trainer $trainer, Center $center, string $status, int $addedDaysAgo): CenterTrainer
+    {
+        return CenterTrainer::factory()->create([
+            'center_id' => $center->id,
+            'trainer_id' => $trainer->id,
+            'status' => $status,
+            'joined_on' => today()->subDays($addedDaysAgo)->toDateString(),
+            'created_at' => now()->subDays($addedDaysAgo),
+        ]);
+    }
+
+    private function addCenter(array $data)
+    {
+        return $this->json('post', '/api/trainer/center-trainers', $data);
+    }
+
+    private function deleteCenterTrainer(CenterTrainer $centerTrainer)
+    {
+        return $this->json('delete', "/api/trainer/center-trainers/{$centerTrainer->id}");
+    }
+
+    private function selectCenter(Center $center)
+    {
+        return $this->json('patch', "/api/trainer/centers/{$center->id}/select");
+    }
+
+    private function createLesson(Center $center, Trainer $trainer, ?string $state = null): Lesson
+    {
+        $centerUser = CenterUser::factory()->create(['center_id' => $center->id]);
+        $ptTicket = PtTicket::factory()->create(['center_user_id' => $centerUser->id, 'trainer_id' => $trainer->id]);
+        $factory = Lesson::factory()->for($ptTicket);
+
+        return ($state ? $factory->{$state}() : $factory)->create();
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_근무_센터_목록을_조회할_수_있다()
+    {
+        $this->addCenterTrainer(Trainer::factory()->create(), $this->yeoksam, CenterTrainerStatus::ACTIVE, 1);
+        $deletedCenter = Center::factory()->create();
+        $this->addCenterTrainer($this->trainer, $deletedCenter, CenterTrainerStatus::ACTIVE, 1);
+        $deletedCenter->delete();
+
+        $response = $this->json('get', '/api/trainer/center-trainers')->assertStatus(200);
+
+        $this->assertEquals(
+            [$this->seolleungCenterTrainer->id, $this->gangnamCenterTrainer->id],
+            collect($response->json('data'))->pluck('id')->all()
+        );
+        $response->assertJsonMissingPath('meta');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_퇴사_처리된_센터를_근무_센터_목록에서_볼_수_없다()
+    {
+        $resigned = $this->addCenterTrainer($this->trainer, $this->yeoksam, CenterTrainerStatus::RESIGNED, 1);
+        $this->seolleungCenterTrainer->update(['status' => CenterTrainerStatus::ON_LEAVE]);
+
+        $ids = collect($this->json('get', '/api/trainer/center-trainers')->assertStatus(200)->json('data'))->pluck('id');
+
+        $this->assertNotContains($resigned->id, $ids);
+        $this->assertContains($this->seolleungCenterTrainer->id, $ids);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 데이터에서_근무_센터_이름을_조회할_수_있다()
+    {
+        $items = $this->json('get', '/api/trainer/center-trainers')->assertStatus(200)->json('data');
+
+        $this->assertEquals(['짐무드 선릉점', '스트롱핏 강남점'], collect($items)->pluck('center.name')->all());
+
+        $this->assertArrayNotHasKey('code', $items[0]['center']);
+        $this->assertArrayNotHasKey('business_number', $items[0]['center']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 데이터에서_소속_상태와_입사일을_조회할_수_있다()
+    {
+        $this->seolleungCenterTrainer->update(['status' => CenterTrainerStatus::ON_LEAVE]);
+
+        $items = $this->json('get', '/api/trainer/center-trainers')->assertStatus(200)->json('data');
+
+        $this->assertEquals(CenterTrainerStatus::ON_LEAVE, $items[0]['status']);
+        $this->assertEquals(today()->subDays(2)->toDateString(), $items[0]['joined_on']);
+        $this->assertEquals(CenterTrainerStatus::ACTIVE, $items[1]['status']);
+        $this->assertEquals(today()->subDays(3)->toDateString(), $items[1]['joined_on']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_헬스장_코드로_근무_센터를_추가할_수_있다()
+    {
+        $response = $this->addCenter(['code' => 'YS728'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.center_id', $this->yeoksam->id)
+            ->assertJsonPath('data.trainer_id', $this->trainer->id)
+            ->assertJsonPath('data.center.name', '스트롱핏 역삼점');
+
+        $rows = CenterTrainer::query()->where('center_id', $this->yeoksam->id)->where('trainer_id', $this->trainer->id)->get();
+        $this->assertCount(1, $rows);
+        $this->assertEquals(CenterTrainerStatus::ACTIVE, $rows->first()->status);
+        $this->assertEquals(today()->toDateString(), $rows->first()->joined_on);
+        $this->assertEquals($rows->first()->id, $response->json('data.id'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_소문자로_넣은_코드로도_추가할_수_있다()
+    {
+        $this->addCenter(['code' => 'ys728'])->assertStatus(200)->assertJsonPath('data.center_id', $this->yeoksam->id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_검색한_센터를_그_센터의_코드로_추가할_수_있다()
+    {
+        $this->addCenter(['center_id' => $this->yeoksam->id, 'code' => 'YS728'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.center_id', $this->yeoksam->id);
+
+        $this->assertEquals(
+            CenterTrainerStatus::ACTIVE,
+            CenterTrainer::query()->where('center_id', $this->yeoksam->id)->where('trainer_id', $this->trainer->id)->value('status')
+        );
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_검색한_센터를_다른_센터의_코드로_추가할_수_없다()
+    {
+        Center::factory()->create(['name' => '바디랩 삼성점', 'code' => 'BL905']);
+
+        $this->addCenter(['center_id' => $this->yeoksam->id, 'code' => 'BL905'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '선택하신 헬스장의 가입 코드가 아닙니다.');
+
+        $this->assertEquals(2, CenterTrainer::query()->where('trainer_id', $this->trainer->id)->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_코드_없이_고른_센터만으로_추가할_수_없다()
+    {
+        $this->addCenter(['center_id' => $this->yeoksam->id])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('code');
+
+        $this->assertFalse(CenterTrainer::query()->where('center_id', $this->yeoksam->id)->exists());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_첫_근무_센터를_추가하면_지금_센터가_그_센터가_된다()
+    {
+        $newTrainer = Trainer::factory()->create(['center_id' => null]);
+
+        $this->actingAs($newTrainer)->addCenter(['code' => 'KS482'])->assertStatus(200);
+
+        $this->assertEquals($this->gangnam->id, $newTrainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_지금_센터가_있으면_추가해도_지금_센터가_바뀌지_않는다()
+    {
+        $this->addCenter(['code' => 'YS728'])->assertStatus(200);
+
+        $this->assertEquals($this->gangnam->id, $this->trainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_없는_코드로_추가할_수_없다()
+    {
+        $this->addCenter(['code' => 'ZZZZZ'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '헬스장 코드를 다시 확인해주세요.');
+
+        $this->assertEquals(2, CenterTrainer::query()->where('trainer_id', $this->trainer->id)->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_지워진_센터의_코드로_추가할_수_없다()
+    {
+        $this->yeoksam->delete();
+
+        $this->addCenter(['code' => 'YS728'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '헬스장 코드를 다시 확인해주세요.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_없는_센터를_골라_추가할_수_없다()
+    {
+        $this->addCenter(['center_id' => 999999, 'code' => 'YS728'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '선택하신 헬스장의 가입 코드가 아닙니다.');
+
+        $this->yeoksam->delete();
+
+        $this->addCenter(['center_id' => $this->yeoksam->id, 'code' => 'YS728'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '헬스장 코드를 다시 확인해주세요.');
+
+        $this->assertFalse(CenterTrainer::query()->where('center_id', $this->yeoksam->id)->exists());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_이미_근무_중인_센터를_다시_추가할_수_없다()
+    {
+        $this->seolleungCenterTrainer->update(['status' => CenterTrainerStatus::ON_LEAVE]);
+
+        foreach ([['code' => 'KS482'], ['center_id' => $this->seolleung->id, 'code' => 'GM351']] as $data) {
+            $this->addCenter($data)
+                ->assertStatus(403)
+                ->assertJsonPath('message', '이미 근무 중인 헬스장입니다.');
+        }
+
+        $this->assertEquals(CenterTrainerStatus::ON_LEAVE, $this->seolleungCenterTrainer->fresh()->status);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_퇴사_처리된_센터를_다시_추가할_수_없다()
+    {
+        $resigned = $this->addCenterTrainer($this->trainer, $this->yeoksam, CenterTrainerStatus::RESIGNED, 1);
+
+        $this->addCenter(['code' => 'YS728'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '퇴사 처리된 헬스장입니다. 대표님께 문의해주세요.');
+
+        $this->assertEquals(CenterTrainerStatus::RESIGNED, $resigned->fresh()->status);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_코드에_숫자를_보내면_추가할_수_없다()
+    {
+        $this->addCenter(['code' => 0])->assertStatus(422)->assertJsonValidationErrors('code');
+        $this->addCenter(['code' => 12345])->assertStatus(422)->assertJsonValidationErrors('code');
+
+        $this->assertEquals(2, CenterTrainer::query()->where('trainer_id', $this->trainer->id)->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_코드를_비우면_추가할_수_없다()
+    {
+        $this->addCenter([])->assertStatus(422)->assertJsonValidationErrors('code')->assertJsonMissingValidationErrors('center_id');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너가_같은_센터를_동시에_두_번_추가해도_소속은_하나다()
+    {
+        $this->addCenter(['code' => 'YS728'])->assertStatus(200);
+        $this->addCenter(['code' => 'YS728'])->assertStatus(403)->assertJsonPath('message', '이미 근무 중인 헬스장입니다.');
+
+        $this->expectException(UniqueConstraintViolationException::class);
+
+        CenterTrainer::query()->create([
+            'center_id' => $this->yeoksam->id,
+            'trainer_id' => $this->trainer->id,
+            'status' => CenterTrainerStatus::ACTIVE,
+            'joined_on' => today()->toDateString(),
+        ]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_근무_센터를_삭제할_수_있다()
+    {
+        $ptProduct = PtProduct::factory()->create(['center_id' => $this->seolleung->id, 'trainer_id' => $this->trainer->id]);
+        $completedLesson = $this->createLesson($this->seolleung, $this->trainer, 'completed');
+        $trainerUser = TrainerUser::factory()->create(['trainer_id' => $this->trainer->id, 'center_user_id' => $completedLesson->center_user_id]);
+
+        $this->deleteCenterTrainer($this->seolleungCenterTrainer)->assertStatus(200);
+
+        $this->assertDatabaseMissing('center_trainers', ['id' => $this->seolleungCenterTrainer->id]);
+        $this->assertDatabaseHas('pt_products', ['id' => $ptProduct->id, 'deleted_at' => null]);
+        $this->assertDatabaseHas('pt_tickets', ['id' => $completedLesson->pt_ticket_id, 'deleted_at' => null]);
+        $this->assertDatabaseHas('trainer_users', ['id' => $trainerUser->id]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너가_지금_센터를_삭제하면_가장_최근에_추가한_근무_센터가_지금_센터가_된다()
+    {
+        $this->addCenterTrainer($this->trainer, $this->yeoksam, CenterTrainerStatus::ACTIVE, 1);
+        $this->addCenterTrainer($this->trainer, Center::factory()->create(), CenterTrainerStatus::RESIGNED, 0);
+
+        $this->deleteCenterTrainer($this->gangnamCenterTrainer)->assertStatus(200);
+
+        $this->assertEquals($this->yeoksam->id, $this->trainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너가_마지막_근무_센터를_삭제하면_지금_센터가_비워진다()
+    {
+        $this->deleteCenterTrainer($this->seolleungCenterTrainer)->assertStatus(200);
+        $this->deleteCenterTrainer($this->gangnamCenterTrainer)->assertStatus(200);
+
+        $this->assertNull($this->trainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너가_지금_센터가_아닌_센터를_삭제하면_지금_센터는_그대로다()
+    {
+        $this->deleteCenterTrainer($this->seolleungCenterTrainer)->assertStatus(200);
+
+        $this->assertEquals($this->gangnam->id, $this->trainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_다른_트레이너의_소속을_삭제할_수_없다()
+    {
+        $otherCenterTrainer = $this->addCenterTrainer(Trainer::factory()->create(), $this->gangnam, CenterTrainerStatus::ACTIVE, 1);
+
+        $this->deleteCenterTrainer($otherCenterTrainer)
+            ->assertStatus(403)
+            ->assertJsonPath('message', '내 근무 센터만 삭제할 수 있습니다.');
+
+        $this->assertDatabaseHas('center_trainers', ['id' => $otherCenterTrainer->id]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_퇴사_처리된_소속을_삭제할_수_없다()
+    {
+        $resigned = $this->addCenterTrainer($this->trainer, $this->yeoksam, CenterTrainerStatus::RESIGNED, 1);
+
+        $this->deleteCenterTrainer($resigned)
+            ->assertStatus(403)
+            ->assertJsonPath('message', '내 근무 센터만 삭제할 수 있습니다.');
+
+        $this->assertDatabaseHas('center_trainers', ['id' => $resigned->id, 'status' => CenterTrainerStatus::RESIGNED]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_예정된_수업이_있는_센터를_삭제할_수_없다()
+    {
+        $this->createLesson($this->seolleung, $this->trainer);
+        $this->createLesson($this->gangnam, Trainer::factory()->create());
+
+        foreach ([null, 'inProgress'] as $state) {
+            $lesson = $this->createLesson($this->gangnam, $this->trainer, $state);
+
+            $this->deleteCenterTrainer($this->gangnamCenterTrainer)
+                ->assertStatus(403)
+                ->assertJsonPath('message', '예정된 수업이 있는 헬스장은 삭제할 수 없습니다.');
+            $this->assertDatabaseHas('center_trainers', ['id' => $this->gangnamCenterTrainer->id]);
+
+            $lesson->delete();
+        }
+
+        $this->createLesson($this->gangnam, $this->trainer, 'completed');
+        $this->createLesson($this->gangnam, $this->trainer, 'canceled');
+
+        $this->deleteCenterTrainer($this->gangnamCenterTrainer)->assertStatus(200);
+        $this->assertDatabaseMissing('center_trainers', ['id' => $this->gangnamCenterTrainer->id]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_대기_중인_예약_신청이_있는_센터를_삭제할_수_없다()
+    {
+        $bookingOf = fn (Center $center, Trainer $trainer, array $attributes = []) => PtBooking::factory()->create([
+            'center_user_id' => CenterUser::factory()->create(['center_id' => $center->id])->id,
+            'trainer_id' => $trainer->id,
+            ...$attributes,
+        ]);
+        $bookingOf($this->seolleung, $this->trainer);
+        $bookingOf($this->gangnam, Trainer::factory()->create());
+        $pending = $bookingOf($this->gangnam, $this->trainer);
+
+        $this->deleteCenterTrainer($this->gangnamCenterTrainer)
+            ->assertStatus(403)
+            ->assertJsonPath('message', '대기 중인 예약 신청이 있는 헬스장은 삭제할 수 없습니다.');
+        $this->assertDatabaseHas('center_trainers', ['id' => $this->gangnamCenterTrainer->id]);
+
+        $pending->update(['status' => PtBookingStatus::REJECTED]);
+        $bookingOf($this->gangnam, $this->trainer, ['scheduled_started_at' => now()->subHour()->format('Y-m-d H:i:s'), 'scheduled_ended_at' => now()->format('Y-m-d H:i:s')]);
+
+        $this->deleteCenterTrainer($this->gangnamCenterTrainer)->assertStatus(200);
+        $this->assertDatabaseMissing('center_trainers', ['id' => $this->gangnamCenterTrainer->id]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_근무_센터_중에서_지금_센터를_바꿀_수_있다()
+    {
+        $this->selectCenter($this->seolleung)
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $this->trainer->id)
+            ->assertJsonPath('data.center_id', $this->seolleung->id)
+            ->assertJsonPath('data.center.id', $this->seolleung->id);
+
+        $this->assertEquals($this->seolleung->id, $this->trainer->fresh()->center_id);
+
+        $this->gangnamCenterTrainer->update(['status' => CenterTrainerStatus::ON_LEAVE]);
+
+        $this->selectCenter($this->gangnam)->assertStatus(200);
+        $this->assertEquals($this->gangnam->id, $this->trainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_근무하지_않는_센터를_지금_센터로_고를_수_없다()
+    {
+        $this->selectCenter($this->yeoksam)
+            ->assertStatus(403)
+            ->assertJsonPath('message', '근무 중인 헬스장만 선택할 수 있습니다.');
+
+        $this->assertEquals($this->gangnam->id, $this->trainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_퇴사_처리된_센터를_지금_센터로_고를_수_없다()
+    {
+        $this->addCenterTrainer($this->trainer, $this->yeoksam, CenterTrainerStatus::RESIGNED, 1);
+
+        $this->selectCenter($this->yeoksam)
+            ->assertStatus(403)
+            ->assertJsonPath('message', '근무 중인 헬스장만 선택할 수 있습니다.');
+
+        $this->assertEquals($this->gangnam->id, $this->trainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_트레이너_근무_센터_API_를_쓸_수_없다()
+    {
+        $this->actingAs($this->user);
+
+        $this->json('get', '/api/trainer/center-trainers')->assertStatus(401)->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+        $this->addCenter(['code' => 'YS728'])->assertStatus(401);
+
+        $this->assertFalse(CenterTrainer::query()->where('center_id', $this->yeoksam->id)->exists());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 로그인하지_않으면_근무_센터_목록을_조회할_수_없다()
+    {
+        $this->logout();
+
+        $this->json('get', '/api/trainer/center-trainers')->assertStatus(401);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_id가_같은_대표의_센터_가입_코드를_받지_않는다()
+    {
+        $this->assertEquals($this->gangnam->owner_id, $this->trainer->id);
+
+        $rows = $this->actingAs($this->trainer)
+            ->json('get', '/api/trainer/center-trainers')
+            ->assertStatus(200)
+            ->json('data');
+
+        $gangnamRow = collect($rows)->firstWhere('center.id', $this->gangnam->id);
+        $this->assertArrayNotHasKey('code', $gangnamRow['center']);
+        $this->assertArrayNotHasKey('business_number', $gangnamRow['center']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_트레이너_소속_목록을_조회할_수_있다()
+    {
+        $resigned = $this->addCenterTrainer(Trainer::factory()->create(), $this->gangnam, CenterTrainerStatus::RESIGNED, 10);
+
+        $this->actingAs($this->admin, 'admin');
+
+        $response = $this->json('get', '/api/admin/center-trainers')
+            ->assertStatus(200)
+            ->assertJsonCount(3, 'data')
+            ->assertJsonPath('meta.per_page', 10);
+        $this->assertEquals('김민수', collect($response->json('data'))->firstWhere('id', $this->gangnamCenterTrainer->id)['trainer']['name']);
+        $this->assertEquals('스트롱핏 강남점', collect($response->json('data'))->firstWhere('id', $this->gangnamCenterTrainer->id)['center']['name']);
+
+        $this->json('get', '/api/admin/center-trainers', ['center_id' => $this->gangnam->id])->assertStatus(200)->assertJsonCount(2, 'data');
+        $this->json('get', '/api/admin/center-trainers', ['status' => CenterTrainerStatus::RESIGNED])
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $resigned->id);
+
+        $ids = collect($this->json('get', '/api/admin/center-trainers', ['order_by' => 'joined_on', 'order_direction' => 'asc'])->json('data'))->pluck('id');
+        $this->assertEquals([$resigned->id, $this->gangnamCenterTrainer->id, $this->seolleungCenterTrainer->id], $ids->all());
+
+        $this->json('get', '/api/admin/center-trainers', ['order_by' => 'no_such_column'])->assertStatus(422)->assertJsonValidationErrors('order_by');
+        $this->json('get', '/api/admin/center-trainers', ['status' => 'WORKING'])->assertStatus(422);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_트레이너_소속_상세를_조회할_수_있다()
+    {
+        $this->trainer->delete();
+
+        $this->actingAs($this->admin, 'admin')
+            ->json('get', "/api/admin/center-trainers/{$this->gangnamCenterTrainer->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $this->gangnamCenterTrainer->id)
+            ->assertJsonPath('data.center.name', '스트롱핏 강남점')
+            ->assertJsonPath('data.center.code', 'KS482')
+            ->assertJsonPath('data.trainer.name', '김민수');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_소속_상태와_입사일을_수정할_수_있다()
+    {
+        $this->actingAs($this->admin, 'admin')
+            ->json('patch', "/api/admin/center-trainers/{$this->seolleungCenterTrainer->id}", [
+                'status' => CenterTrainerStatus::ON_LEAVE,
+                'joined_on' => '2024-11-02',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', CenterTrainerStatus::ON_LEAVE);
+
+        $centerTrainer = $this->seolleungCenterTrainer->fresh();
+        $this->assertEquals(CenterTrainerStatus::ON_LEAVE, $centerTrainer->status);
+        $this->assertEquals('2024-11-02', $centerTrainer->joined_on);
+
+        $this->json('patch', "/api/admin/center-trainers/{$this->seolleungCenterTrainer->id}", ['status' => 'WORKING', 'joined_on' => '2024-11-02'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('status');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자가_퇴사로_바꾸면_트레이너의_지금_센터를_다시_정한다()
+    {
+        $this->actingAs($this->admin, 'admin')
+            ->json('patch', "/api/admin/center-trainers/{$this->gangnamCenterTrainer->id}", [
+                'status' => CenterTrainerStatus::RESIGNED,
+                'joined_on' => $this->gangnamCenterTrainer->joined_on,
+            ])
+            ->assertStatus(200);
+
+        $this->assertEquals($this->seolleung->id, $this->trainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자도_예정_수업이나_대기_신청이_있는_트레이너를_퇴사로_바꿀_수_없다()
+    {
+        $updateAdmin = fn (string $status) => $this->actingAs($this->admin, 'admin')->json('patch', "/api/admin/center-trainers/{$this->gangnamCenterTrainer->id}", [
+            'status' => $status,
+            'joined_on' => $this->gangnamCenterTrainer->joined_on,
+        ]);
+
+        $lesson = $this->createLesson($this->gangnam, $this->trainer);
+        $updateAdmin(CenterTrainerStatus::RESIGNED)->assertStatus(403)->assertJsonPath('message', '예정된 수업이 있어 퇴사로 바꿀 수 없습니다.');
+        $lesson->update(['status' => LessonStatus::COMPLETED]);
+
+        $this->createAwaitingBooking($this->gangnam, $this->trainer);
+        $updateAdmin(CenterTrainerStatus::RESIGNED)->assertStatus(403)->assertJsonPath('message', '대기 중인 예약 신청이 있어 퇴사로 바꿀 수 없습니다.');
+
+        $this->assertEquals(CenterTrainerStatus::ACTIVE, $this->gangnamCenterTrainer->fresh()->status);
+        $this->assertEquals($this->gangnam->id, $this->trainer->fresh()->center_id);
+
+        $updateAdmin(CenterTrainerStatus::ON_LEAVE)->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_트레이너_소속을_여러_개_삭제할_수_있다()
+    {
+        $otherTrainer = Trainer::factory()->create();
+        $otherCenterTrainer = $this->addCenterTrainer($otherTrainer, $this->yeoksam, CenterTrainerStatus::ACTIVE, 1);
+        $otherTrainer->update(['center_id' => $this->yeoksam->id]);
+
+        $this->actingAs($this->admin, 'admin')
+            ->json('delete', '/api/admin/center-trainers', ['ids' => [$this->gangnamCenterTrainer->id, $otherCenterTrainer->id]])
+            ->assertStatus(200);
+
+        $this->assertDatabaseMissing('center_trainers', ['id' => $this->gangnamCenterTrainer->id]);
+        $this->assertDatabaseMissing('center_trainers', ['id' => $otherCenterTrainer->id]);
+        $this->assertDatabaseHas('center_trainers', ['id' => $this->seolleungCenterTrainer->id]);
+
+        $this->assertEquals($this->seolleung->id, $this->trainer->fresh()->center_id);
+        $this->assertNull($otherTrainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_관리자_소속_API_를_쓸_수_없다()
+    {
+        $this->json('get', '/api/admin/center-trainers')->assertStatus(401)->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+    }
+
+    private function getOwner(): Owner
+    {
+        $owner = $this->gangnam->owner;
+        $owner->update(['center_id' => $this->gangnam->id]);
+
+        return $owner;
+    }
+
+    private function getOwnerTrainers(array $query = [])
+    {
+        return $this->actingAs($this->getOwner())->json('get', '/api/owner/center-trainers', $query);
+    }
+
+    private function updateOwnerTrainer(CenterTrainer $centerTrainer, array $data)
+    {
+        return $this->actingAs($this->getOwner())->json('patch', "/api/owner/center-trainers/{$centerTrainer->id}", ['name' => '김민수', ...$data]);
+    }
+
+    private function deleteOwnerTrainer(CenterTrainer $centerTrainer)
+    {
+        return $this->actingAs($this->getOwner())->json('delete', "/api/owner/center-trainers/{$centerTrainer->id}");
+    }
+
+    private function createGangnamTrainer(string $name, string $status, string $joinedOn): CenterTrainer
+    {
+        $trainer = Trainer::factory()->create(['name' => $name, 'center_id' => $this->gangnam->id]);
+
+        return CenterTrainer::factory()->create(['center_id' => $this->gangnam->id, 'trainer_id' => $trainer->id, 'status' => $status, 'joined_on' => $joinedOn]);
+    }
+
+    private function createAwaitingBooking(Center $center, Trainer $trainer): PtBooking
+    {
+        return PtBooking::factory()->startingAt(today()->addDay()->setTime(19, 0))->create([
+            'center_user_id' => CenterUser::factory()->create(['center_id' => $center->id])->id,
+            'trainer_id' => $trainer->id,
+        ]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_트레이너_숫자_카드와_상태별_인원을_조회할_수_있다()
+    {
+        $this->travelTo(Carbon::parse('2026-11-19 10:00:00'));
+
+        $this->gangnamCenterTrainer->update(['joined_on' => '2026-11-02']);
+        $this->createGangnamTrainer('노수민', CenterTrainerStatus::ON_LEAVE, '2026-10-31');
+        $this->createGangnamTrainer('조현우', CenterTrainerStatus::RESIGNED, '2024-11-02');
+        $this->addCenterTrainer(Trainer::factory()->create(), $this->yeoksam, CenterTrainerStatus::ACTIVE, 1);
+
+        $this->actingAs($this->getOwner())
+            ->json('get', '/api/owner/center-trainers/summary')
+            ->assertStatus(200)
+            ->assertJsonPath('data.total_count', 3)
+            ->assertJsonPath('data.joined_this_month_count', 1)
+            ->assertJsonPath('data.status_counts', [CenterTrainerStatus::ACTIVE => 1, CenterTrainerStatus::ON_LEAVE => 1, CenterTrainerStatus::RESIGNED => 1]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_자기_센터_트레이너_목록을_조회할_수_있다()
+    {
+        $this->gangnamCenterTrainer->update(['joined_on' => '2024-11-02']);
+        $parkJungho = $this->createGangnamTrainer('박정호', CenterTrainerStatus::ACTIVE, '2025-03-01');
+        $leeJiwon = $this->createGangnamTrainer('이지원', CenterTrainerStatus::ACTIVE, '2025-03-01');
+        $this->addCenterTrainer(Trainer::factory()->create(), $this->yeoksam, CenterTrainerStatus::ACTIVE, 1);
+
+        $response = $this->getOwnerTrainers(['per_page' => 2])->assertStatus(200);
+
+        $this->assertEquals([$leeJiwon->id, $parkJungho->id], collect($response->json('data'))->pluck('id')->all());
+        $response->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('data.0.trainer.name', '이지원')
+            ->assertJsonPath('data.0.user_count', 0)
+            ->assertJsonPath('data.0.single_pt_amount', 0);
+
+        $this->getOwnerTrainers(['page' => 2, 'per_page' => 2])->assertStatus(200)->assertJsonPath('data.0.id', $this->gangnamCenterTrainer->id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_상태로_트레이너_목록을_거를_수_있다()
+    {
+        $onLeave = $this->createGangnamTrainer('노수민', CenterTrainerStatus::ON_LEAVE, '2025-01-01');
+        $resigned = $this->createGangnamTrainer('조현우', CenterTrainerStatus::RESIGNED, '2025-01-01');
+
+        $idsOf = fn (string $status) => collect($this->getOwnerTrainers(['status' => $status])->assertStatus(200)->json('data'))->pluck('id')->all();
+
+        $this->assertEquals([$this->gangnamCenterTrainer->id], $idsOf(CenterTrainerStatus::ACTIVE));
+        $this->assertEquals([$onLeave->id], $idsOf(CenterTrainerStatus::ON_LEAVE));
+        $this->assertEquals([$resigned->id], $idsOf(CenterTrainerStatus::RESIGNED));
+
+        $this->getOwnerTrainers(['status' => 'WORKING'])->assertStatus(422);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_이름으로_트레이너를_검색할_수_있다()
+    {
+        $this->createGangnamTrainer('박정호', CenterTrainerStatus::ACTIVE, '2025-01-01');
+
+        $rows = $this->getOwnerTrainers(['word' => '민수'])->assertStatus(200)->json('data');
+
+        $this->assertEquals([$this->gangnamCenterTrainer->id], collect($rows)->pluck('id')->all());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_트레이너_정보와_상태를_수정할_수_있다()
+    {
+        $contact = $this->trainer->contact;
+
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, [
+            'name' => '김민수 코치',
+            'status' => CenterTrainerStatus::ON_LEAVE,
+            'contact' => '01099998888',
+            'email' => 'minsu@gmail.com',
+        ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', CenterTrainerStatus::ON_LEAVE)
+            ->assertJsonPath('data.trainer.name', '김민수 코치');
+
+        $this->assertEquals(['김민수 코치', $contact], [$this->trainer->fresh()->name, $this->trainer->fresh()->contact]);
+        $this->assertEquals(CenterTrainerStatus::ON_LEAVE, $this->gangnamCenterTrainer->fresh()->status);
+        $this->assertEquals(CenterTrainerStatus::ACTIVE, $this->seolleungCenterTrainer->fresh()->status);
+
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => 'WORKING'])->assertStatus(422);
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['name' => '', 'status' => CenterTrainerStatus::ACTIVE])->assertStatus(422);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_예정_수업이_있는_트레이너를_퇴사로_바꿀_수_없다()
+    {
+        foreach ([null, 'inProgress'] as $state) {
+            $lesson = $this->createLesson($this->gangnam, $this->trainer, $state);
+
+            $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => CenterTrainerStatus::RESIGNED])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '예정된 수업이 있어 퇴사로 바꿀 수 없습니다.');
+
+            $this->assertEquals(CenterTrainerStatus::ACTIVE, $this->gangnamCenterTrainer->fresh()->status);
+            $this->assertEquals($this->gangnam->id, $this->trainer->fresh()->center_id);
+
+            $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => CenterTrainerStatus::ON_LEAVE])->assertStatus(200);
+            CenterTrainer::query()->whereKey($this->gangnamCenterTrainer->id)->update(['status' => CenterTrainerStatus::ACTIVE]);
+            $lesson->update(['status' => LessonStatus::COMPLETED]);
+        }
+
+        $this->createLesson($this->seolleung, $this->trainer);
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => CenterTrainerStatus::RESIGNED])->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_퇴사_처리가_잠금을_기다리는_사이_수락된_수업이_생기면_퇴사로_바꾸지_않는다()
+    {
+        $this->changeWhenLocked($this->trainer, fn () => $this->createLesson($this->gangnam, $this->trainer));
+
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => CenterTrainerStatus::RESIGNED])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '예정된 수업이 있어 퇴사로 바꿀 수 없습니다.');
+
+        $this->assertEquals(CenterTrainerStatus::ACTIVE, $this->gangnamCenterTrainer->fresh()->status);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_트레이너_정보를_수정할_때_트레이너_계정_행을_먼저_잡는다()
+    {
+        $lockOrder = $this->recordLockOrder([$this->trainer, $this->gangnamCenterTrainer]);
+
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => CenterTrainerStatus::RESIGNED])->assertStatus(200);
+        $this->assertEquals(['Trainer', 'CenterTrainer'], $lockOrder->all());
+
+        $lockOrder = $this->recordLockOrder([$this->trainer, $this->gangnamCenterTrainer]);
+        $this->deleteOwnerTrainer($this->gangnamCenterTrainer)->assertStatus(200);
+        $this->assertEquals(['Trainer', 'CenterTrainer'], $lockOrder->all());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_대기_중인_예약_신청이_있는_트레이너를_퇴사로_바꿀_수_없다()
+    {
+        $ptBooking = $this->createAwaitingBooking($this->gangnam, $this->trainer);
+
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => CenterTrainerStatus::RESIGNED])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '대기 중인 예약 신청이 있어 퇴사로 바꿀 수 없습니다.');
+
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => CenterTrainerStatus::ON_LEAVE])->assertStatus(200);
+
+        $ptBooking->update(['scheduled_started_at' => today()->subDay()->setTime(19, 0)->format('Y-m-d H:i:s'), 'scheduled_ended_at' => today()->subDay()->setTime(20, 0)->format('Y-m-d H:i:s')]);
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => CenterTrainerStatus::RESIGNED])->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_트레이너를_퇴사로_바꾸면_트레이너의_지금_센터를_옮긴다()
+    {
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => CenterTrainerStatus::RESIGNED])->assertStatus(200);
+
+        $this->assertEquals($this->seolleung->id, $this->trainer->fresh()->center_id);
+        $this->assertEquals(CenterTrainerStatus::RESIGNED, $this->gangnamCenterTrainer->fresh()->status);
+
+        $parkJungho = $this->createGangnamTrainer('박정호', CenterTrainerStatus::ACTIVE, '2025-01-01');
+        $this->updateOwnerTrainer($parkJungho, ['name' => '박정호', 'status' => CenterTrainerStatus::RESIGNED])->assertStatus(200);
+
+        $this->assertNull($parkJungho->trainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_다른_센터_트레이너를_수정할_수_없다()
+    {
+        $yeoksamCenterTrainer = $this->addCenterTrainer(Trainer::factory()->create(['name' => '도현']), $this->yeoksam, CenterTrainerStatus::ACTIVE, 1);
+
+        foreach ([$this->seolleungCenterTrainer, $yeoksamCenterTrainer] as $centerTrainer) {
+            $this->updateOwnerTrainer($centerTrainer, ['name' => '바꾼 이름', 'status' => CenterTrainerStatus::RESIGNED])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '자기 센터 트레이너만 관리할 수 있습니다.');
+
+            $this->assertEquals(CenterTrainerStatus::ACTIVE, $centerTrainer->fresh()->status);
+            $this->assertNotEquals('바꾼 이름', $centerTrainer->trainer->fresh()->name);
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_트레이너를_센터에서_삭제할_수_있다()
+    {
+        $completedLesson = $this->createLesson($this->gangnam, $this->trainer, 'completed');
+        $completedLesson->ptTicket->update(['started_on' => today()->subMonths(6)->toDateString(), 'expired_on' => today()->subDay()->toDateString()]);
+        $payment = Payment::factory()->create(['center_user_id' => $completedLesson->center_user_id, 'trainer_id' => $this->trainer->id, 'pt_ticket_id' => $completedLesson->pt_ticket_id]);
+
+        $this->deleteOwnerTrainer($this->gangnamCenterTrainer)->assertStatus(200);
+
+        $this->assertDatabaseMissing('center_trainers', ['id' => $this->gangnamCenterTrainer->id]);
+        $this->assertNotNull($this->trainer->fresh());
+        $this->assertNotNull($completedLesson->fresh());
+        $this->assertEquals($this->trainer->id, $payment->fresh()->trainer_id);
+
+        $this->assertEquals($this->seolleung->id, $this->trainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_명부에서_지운_회원의_이용권이_남은_트레이너를_삭제할_수_있다()
+    {
+        $owner = $this->getOwner();
+        $centerUser = CenterUser::factory()->create(['center_id' => $this->gangnam->id]);
+        PtTicket::factory()->for($centerUser)->create(['trainer_id' => $this->trainer->id]);
+        $this->actingAs($owner)->json('delete', "/api/owner/center-users/{$centerUser->id}")->assertStatus(200);
+
+        $this->deleteOwnerTrainer($this->gangnamCenterTrainer)->assertStatus(200);
+
+        $this->assertDatabaseMissing('center_trainers', ['id' => $this->gangnamCenterTrainer->id]);
+        $this->assertEquals($this->seolleung->id, $this->trainer->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_담당_PT가_남은_트레이너를_삭제할_수_없다()
+    {
+        $centerUser = CenterUser::factory()->create(['center_id' => $this->gangnam->id]);
+
+        $blockers = [
+            fn () => PtTicket::factory()->for($centerUser)->create(['trainer_id' => $this->trainer->id]),
+            fn () => PtTicket::factory()->for($centerUser)->notStarted()->create(['trainer_id' => $this->trainer->id]),
+            fn () => $this->createLesson($this->gangnam, $this->trainer)->ptTicket->update(['expired_on' => today()->subDay()->toDateString()]),
+            fn () => $this->createLesson($this->gangnam, $this->trainer, 'inProgress')->ptTicket->update(['refunded_at' => now()->format('Y-m-d H:i:s')]),
+        ];
+
+        foreach ($blockers as $createBlocker) {
+            $createBlocker();
+
+            $this->deleteOwnerTrainer($this->gangnamCenterTrainer)
+                ->assertStatus(403)
+                ->assertJsonPath('message', '담당 회원의 PT 가 남아 있어 삭제할 수 없습니다.');
+
+            PtTicket::query()->where('trainer_id', $this->trainer->id)->update(['expired_on' => today()->subDay()->toDateString()]);
+            Lesson::query()->where('trainer_id', $this->trainer->id)->update(['status' => LessonStatus::COMPLETED]);
+        }
+
+        $this->assertDatabaseHas('center_trainers', ['id' => $this->gangnamCenterTrainer->id]);
+
+        PtTicket::factory()->for(CenterUser::factory()->create(['center_id' => $this->seolleung->id]))->create(['trainer_id' => $this->trainer->id]);
+        $this->deleteOwnerTrainer($this->gangnamCenterTrainer)->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_대기_중인_예약_신청이_있는_트레이너를_삭제할_수_없다()
+    {
+        $this->createAwaitingBooking($this->gangnam, $this->trainer);
+
+        $this->deleteOwnerTrainer($this->gangnamCenterTrainer)
+            ->assertStatus(403)
+            ->assertJsonPath('message', '대기 중인 예약 신청이 있어 삭제할 수 없습니다.');
+
+        $this->assertDatabaseHas('center_trainers', ['id' => $this->gangnamCenterTrainer->id]);
+
+        PtBooking::query()->update(['center_id' => $this->seolleung->id]);
+        $this->deleteOwnerTrainer($this->gangnamCenterTrainer)->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_다른_센터_트레이너를_삭제할_수_없다()
+    {
+        $this->deleteOwnerTrainer($this->seolleungCenterTrainer)
+            ->assertStatus(403)
+            ->assertJsonPath('message', '자기 센터 트레이너만 관리할 수 있습니다.');
+
+        $this->assertDatabaseHas('center_trainers', ['id' => $this->seolleungCenterTrainer->id]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_대표_트레이너_관리를_볼_수_없다()
+    {
+        $this->json('get', '/api/owner/center-trainers')->assertStatus(401)->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+        $this->json('delete', "/api/owner/center-trainers/{$this->gangnamCenterTrainer->id}")->assertStatus(401);
+
+        $this->assertDatabaseHas('center_trainers', ['id' => $this->gangnamCenterTrainer->id]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 데이터에서_트레이너_이름과_연락처를_조회할_수_있다()
+    {
+        $withdrawn = $this->createGangnamTrainer('박민수', CenterTrainerStatus::ACTIVE, '2025-01-01');
+        $withdrawn->trainer->delete();
+
+        $rows = collect($this->getOwnerTrainers()->assertStatus(200)->json('data'))->keyBy('id');
+
+        $this->assertEquals(['김민수', $this->trainer->contact, null], [$rows[$this->gangnamCenterTrainer->id]['trainer']['name'], $rows[$this->gangnamCenterTrainer->id]['trainer']['contact'], $rows[$this->gangnamCenterTrainer->id]['trainer']['deleted_at']]);
+        $this->assertEquals('박민수', $rows[$withdrawn->id]['trainer']['name']);
+        $this->assertNotNull($rows[$withdrawn->id]['trainer']['deleted_at']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 데이터에서_입사일과_근속_연차를_조회할_수_있다()
+    {
+        $this->travelTo(Carbon::parse('2026-11-19 10:00:00'));
+
+        $this->gangnamCenterTrainer->update(['joined_on' => '2024-11-02']);
+        $notYetTwoYears = $this->createGangnamTrainer('박정호', CenterTrainerStatus::ACTIVE, '2024-11-20');
+        $joinedToday = $this->createGangnamTrainer('김지원', CenterTrainerStatus::ACTIVE, '2026-11-19');
+
+        $rows = collect($this->getOwnerTrainers()->assertStatus(200)->json('data'))->keyBy('id');
+
+        $this->assertEquals(['2024-11-02', 3], [$rows[$this->gangnamCenterTrainer->id]['joined_on'], $rows[$this->gangnamCenterTrainer->id]['tenure_years']]);
+        $this->assertEquals(2, $rows[$notYetTwoYears->id]['tenure_years']);
+        $this->assertEquals(1, $rows[$joinedToday->id]['tenure_years']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 데이터에서_담당_회원_수와_이번_달_증감을_조회할_수_있다()
+    {
+        $this->travelTo(Carbon::parse('2026-11-19 12:00:00'));
+
+        $connect = function (Center $center, string $connectedAt) {
+            $centerUser = CenterUser::factory()->create(['center_id' => $center->id]);
+            TrainerUser::factory()->create(['trainer_id' => $this->trainer->id, 'center_user_id' => $centerUser->id, 'created_at' => $connectedAt, 'updated_at' => $connectedAt]);
+
+            return $centerUser;
+        };
+
+        $leftThisMonth = $connect($this->gangnam, '2026-10-10 10:00:00');
+        $connect($this->gangnam, '2026-10-12 10:00:00');
+        $connect($this->gangnam, '2026-10-31 23:00:00');
+        $connect($this->gangnam, '2026-11-01 00:00:00');
+        $connect($this->gangnam, '2026-11-18 10:00:00');
+        $leftThisMonth->delete();
+
+        $connect($this->gangnam, '2026-09-01 10:00:00')->forceFill(['deleted_at' => '2026-10-20 10:00:00'])->save();
+        $connect($this->seolleung, '2026-11-05 10:00:00');
+
+        $row = collect($this->getOwnerTrainers()->assertStatus(200)->json('data'))->firstWhere('id', $this->gangnamCenterTrainer->id);
+
+        $this->assertEquals([4, 1], [$row['user_count'], $row['user_change_count']]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 데이터에서_이번_달_1회_PT_매출과_건수를_조회할_수_있다()
+    {
+        $this->travelTo(Carbon::parse('2026-11-19 12:00:00'));
+
+        $pay = function (Center $center, Trainer $trainer, int $lessonCount, int $amount, string $paidAt, array $attributes = []) {
+            $centerUser = CenterUser::factory()->create(['center_id' => $center->id]);
+            $ptTicket = PtTicket::factory()->for($centerUser)->create(['trainer_id' => $trainer->id, 'lesson_count' => $lessonCount, 'price' => $amount]);
+
+            return Payment::factory()->create(['center_user_id' => $centerUser->id, 'trainer_id' => $trainer->id, 'pt_ticket_id' => $ptTicket->id, 'amount' => $amount, 'paid_at' => $paidAt, ...$attributes]);
+        };
+
+        $pay($this->gangnam, $this->trainer, 1, 90000, '2026-11-01 00:00:00');
+        $pay($this->gangnam, $this->trainer, 1, 90000, '2026-11-19 11:00:00')->update(['status' => PaymentStatus::REFUNDED, 'refunded_at' => '2026-11-19 11:30:00', 'refund_amount' => 90000]);
+        $pay($this->gangnam, $this->trainer, 15, 800000, '2026-11-10 10:00:00');
+        $pay($this->gangnam, $this->trainer, 1, 90000, '2026-10-31 23:59:00');
+
+        $pay($this->gangnam, Trainer::factory()->create(), 1, 60000, '2026-11-05 10:00:00');
+        $pay($this->seolleung, $this->trainer, 1, 70000, '2026-11-05 10:00:00');
+        $pay($this->gangnam, $this->trainer, 1, 50000, '2026-11-06 10:00:00')->ptTicket->delete();
+
+        $row = collect($this->getOwnerTrainers()->assertStatus(200)->json('data'))->firstWhere('id', $this->gangnamCenterTrainer->id);
+
+        $this->assertEquals([230000, 3], [$row['single_pt_amount'], $row['single_pt_count']]);
+    }
+}

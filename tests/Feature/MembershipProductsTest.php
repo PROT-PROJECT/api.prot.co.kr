@@ -1,0 +1,430 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Center;
+use App\Models\CenterUser;
+use App\Models\Membership;
+use App\Models\MembershipProduct;
+use App\Models\Owner;
+use App\Models\User;
+use App\Utils\Constants;
+use Tests\BaseTestCase;
+
+class MembershipProductsTest extends BaseTestCase
+{
+    private Owner $owner;
+
+    private Center $gangnam;
+
+    private Center $yeoksam;
+
+    private Center $seolleung;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->owner = Owner::factory()->create(['name' => '박지훈']);
+        $this->gangnam = Center::factory()->create(['owner_id' => $this->owner->id, 'name' => '스트롱핏 강남점']);
+        $this->yeoksam = Center::factory()->create(['owner_id' => $this->owner->id, 'name' => '스트롱핏 역삼점']);
+        $this->owner->update(['center_id' => $this->gangnam->id]);
+
+        $otherOwner = Owner::factory()->create();
+        $this->seolleung = Center::factory()->create(['owner_id' => $otherOwner->id, 'name' => '짐무드 선릉점']);
+        $otherOwner->update(['center_id' => $this->seolleung->id]);
+    }
+
+    private function createGangnamProducts(): array
+    {
+        return collect([[1, 89000, 1], [3, 240000, 1], [6, 450000, 1], [12, 790000, 0]])
+            ->map(fn (array $row) => MembershipProduct::factory()->create([
+                'center_id' => $this->gangnam->id,
+                'name' => "정기 {$row[0]}개월",
+                'months' => $row[0],
+                'price' => $row[1],
+                'is_visible' => $row[2],
+            ]))
+            ->all();
+    }
+
+    private function productForm(array $overrides = []): array
+    {
+        return ['name' => '정기 2개월', 'months' => 2, 'price' => 170000, ...$overrides];
+    }
+
+    private function createSoldMembership(MembershipProduct $product): Membership
+    {
+        return Membership::factory()
+            ->for(CenterUser::factory()->create(['center_id' => $product->center_id]))
+            ->create([
+                'membership_product_id' => $product->id,
+                'name' => $product->name,
+                'months' => $product->months,
+                'price' => $product->price,
+            ]);
+    }
+
+    private function getOwnerProducts()
+    {
+        return $this->actingAs($this->owner)->json('get', '/api/owner/membership-products');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_지금_센터_회원권_상품_목록을_조회할_수_있다()
+    {
+        $products = $this->createGangnamProducts();
+        MembershipProduct::factory()->create(['center_id' => $this->yeoksam->id, 'name' => '역삼점 정기 1개월']);
+        MembershipProduct::factory()->create(['center_id' => $this->seolleung->id, 'name' => '선릉점 정기 1개월']);
+
+        $response = $this->getOwnerProducts()->assertStatus(200);
+
+        $this->assertEquals(collect($products)->pluck('id')->all(), collect($response->json('data'))->pluck('id')->all());
+        $this->assertEquals(['정기 1개월', '정기 3개월', '정기 6개월', '정기 12개월'], collect($response->json('data'))->pluck('name')->all());
+        $this->assertEquals([1, 1, 1, 0], collect($response->json('data'))->pluck('is_visible')->all());
+        $response->assertJsonMissingPath('meta');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_회원권_상품을_추가할_수_있다()
+    {
+        $this->createGangnamProducts();
+
+        $response = $this->actingAs($this->owner)
+            ->json('post', '/api/owner/membership-products', $this->productForm())
+            ->assertStatus(200)
+            ->assertJsonPath('data.name', '정기 2개월')
+            ->assertJsonPath('data.months', 2)
+            ->assertJsonPath('data.price', 170000)
+            ->assertJsonPath('data.is_visible', 1);
+
+        $product = MembershipProduct::query()->findOrFail($response->json('data.id'));
+        $this->assertEquals($this->gangnam->id, $product->center_id);
+        $this->assertEquals(MembershipProduct::query()->where('id', '!=', $product->id)->max('order') + 1, $product->order);
+
+        $this->assertEquals('정기 2개월', collect($this->getOwnerProducts()->json('data'))->last()['name']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_이용_기간과_판매_가격을_숫자로만_넣을_수_있다()
+    {
+        $invalidForms = [
+            'months' => [['months' => 1000], ['months' => 0], ['months' => '한달']],
+            'price' => [['price' => 10000000000], ['price' => -1], ['price' => '89,000']],
+            'name' => [['name' => ''], ['name' => str_repeat('가', 51)]],
+        ];
+
+        foreach ($invalidForms as $field => $forms) {
+            foreach ($forms as $overrides) {
+                $this->actingAs($this->owner)
+                    ->json('post', '/api/owner/membership-products', $this->productForm($overrides))
+                    ->assertStatus(422)
+                    ->assertJsonValidationErrors($field);
+            }
+        }
+
+        $this->assertEquals(0, MembershipProduct::query()->count());
+
+        $this->actingAs($this->owner)
+            ->json('post', '/api/owner/membership-products', $this->productForm(['months' => 999, 'price' => 9999999999]))
+            ->assertStatus(200)
+            ->assertJsonPath('data.price', 9999999999);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_회원권_상품을_수정할_수_있다()
+    {
+        [$product] = $this->createGangnamProducts();
+        $membership = $this->createSoldMembership($product);
+
+        $this->actingAs($this->owner)
+            ->json('patch', "/api/owner/membership-products/{$product->id}", ['name' => '헬스 1개월', 'months' => 1, 'price' => 99000])
+            ->assertStatus(200)
+            ->assertJsonPath('data.name', '헬스 1개월')
+            ->assertJsonPath('data.price', 99000);
+
+        $this->assertDatabaseHas('membership_products', ['id' => $product->id, 'name' => '헬스 1개월', 'months' => 1, 'price' => 99000]);
+
+        $membership->refresh();
+        $this->assertEquals(['정기 1개월', 1, 89000], [$membership->name, $membership->months, $membership->price]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표가_글자로_보낸_숫자로_수정해도_응답은_숫자다()
+    {
+        [$product] = $this->createGangnamProducts();
+
+        $this->actingAs($this->owner)
+            ->json('patch', "/api/owner/membership-products/{$product->id}", ['name' => '정기 3개월', 'months' => '3', 'price' => '240000'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.months', 3)
+            ->assertJsonPath('data.price', 240000);
+
+        $this->json('patch', "/api/owner/membership-products/{$product->id}/visibility", ['is_visible' => '0'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.is_visible', 0)
+            ->assertJsonPath('data.months', 3);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_다른_센터_회원권_상품을_수정할_수_없다()
+    {
+        $yeoksamProduct = MembershipProduct::factory()->create(['center_id' => $this->yeoksam->id, 'name' => '역삼점 정기 1개월', 'months' => 1, 'price' => 89000]);
+        $seolleungProduct = MembershipProduct::factory()->create(['center_id' => $this->seolleung->id, 'name' => '선릉점 정기 1개월', 'months' => 1, 'price' => 89000]);
+
+        foreach ([$yeoksamProduct, $seolleungProduct] as $product) {
+            $this->actingAs($this->owner)
+                ->json('patch', "/api/owner/membership-products/{$product->id}", $this->productForm())
+                ->assertStatus(403)
+                ->assertJsonPath('message', '지금 센터의 상품만 수정할 수 있습니다.');
+
+            $this->assertEquals([1, 89000], [$product->fresh()->months, $product->fresh()->price]);
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_회원권_상품_노출을_바꿀_수_있다()
+    {
+        [$visible, , , $hidden] = $this->createGangnamProducts();
+
+        $this->actingAs($this->owner)
+            ->json('patch', "/api/owner/membership-products/{$visible->id}/visibility", ['is_visible' => false])
+            ->assertStatus(200)
+            ->assertJsonPath('data.is_visible', 0);
+        $this->assertEquals(0, $visible->fresh()->is_visible);
+
+        $this->json('patch', "/api/owner/membership-products/{$hidden->id}/visibility", ['is_visible' => true])
+            ->assertStatus(200)
+            ->assertJsonPath('data.is_visible', 1);
+        $this->assertEquals(1, $hidden->fresh()->is_visible);
+
+        $this->json('patch', "/api/owner/membership-products/{$hidden->id}/visibility", ['is_visible' => true])->assertStatus(200);
+        $this->assertEquals(1, $hidden->fresh()->is_visible);
+
+        $this->json('patch', "/api/owner/membership-products/{$hidden->id}/visibility")->assertStatus(422)->assertJsonValidationErrors('is_visible');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_다른_센터_회원권_상품_노출을_바꿀_수_없다()
+    {
+        $product = MembershipProduct::factory()->create(['center_id' => $this->yeoksam->id]);
+
+        $this->actingAs($this->owner)
+            ->json('patch', "/api/owner/membership-products/{$product->id}/visibility", ['is_visible' => false])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '지금 센터의 상품만 수정할 수 있습니다.');
+
+        $this->assertEquals(1, $product->fresh()->is_visible);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_회원권_상품을_삭제할_수_있다()
+    {
+        [$product] = $this->createGangnamProducts();
+        $membership = $this->createSoldMembership($product);
+
+        $this->actingAs($this->owner)
+            ->json('delete', "/api/owner/membership-products/{$product->id}")
+            ->assertStatus(200);
+
+        $this->assertSoftDeleted('membership_products', ['id' => $product->id]);
+        $this->assertNotContains($product->id, collect($this->getOwnerProducts()->json('data'))->pluck('id')->all());
+
+        $membership->refresh();
+        $this->assertNull($membership->deleted_at);
+        $this->assertEquals($product->id, $membership->membershipProduct->id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_다른_센터_회원권_상품을_삭제할_수_없다()
+    {
+        $product = MembershipProduct::factory()->create(['center_id' => $this->seolleung->id]);
+
+        $this->actingAs($this->owner)
+            ->json('delete', "/api/owner/membership-products/{$product->id}")
+            ->assertStatus(403)
+            ->assertJsonPath('message', '지금 센터의 상품만 삭제할 수 있습니다.');
+
+        $this->assertNotSoftDeleted('membership_products', ['id' => $product->id]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_대표_회원권_상품_API를_쓸_수_없다()
+    {
+        $this->user->update(['center_id' => $this->gangnam->id]);
+
+        $this->json('get', '/api/owner/membership-products')->assertStatus(401)->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+        $this->json('post', '/api/owner/membership-products', $this->productForm())->assertStatus(401)->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+
+        $this->assertEquals(0, MembershipProduct::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 데이터에서_회원권_상품_값을_조회할_수_있다()
+    {
+        $product = MembershipProduct::factory()->create([
+            'center_id' => $this->gangnam->id,
+            'name' => '정기 3개월',
+            'months' => 3,
+            'price' => 240000,
+            'is_visible' => 1,
+            'order' => 2,
+        ]);
+
+        $this->getOwnerProducts()
+            ->assertStatus(200)
+            ->assertJsonPath('data.0', [
+                'id' => $product->id,
+                'name' => '정기 3개월',
+                'months' => 3,
+                'price' => 240000,
+                'is_visible' => 1,
+                'order' => 2,
+            ]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_회원권_상품_목록을_조회할_수_있다()
+    {
+        $products = $this->createGangnamProducts();
+        $yeoksamProduct = MembershipProduct::factory()->create(['center_id' => $this->yeoksam->id, 'name' => '역삼점 헬스', 'price' => 50000]);
+
+        $this->actingAs($this->admin, 'admin');
+
+        $this->json('get', '/api/admin/membership-products')
+            ->assertStatus(200)
+            ->assertJsonCount(5, 'data')
+            ->assertJsonPath('meta.per_page', 10);
+
+        $idsOf = fn (array $query) => collect($this->json('get', '/api/admin/membership-products', $query)->assertStatus(200)->json('data'))->pluck('id')->all();
+
+        $this->assertEquals([$yeoksamProduct->id], $idsOf(['center_id' => $this->yeoksam->id]));
+        $this->assertEquals([$yeoksamProduct->id], $idsOf(['word' => '헬스']));
+        $this->assertEquals([$products[3]->id], $idsOf(['is_visible' => 0]));
+        $this->assertEquals([$yeoksamProduct->id, $products[0]->id], $idsOf(['order_by' => 'price', 'order_direction' => 'asc', 'per_page' => 2]));
+        $this->assertCount(4, $idsOf(['is_visible' => 1]));
+
+        $this->json('get', '/api/admin/membership-products', ['order_by' => 'name'])->assertStatus(422)->assertJsonValidationErrors('order_by');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_회원권_상품_상세를_조회할_수_있다()
+    {
+        [$product] = $this->createGangnamProducts();
+
+        $this->actingAs($this->admin, 'admin')
+            ->json('get', "/api/admin/membership-products/{$product->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $product->id)
+            ->assertJsonPath('data.name', '정기 1개월')
+            ->assertJsonPath('data.center.id', $this->gangnam->id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_회원권_상품을_수정할_수_있다()
+    {
+        [$product] = $this->createGangnamProducts();
+
+        $this->actingAs($this->admin, 'admin')
+            ->json('patch', "/api/admin/membership-products/{$product->id}", [
+                'name' => '헬스 1개월',
+                'months' => 1,
+                'price' => 99000,
+                'is_visible' => false,
+                'center_id' => $this->yeoksam->id,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.is_visible', 0);
+
+        $this->assertDatabaseHas('membership_products', [
+            'id' => $product->id,
+            'center_id' => $this->gangnam->id,
+            'name' => '헬스 1개월',
+            'months' => 1,
+            'price' => 99000,
+            'is_visible' => 0,
+        ]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자가_글자로_보낸_숫자로_수정해도_응답은_숫자다()
+    {
+        [$product] = $this->createGangnamProducts();
+
+        $this->actingAs($this->admin, 'admin')
+            ->json('patch', "/api/admin/membership-products/{$product->id}", ['name' => '정기 3개월', 'months' => '3', 'price' => '240000', 'is_visible' => '1'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.months', 3)
+            ->assertJsonPath('data.price', 240000)
+            ->assertJsonPath('data.is_visible', 1);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_회원권_상품을_일괄_삭제할_수_있다()
+    {
+        [$first, $second, $kept] = $this->createGangnamProducts();
+
+        $this->actingAs($this->admin, 'admin')
+            ->json('delete', '/api/admin/membership-products', ['ids' => [$first->id, $second->id]])
+            ->assertStatus(200);
+
+        $this->assertSoftDeleted('membership_products', ['id' => $first->id]);
+        $this->assertSoftDeleted('membership_products', ['id' => $second->id]);
+        $this->assertNotSoftDeleted('membership_products', ['id' => $kept->id]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자가_회원권_상품_순서를_바꾸면_같은_센터_상품과_자리를_바꾼다()
+    {
+        $first = MembershipProduct::factory()->create(['center_id' => $this->gangnam->id, 'order' => 1]);
+        $otherCenter = MembershipProduct::factory()->create(['center_id' => $this->yeoksam->id, 'order' => 2]);
+        $second = MembershipProduct::factory()->create(['center_id' => $this->gangnam->id, 'order' => 3]);
+
+        $this->actingAs($this->admin, 'admin')
+            ->json('patch', '/api/admin/sequence', ['model_url' => "/api/admin/membership-products/{$second->id}", 'direction' => 'up'])
+            ->assertStatus(200);
+
+        $this->assertEquals([3, 1, 2], [$first->fresh()->order, $second->fresh()->order, $otherCenter->fresh()->order]);
+        $this->assertEquals([$second->id, $first->id], collect($this->getOwnerProducts()->json('data'))->pluck('id')->all());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_공용_수정으로_회원권_상품_노출만_바꿀_수_있다()
+    {
+        [$product] = $this->createGangnamProducts();
+        $this->actingAs($this->admin, 'admin');
+
+        $this->json('patch', '/api/admin/update', ['model_url' => "/api/admin/membership-products/{$product->id}", 'is_visible' => 0])->assertStatus(200);
+        $this->assertEquals(0, $product->fresh()->is_visible);
+
+        foreach ([['center_id' => $this->seolleung->id], ['price' => 1]] as $fields) {
+            $this->json('patch', '/api/admin/update', ['model_url' => "/api/admin/membership-products/{$product->id}", ...$fields])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '목록에서 켜고 끄는 값만 바꿀 수 있습니다.');
+        }
+
+        $this->assertEquals([$this->gangnam->id, 89000], [$product->fresh()->center_id, $product->fresh()->price]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 데이터에서_회원권_상품_센터를_조회할_수_있다()
+    {
+        $this->createGangnamProducts();
+
+        $this->actingAs($this->admin, 'admin')
+            ->json('get', '/api/admin/membership-products')
+            ->assertStatus(200)
+            ->assertJsonPath('data.0.center.name', '스트롱핏 강남점');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_관리자_회원권_상품_API를_쓸_수_없다()
+    {
+        [$product] = $this->createGangnamProducts();
+
+        $this->json('get', '/api/admin/membership-products')->assertStatus(401)->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+        $this->json('delete', '/api/admin/membership-products', ['ids' => [$product->id]])->assertStatus(401);
+
+        $this->assertNotSoftDeleted('membership_products', ['id' => $product->id]);
+    }
+}

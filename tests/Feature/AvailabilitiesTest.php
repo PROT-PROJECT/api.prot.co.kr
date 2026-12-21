@@ -1,0 +1,612 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\AvailabilityRepeat;
+use App\Enums\CenterTrainerStatus;
+use App\Enums\LessonStatus;
+use App\Enums\NotificationType;
+use App\Enums\PtBookingStatus;
+use App\Enums\PtCancelPolicy;
+use App\Enums\Weekday;
+use App\Models\Availability;
+use App\Models\Center;
+use App\Models\CenterUser;
+use App\Models\CenterTrainer;
+use App\Models\Lesson;
+use App\Models\Notification;
+use App\Models\Owner;
+use App\Models\PtBooking;
+use App\Models\PtProduct;
+use App\Models\PtTicket;
+use App\Models\Trainer;
+use App\Models\TrainerUser;
+use App\Models\User;
+use App\Utils\Constants;
+use Carbon\Carbon;
+use Tests\BaseTestCase;
+use Tests\Concerns\CreatesTrainers;
+
+class AvailabilitiesTest extends BaseTestCase
+{
+    use CreatesTrainers;
+
+    private Center $gangnam;
+
+    private Center $seolleung;
+
+    private Trainer $kimMinsu;
+
+    private CenterUser $leeJihoon;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo(Carbon::parse('2026-05-13 10:00:00'));
+
+        $this->gangnam = Center::factory()->create(['name' => '스트롱핏 강남점', 'address' => '서울 강남구 테헤란로 123, 5층']);
+        $this->seolleung = Center::factory()->create(['name' => '짐무드 선릉점']);
+
+        $this->kimMinsu = $this->createTrainer('김민수', [$this->gangnam->id => CenterTrainerStatus::ACTIVE, $this->seolleung->id => CenterTrainerStatus::ACTIVE]);
+
+        $this->user->update(['name' => '이지훈', 'center_id' => $this->gangnam->id]);
+        $this->leeJihoon = CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'user_id' => $this->user->id]);
+    }
+
+    private function createAvailability(string $day, string $startTime, string $endTime, array $attributes = []): Availability
+    {
+        return Availability::factory()->at($day, $startTime, $endTime)->create([
+            'trainer_id' => $this->kimMinsu->id,
+            'center_id' => $this->gangnam->id,
+            'started_on' => $this->thisWeek($day)->toDateString(),
+            'ended_on' => today()->addWeeks(8)->toDateString(),
+            ...$attributes,
+        ]);
+    }
+
+    private function thisWeek(string $day): Carbon
+    {
+        return Weekday::getDateInWeek($day, today());
+    }
+
+    private function createLesson(string $scheduledStartedAt, array $attributes = [], ?Center $center = null, ?Trainer $trainer = null): Lesson
+    {
+        $centerUser = CenterUser::factory()->create(['center_id' => ($center ?? $this->gangnam)->id]);
+        $ptTicket = PtTicket::factory()->for($centerUser)->create(['trainer_id' => ($trainer ?? $this->kimMinsu)->id]);
+
+        return Lesson::factory()->for($ptTicket)->create([
+            'scheduled_started_at' => $scheduledStartedAt,
+            'scheduled_ended_at' => Carbon::parse($scheduledStartedAt)->addHour()->format('Y-m-d H:i:s'),
+            ...$attributes,
+        ]);
+    }
+
+    private function createBooking(string $scheduledStartedAt, array $attributes = []): PtBooking
+    {
+        return PtBooking::factory()->startingAt(Carbon::parse($scheduledStartedAt))->create([
+            'center_user_id' => CenterUser::factory()->create(['center_id' => $this->gangnam->id])->id,
+            'trainer_id' => $this->kimMinsu->id,
+            ...$attributes,
+        ]);
+    }
+
+    private function storeAvailability(array $data = [])
+    {
+        return $this->actingAs($this->kimMinsu)->json('post', '/api/trainer/availabilities', [
+            'day' => Weekday::MON,
+            'start_time' => '06:00',
+            'end_time' => '23:00',
+            'repeat_type' => AvailabilityRepeat::WEEKLY,
+            'slot_minutes' => 60,
+            'ended_on' => '2026-06-30',
+            'notify_users' => 0,
+            ...$data,
+        ]);
+    }
+
+    private function getSlots(array $data, ?Trainer $trainer = null)
+    {
+        return $this->actingAs($this->user)->json('get', '/api/trainers/' . ($trainer ?? $this->kimMinsu)->id . '/availabilities/slots', $data);
+    }
+
+    private function createProduct(array $attributes = []): PtProduct
+    {
+        return PtProduct::factory()->create([
+            'center_id' => $this->gangnam->id,
+            'trainer_id' => $this->kimMinsu->id,
+            'name' => '1회 PT권',
+            'lesson_count' => 1,
+            'lesson_minutes' => 60,
+            'price' => 60000,
+            ...$attributes,
+        ]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_가능시간을_등록할_수_있다()
+    {
+        $response = $this->storeAvailability(['center_id' => $this->seolleung->id, 'started_on' => '2026-05-11'])->assertStatus(200);
+
+        $response->assertJsonPath('data.trainer_id', $this->kimMinsu->id)
+            ->assertJsonPath('data.center_id', $this->gangnam->id)
+            ->assertJsonPath('data.day', Weekday::MON)
+            ->assertJsonPath('data.start_time', '06:00')
+            ->assertJsonPath('data.end_time', '23:00')
+            ->assertJsonPath('data.repeat_type', AvailabilityRepeat::WEEKLY)
+            ->assertJsonPath('data.slot_minutes', 60)
+            ->assertJsonPath('data.started_on', '2026-05-18')
+            ->assertJsonPath('data.ended_on', '2026-06-30');
+        $this->assertDatabaseHas('availabilities', ['id' => $response->json('data.id'), 'trainer_id' => $this->kimMinsu->id, 'center_id' => $this->gangnam->id, 'started_on' => '2026-05-18']);
+
+        $this->storeAvailability(['day' => Weekday::WED, 'start_time' => '20:00', 'end_time' => '24:00'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.started_on', '2026-05-13')
+            ->assertJsonPath('data.end_time', '24:00');
+
+        $this->storeAvailability(['day' => Weekday::SAT, 'repeat_type' => AvailabilityRepeat::BIWEEKLY])
+            ->assertStatus(200)
+            ->assertJsonPath('data.started_on', '2026-05-16');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_이번_주만_등록하면_그_요일_하루만_열린다()
+    {
+        $this->storeAvailability(['day' => Weekday::FRI, 'start_time' => '17:00', 'end_time' => '21:00', 'repeat_type' => AvailabilityRepeat::THIS_WEEK, 'ended_on' => null])
+            ->assertStatus(200)
+            ->assertJsonPath('data.started_on', '2026-05-15')
+            ->assertJsonPath('data.ended_on', '2026-05-15');
+
+        $this->storeAvailability(['day' => Weekday::THU, 'repeat_type' => AvailabilityRepeat::THIS_WEEK, 'ended_on' => '2026-06-30'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.started_on', '2026-05-14')
+            ->assertJsonPath('data.ended_on', '2026-05-14');
+
+        $this->storeAvailability(['day' => Weekday::WED, 'start_time' => '20:00', 'end_time' => '22:00', 'repeat_type' => AvailabilityRepeat::THIS_WEEK])
+            ->assertStatus(200)
+            ->assertJsonPath('data.started_on', '2026-05-13');
+
+        $thisWeekCells = $this->json('get', '/api/trainer/availabilities')->assertStatus(200)->json('data.availabilities');
+        $this->assertContains(['date' => '2026-05-15', 'start_time' => '17:00', 'end_time' => '21:00'], $thisWeekCells);
+        $this->assertContains(['date' => '2026-05-14', 'start_time' => '06:00', 'end_time' => '23:00'], $thisWeekCells);
+        $this->assertEquals([], $this->json('get', '/api/trainer/availabilities', ['date' => '2026-05-20'])->assertStatus(200)->json('data.availabilities'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_이번_주에_지난_요일을_이번_주만으로_등록할_수_없다()
+    {
+        foreach ([Weekday::MON, Weekday::TUE] as $day) {
+            $this->storeAvailability(['day' => $day, 'repeat_type' => AvailabilityRepeat::THIS_WEEK])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '이번 주에 이미 지난 요일입니다.');
+        }
+
+        $this->assertEquals(0, Availability::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_끝_시간이_시작_시간보다_이르면_등록할_수_없다()
+    {
+        foreach ([['10:00', '10:00'], ['10:00', '09:00'], ['23:30', '00:30']] as [$startTime, $endTime]) {
+            $this->storeAvailability(['start_time' => $startTime, 'end_time' => $endTime])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '끝 시간은 시작 시간보다 늦어야 합니다.');
+        }
+
+        $this->assertEquals(0, Availability::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_예약_단위보다_짧은_가능시간을_등록할_수_없다()
+    {
+        $this->storeAvailability(['start_time' => '10:00', 'end_time' => '10:30', 'slot_minutes' => 60])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '가능시간이 예약 단위보다 짧습니다.');
+
+        $this->storeAvailability(['start_time' => '10:00', 'end_time' => '11:00', 'slot_minutes' => 60])->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_종료일이_첫_날짜보다_이르면_등록할_수_없다()
+    {
+        foreach ([AvailabilityRepeat::WEEKLY, AvailabilityRepeat::BIWEEKLY] as $repeatType) {
+            $this->storeAvailability(['repeat_type' => $repeatType, 'ended_on' => '2026-05-17'])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '종료일은 첫 날짜보다 빠를 수 없습니다.');
+        }
+
+        $this->storeAvailability(['ended_on' => '2026-05-18'])->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_이미_등록한_가능시간과_겹치게_등록할_수_없다()
+    {
+        $this->createAvailability(Weekday::MON, '08:00', '10:00');
+        $this->createAvailability(Weekday::MON, '13:00', '15:00', ['center_id' => $this->seolleung->id]);
+        $this->createAvailability(Weekday::MON, '18:00', '20:00', ['started_on' => '2026-04-06', 'ended_on' => '2026-05-11']);
+        Availability::factory()->at(Weekday::MON, '20:00', '22:00')->create(['center_id' => $this->gangnam->id]);
+
+        foreach ([['09:00', '11:00'], ['07:00', '09:00'], ['07:00', '11:00'], ['14:00', '16:00']] as [$startTime, $endTime]) {
+            $this->storeAvailability(['start_time' => $startTime, 'end_time' => $endTime])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '이미 등록한 가능시간과 겹칩니다.');
+        }
+
+        $this->createAvailability(Weekday::FRI, '17:00', '21:00', ['repeat_type' => AvailabilityRepeat::THIS_WEEK, 'started_on' => '2026-05-15', 'ended_on' => '2026-05-15']);
+        $this->storeAvailability(['day' => Weekday::FRI, 'start_time' => '20:00', 'end_time' => '22:00'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '이미 등록한 가능시간과 겹칩니다.');
+
+        $this->storeAvailability(['start_time' => '10:00', 'end_time' => '13:00'])->assertStatus(200);
+        $this->storeAvailability(['start_time' => '18:00', 'end_time' => '22:00'])->assertStatus(200);
+        $this->storeAvailability(['day' => Weekday::TUE, 'start_time' => '08:00', 'end_time' => '10:00'])->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_격주_가능시간이_쉬는_주에는_같은_시간을_격주로_등록할_수_있다()
+    {
+        $this->createAvailability(Weekday::MON, '10:00', '12:00', ['repeat_type' => AvailabilityRepeat::BIWEEKLY]);
+
+        $this->storeAvailability(['start_time' => '10:00', 'end_time' => '12:00', 'repeat_type' => AvailabilityRepeat::BIWEEKLY])
+            ->assertStatus(200)
+            ->assertJsonPath('data.started_on', '2026-05-18');
+
+        foreach ([AvailabilityRepeat::BIWEEKLY, AvailabilityRepeat::WEEKLY] as $repeatType) {
+            $this->storeAvailability(['start_time' => '11:00', 'end_time' => '13:00', 'repeat_type' => $repeatType])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '이미 등록한 가능시간과 겹칩니다.');
+        }
+
+        $cellsOf = fn (string $date) => $this->json('get', '/api/trainer/availabilities', ['date' => $date])->assertStatus(200)->json('data.availabilities');
+        $this->assertEquals([['date' => '2026-05-11', 'start_time' => '10:00', 'end_time' => '12:00']], $cellsOf('2026-05-11'));
+        $this->assertEquals([['date' => '2026-05-18', 'start_time' => '10:00', 'end_time' => '12:00']], $cellsOf('2026-05-18'));
+        $this->assertEquals([['date' => '2026-05-25', 'start_time' => '10:00', 'end_time' => '12:00']], $cellsOf('2026-05-25'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_지금_센터가_없으면_가능시간을_등록할_수_없다()
+    {
+        $centerTrainer = CenterTrainer::query()->where('center_id', $this->gangnam->id)->where('trainer_id', $this->kimMinsu->id)->firstOrFail();
+
+        foreach ([CenterTrainerStatus::ON_LEAVE, CenterTrainerStatus::RESIGNED] as $status) {
+            $centerTrainer->update(['status' => $status]);
+
+            $this->storeAvailability()->assertStatus(403)->assertJsonPath('message', '선택한 헬스장이 없습니다.');
+        }
+
+        $centerTrainer->update(['status' => CenterTrainerStatus::ACTIVE]);
+        $this->kimMinsu->update(['center_id' => null]);
+        $this->storeAvailability()->assertStatus(403)->assertJsonPath('message', '선택한 헬스장이 없습니다.');
+
+        $this->assertEquals(0, Availability::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_가능시간을_등록하며_내_회원에게_알림을_보낼_수_있다()
+    {
+        $this->fakeFcm();
+
+        $parkJiyoung = CenterUser::factory()->create(['center_id' => $this->gangnam->id]);
+        $unlinked = CenterUser::factory()->unlinked()->create(['center_id' => $this->gangnam->id]);
+        $otherTrainerUser = CenterUser::factory()->create(['center_id' => $this->gangnam->id]);
+        $seolleungCenterUser = CenterUser::factory()->create(['center_id' => $this->seolleung->id]);
+
+        foreach ([$this->leeJihoon, $parkJiyoung, $unlinked, $seolleungCenterUser] as $centerUser) {
+            TrainerUser::factory()->create(['trainer_id' => $this->kimMinsu->id, 'center_user_id' => $centerUser->id]);
+        }
+        TrainerUser::factory()->create(['center_user_id' => $otherTrainerUser->id]);
+
+        $availabilityId = $this->storeAvailability(['notify_users' => 1])->assertStatus(200)->json('data.id');
+
+        $notifications = Notification::query()->where('type', NotificationType::AVAILABILITY_CHANGED)->orderBy('account_id')->get();
+        $this->assertEquals([$this->user->id, $parkJiyoung->user_id], $notifications->pluck('account_id')->all());
+        $this->assertEquals([$this->user->getMorphClass()], $notifications->pluck('account_type')->unique()->values()->all());
+        $this->assertEquals($this->user->id, $this->kimMinsu->id);
+        $this->assertEquals(0, $this->kimMinsu->notifications()->count());
+        $this->assertEquals('김민수 트레이너', $notifications->first()->title);
+        $this->assertEquals('PT 가능시간이 바뀌었어요', $notifications->first()->message);
+        $this->assertEquals((new Availability())->getMorphClass(), $notifications->first()->notifiable_type);
+        $this->assertEquals($availabilityId, $notifications->first()->notifiable_id);
+
+        $this->storeAvailability(['day' => Weekday::TUE, 'notify_users' => 0])->assertStatus(200);
+        $this->assertEquals(2, Notification::query()->where('type', NotificationType::AVAILABILITY_CHANGED)->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 데이터에서_가능시간의_센터를_조회할_수_있다()
+    {
+        $this->storeAvailability()
+            ->assertStatus(200)
+            ->assertJsonPath('data.center.id', $this->gangnam->id)
+            ->assertJsonPath('data.center.name', '스트롱핏 강남점')
+            ->assertJsonPath('data.center.address', '서울 강남구 테헤란로 123, 5층');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_공휴일이나_범위를_벗어난_값으로_가능시간을_등록할_수_없다()
+    {
+        $invalidValues = [
+            ['day' => Weekday::HOLIDAY],
+            ['slot_minutes' => 5],
+            ['slot_minutes' => 300],
+            ['start_time' => '9:00'],
+            ['start_time' => '24:00'],
+            ['end_time' => '24:30'],
+            ['repeat_type' => 'MONTHLY'],
+            ['ended_on' => null],
+            ['ended_on' => '2026/06/30'],
+            ['notify_users' => null],
+        ];
+
+        foreach ($invalidValues as $data) {
+            $this->storeAvailability($data)->assertStatus(422);
+        }
+
+        $this->assertEquals(0, Availability::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_내_주간_일정을_조회할_수_있다()
+    {
+        $this->createAvailability(Weekday::MON, '08:00', '10:00');
+        $this->createAvailability(Weekday::THU, '17:00', '21:00', ['repeat_type' => AvailabilityRepeat::THIS_WEEK, 'started_on' => '2026-05-14', 'ended_on' => '2026-05-14']);
+        $this->createAvailability(Weekday::TUE, '13:00', '15:00', ['repeat_type' => AvailabilityRepeat::BIWEEKLY, 'started_on' => '2026-05-05']);
+        $this->createAvailability(Weekday::WED, '18:00', '20:00', ['started_on' => '2026-04-08', 'ended_on' => '2026-05-06']);
+        $this->createAvailability(Weekday::SUN, '15:00', '18:00', ['center_id' => $this->seolleung->id]);
+        Availability::factory()->at(Weekday::FRI, '08:00', '12:00')->create(['center_id' => $this->gangnam->id, 'started_on' => '2026-05-15']);
+
+        $completed = $this->createLesson('2026-05-12 09:00:00', ['status' => LessonStatus::COMPLETED]);
+        $scheduled = $this->createLesson('2026-05-15 15:00:00');
+        $this->createLesson('2026-05-15 10:00:00', ['status' => LessonStatus::CANCELED]);
+        $this->createLesson('2026-05-14 09:00:00', [], null, $this->createTrainer('이지원', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]));
+        $this->createLesson('2026-05-17 15:00:00', [], $this->seolleung);
+        $this->createLesson('2026-05-18 09:00:00');
+
+        $response = $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/availabilities')->assertStatus(200);
+
+        $response->assertJsonPath('data.started_on', '2026-05-11')->assertJsonPath('data.ended_on', '2026-05-17');
+        $this->assertEquals([
+            ['date' => '2026-05-11', 'start_time' => '08:00', 'end_time' => '10:00'],
+            ['date' => '2026-05-14', 'start_time' => '17:00', 'end_time' => '21:00'],
+        ], $response->json('data.availabilities'));
+        $this->assertEquals([$completed->id, $scheduled->id], collect($response->json('data.lessons'))->pluck('id')->all());
+
+        $nextWeek = $this->json('get', '/api/trainer/availabilities', ['date' => '2026-05-21'])->assertStatus(200);
+        $nextWeek->assertJsonPath('data.started_on', '2026-05-18')->assertJsonPath('data.ended_on', '2026-05-24');
+        $this->assertEquals([
+            ['date' => '2026-05-18', 'start_time' => '08:00', 'end_time' => '10:00'],
+            ['date' => '2026-05-19', 'start_time' => '13:00', 'end_time' => '15:00'],
+        ], $nextWeek->json('data.availabilities'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 데이터에서_마감_칸의_회원_이름을_조회할_수_있다()
+    {
+        $lesson = $this->createLesson('2026-05-11 09:00:00', ['status' => LessonStatus::COMPLETED]);
+        $lesson->centerUser->update(['name' => '지은경']);
+        $deletedLesson = $this->createLesson('2026-05-11 13:00:00', ['status' => LessonStatus::COMPLETED]);
+        $deletedLesson->centerUser->update(['name' => '이승재']);
+        $deletedLesson->centerUser->delete();
+
+        $lessons = $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/availabilities')->assertStatus(200)->json('data.lessons');
+
+        $this->assertEquals(['지은경', '이승재'], collect($lessons)->pluck('center_user.name')->all());
+        $this->assertArrayNotHasKey('contact', $lessons[0]['center_user']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_지금_센터가_없으면_주간_일정을_조회할_수_없다()
+    {
+        $this->kimMinsu->update(['center_id' => null]);
+
+        $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/availabilities')
+            ->assertStatus(403)
+            ->assertJsonPath('message', '선택한 헬스장이 없습니다.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_트레이너_시간표를_조회할_수_있다()
+    {
+        $this->createAvailability(Weekday::MON, '08:00', '10:00');
+        $this->createAvailability(Weekday::FRI, '08:00', '12:00');
+        $this->createAvailability(Weekday::SUN, '15:00', '18:00', ['center_id' => $this->seolleung->id]);
+
+        $this->createLesson('2026-05-11 09:00:00', ['status' => LessonStatus::COMPLETED]);
+        $this->createBooking('2026-05-15 10:00:00');
+        $this->createLesson('2026-05-17 15:00:00', [], $this->seolleung);
+        $this->createLesson('2026-05-15 08:00:00', ['status' => LessonStatus::CANCELED]);
+        $this->createBooking('2026-05-15 09:00:00', ['status' => PtBookingStatus::REJECTED]);
+        $this->createBooking('2026-05-15 11:00:00', ['status' => PtBookingStatus::CANCELED]);
+        $this->createLesson('2026-05-18 09:00:00');
+
+        $response = $this->json('get', "/api/trainers/{$this->kimMinsu->id}/availabilities")->assertStatus(200);
+
+        $response->assertJsonPath('data.started_on', '2026-05-11')->assertJsonPath('data.ended_on', '2026-05-17');
+        $this->assertEquals([
+            ['date' => '2026-05-11', 'start_time' => '08:00', 'end_time' => '10:00'],
+            ['date' => '2026-05-15', 'start_time' => '08:00', 'end_time' => '12:00'],
+        ], $response->json('data.availabilities'));
+        $this->assertEquals([
+            ['date' => '2026-05-11', 'start_time' => '09:00', 'end_time' => '10:00'],
+            ['date' => '2026-05-15', 'start_time' => '10:00', 'end_time' => '11:00'],
+            ['date' => '2026-05-17', 'start_time' => '15:00', 'end_time' => '16:00'],
+        ], $response->json('data.closed'));
+
+        $this->json('get', "/api/trainers/{$this->kimMinsu->id}/availabilities", ['date' => '2026-05-24'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.started_on', '2026-05-18')
+            ->assertJsonPath('data.closed', [['date' => '2026-05-18', 'start_time' => '09:00', 'end_time' => '10:00']]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_지금_센터_트레이너가_아니면_시간표를_조회할_수_없다()
+    {
+        $otherCenterTrainer = $this->createTrainer('박정호', [$this->seolleung->id => CenterTrainerStatus::ACTIVE]);
+        $onLeaveTrainer = $this->createTrainer('노수민', [$this->gangnam->id => CenterTrainerStatus::ON_LEAVE]);
+        $resignedTrainer = $this->createTrainer('조현우', [$this->gangnam->id => CenterTrainerStatus::RESIGNED]);
+
+        foreach ([$otherCenterTrainer, $onLeaveTrainer, $resignedTrainer] as $trainer) {
+            $this->json('get', "/api/trainers/{$trainer->id}/availabilities")
+                ->assertStatus(403)
+                ->assertJsonPath('message', '이 헬스장에서 예약할 수 없는 트레이너입니다.');
+        }
+
+        $missingTrainerId = Trainer::withTrashed()->max('id') + 1;
+
+        $this->json('get', "/api/trainers/{$missingTrainerId}/availabilities")->assertStatus(404);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_헬스장을_고르지_않았으면_트레이너_시간표를_조회할_수_없다()
+    {
+        $this->user->update(['center_id' => null]);
+        $this->json('get', "/api/trainers/{$this->kimMinsu->id}/availabilities")->assertStatus(403)->assertJsonPath('message', '선택한 헬스장이 없습니다.');
+
+        $this->user->update(['center_id' => $this->seolleung->id]);
+        $this->json('get', "/api/trainers/{$this->kimMinsu->id}/availabilities")->assertStatus(403)->assertJsonPath('message', '선택한 헬스장이 없습니다.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_오늘부터_7일_동안_예약할_수_있는_시작_시각을_조회할_수_있다()
+    {
+        $this->createAvailability(Weekday::THU, '08:00', '10:00');
+        $product = $this->createProduct();
+        $longProduct = $this->createProduct(['name' => 'PT 90분', 'lesson_minutes' => 90]);
+
+        $days = $this->getSlots(['pt_product_id' => $product->id])->assertStatus(200)->json('data');
+
+        $this->assertEquals(['2026-05-13', '2026-05-14', '2026-05-15', '2026-05-16', '2026-05-17', '2026-05-18', '2026-05-19'], collect($days)->pluck('date')->all());
+        $this->assertEquals(['08:00', '09:00'], $days[1]['slots']);
+        $this->assertEquals([[], [], [], [], [], []], collect($days)->except(1)->pluck('slots')->values()->all());
+
+        $this->assertEquals(['08:00'], $this->getSlots(['pt_product_id' => $longProduct->id])->assertStatus(200)->json('data.1.slots'));
+
+        $ptTicket = PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id, 'lesson_minutes' => 90]);
+        $this->assertEquals(['08:00'], $this->getSlots(['pt_ticket_id' => $ptTicket->id])->assertStatus(200)->json('data.1.slots'));
+
+        $this->getSlots([])->assertStatus(422);
+        $this->getSlots(['pt_product_id' => $product->id, 'pt_ticket_id' => $ptTicket->id])->assertStatus(422);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_예약_단위_간격의_시작_시각만_고를_수_있다()
+    {
+        $this->createAvailability(Weekday::THU, '08:00', '10:00', ['slot_minutes' => 30]);
+        $this->createAvailability(Weekday::THU, '20:00', '24:00', ['slot_minutes' => 120]);
+
+        $this->assertEquals(['08:00', '08:30', '09:00', '20:00', '22:00'], $this->getSlots(['pt_product_id' => $this->createProduct()->id])->assertStatus(200)->json('data.1.slots'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_수업이나_대기_신청이_있는_시각을_고를_수_없다()
+    {
+        $this->createAvailability(Weekday::FRI, '08:00', '14:00');
+
+        $this->createLesson('2026-05-15 08:00:00');
+        $this->createBooking('2026-05-15 10:00:00');
+        $this->createLesson('2026-05-15 12:00:00', [], $this->seolleung);
+        $this->createBooking('2026-05-15 13:30:00', ['lesson_minutes' => 30]);
+        $this->createLesson('2026-05-15 09:00:00', ['status' => LessonStatus::CANCELED]);
+        $this->createBooking('2026-05-15 11:00:00', ['status' => PtBookingStatus::REJECTED]);
+        $this->createBooking('2026-05-15 11:00:00', ['status' => PtBookingStatus::CANCELED]);
+
+        $this->assertEquals(['09:00', '11:00'], $this->getSlots(['pt_product_id' => $this->createProduct()->id])->assertStatus(200)->json('data.2.slots'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_지금_이전에_시작하는_시각을_고를_수_없다()
+    {
+        $this->travelTo(Carbon::parse('2026-05-13 10:30:00'));
+        $this->createAvailability(Weekday::WED, '08:00', '13:00');
+
+        $days = $this->getSlots(['pt_product_id' => $this->createProduct()->id])->assertStatus(200)->json('data');
+
+        $this->assertEquals('2026-05-13', $days[0]['date']);
+        $this->assertEquals(['11:00', '12:00'], $days[0]['slots']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_지금_정각에_시작하는_시각을_고를_수_없다()
+    {
+        $this->createAvailability(Weekday::WED, '08:00', '13:00');
+        $product = $this->createProduct();
+
+        $this->travelTo(Carbon::parse('2026-05-13 09:59:59'));
+        $this->assertEquals(['10:00', '11:00', '12:00'], $this->getSlots(['pt_product_id' => $product->id])->assertStatus(200)->json('data.0.slots'));
+
+        $this->travelTo(Carbon::parse('2026-05-13 10:00:00'));
+        $this->assertEquals(['11:00', '12:00'], $this->getSlots(['pt_product_id' => $product->id])->assertStatus(200)->json('data.0.slots'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_다회권_기간_밖의_날짜에는_시작_시각을_받지_않는다()
+    {
+        foreach ([Weekday::WED, Weekday::THU, Weekday::FRI] as $day) {
+            $this->createAvailability($day, '08:00', '13:00');
+        }
+        $product = $this->createProduct();
+        $ptTicket = PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id, 'started_on' => '2026-05-14', 'expired_on' => '2026-05-14']);
+
+        $slotsByDate = collect($this->getSlots(['pt_ticket_id' => $ptTicket->id])->assertStatus(200)->json('data'))->pluck('slots', 'date');
+
+        $this->assertCount(7, $slotsByDate);
+        $this->assertEquals([], $slotsByDate['2026-05-13']);
+        $this->assertEquals(['08:00', '09:00', '10:00', '11:00', '12:00'], $slotsByDate['2026-05-14']);
+        $this->assertEquals([], $slotsByDate['2026-05-15']);
+
+        $this->assertEquals(['08:00', '09:00', '10:00', '11:00', '12:00'], $this->getSlots(['pt_product_id' => $product->id])->assertStatus(200)->json('data.2.slots'));
+
+        $this->actingAs($this->user)->json('post', '/api/pt-bookings', ['trainer_id' => $this->kimMinsu->id, 'pt_ticket_id' => $ptTicket->id, 'date' => '2026-05-15', 'start_time' => '08:00', 'cancel_policy' => PtCancelPolicy::PREVIOUS_DAY])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '이용권 기간 밖의 날짜입니다.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_고를_수_없는_상품으로_시작_시각을_조회할_수_없다()
+    {
+        $this->createAvailability(Weekday::THU, '08:00', '10:00');
+        $otherTrainer = $this->createTrainer('이지원', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
+
+        $products = [
+            '다른 트레이너 상품' => $this->createProduct(['trainer_id' => $otherTrainer->id]),
+            '숨긴 상품' => $this->createProduct(['is_visible' => 0]),
+            '다른 센터 상품' => $this->createProduct(['center_id' => $this->seolleung->id]),
+            '지운 상품' => tap($this->createProduct())->delete(),
+        ];
+
+        foreach ($products as $label => $product) {
+            $this->getSlots(['pt_product_id' => $product->id])->assertStatus(403)->assertJsonPath('message', '예약할 수 없는 상품입니다.');
+        }
+
+        $ptTickets = [
+            '남의 이용권' => PtTicket::factory()->create(['center_user_id' => CenterUser::factory()->create(['center_id' => $this->gangnam->id])->id, 'trainer_id' => $this->kimMinsu->id]),
+            '다른 트레이너 이용권' => PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $otherTrainer->id]),
+        ];
+
+        foreach ($ptTickets as $label => $ptTicket) {
+            $this->getSlots(['pt_ticket_id' => $ptTicket->id])->assertStatus(403)->assertJsonPath('message', '예약할 수 없는 상품입니다.');
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_지금_센터_트레이너가_아니면_시작_시각을_조회할_수_없다()
+    {
+        $onLeaveTrainer = $this->createTrainer('노수민', [$this->gangnam->id => CenterTrainerStatus::ON_LEAVE]);
+        $product = $this->createProduct(['trainer_id' => $onLeaveTrainer->id]);
+
+        $this->getSlots(['pt_product_id' => $product->id], $onLeaveTrainer)
+            ->assertStatus(403)
+            ->assertJsonPath('message', '이 헬스장에서 예약할 수 없는 트레이너입니다.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_회원_시간표_API를_쓸_수_없다()
+    {
+        $this->actingAs($this->kimMinsu)->json('get', "/api/trainers/{$this->kimMinsu->id}/availabilities")
+            ->assertStatus(401);
+
+        $this->actingAs(Owner::factory()->create())->json('get', "/api/trainers/{$this->kimMinsu->id}/availabilities")
+            ->assertStatus(401)
+            ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+    }
+}

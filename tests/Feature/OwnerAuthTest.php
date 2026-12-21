@@ -1,0 +1,938 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\CenterHourType;
+use App\Enums\Weekday;
+use App\Http\Controllers\Api\Owner\AuthController;
+use App\Models\Admin;
+use App\Models\Center;
+use App\Models\CenterHour;
+use App\Models\ContactVerification;
+use App\Models\Owner;
+use App\Models\Trainer;
+use App\Models\User;
+use App\Services\BusinessNumberChecker;
+use App\Utils\Constants;
+use App\Utils\LoginThrottle;
+use App\Utils\StringUtils;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
+use Tests\BaseTestCase;
+use Tymon\JWTAuth\Facades\JWTAuth;
+
+class OwnerAuthTest extends BaseTestCase
+{
+    const CONTACT = '01023456789';
+
+    const BUSINESS_NUMBER = '1234567890';
+
+    const PASSWORD = 'Strong1234!';
+
+    const SIGN_IN_FAILED_MESSAGE = '헬스장 코드 또는 비밀번호가 맞지 않습니다.';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->logout();
+
+        Http::preventStrayRequests();
+        config(['services.nts.service_key' => 'test-service-key']);
+
+        $this->form = [
+            'center_name' => '스트롱핏 강남점',
+            'business_number' => self::BUSINESS_NUMBER,
+            'contact' => '010-2345-6789',
+            'address' => '서울 강남구 테헤란로 123, 5층',
+            'latitude' => 37.497952,
+            'longitude' => 127.032148,
+            'name' => '박지훈',
+            'email' => 'owner@naver.com',
+            'password' => self::PASSWORD,
+            'password_confirmation' => self::PASSWORD,
+            'agrees' => ['terms' => 1, 'privacy' => 1],
+        ];
+    }
+
+    protected function tearDown(): void
+    {
+        StringUtils::createCodesUsing(null);
+
+        parent::tearDown();
+    }
+
+    private function fakeBusinessStatus(string $statusCode): void
+    {
+        $statuses = ['01' => '계속사업자', '02' => '휴업자', '03' => '폐업자', '' => ''];
+
+        Http::fake([
+            'api.odcloud.kr/*' => Http::response([
+                'request_cnt' => 1,
+                'status_code' => 'OK',
+                'data' => [[
+                    'b_no' => self::BUSINESS_NUMBER,
+                    'b_stt' => $statuses[$statusCode],
+                    'b_stt_cd' => $statusCode,
+                    'tax_type' => $statusCode === '' ? '국세청에 등록되지 않은 사업자등록번호입니다.' : '부가가치세 일반과세자',
+                ]],
+            ]),
+        ]);
+    }
+
+    private function verifyBusinessNumber()
+    {
+        return $this->json('post', '/api/owner/business-numbers/verify', ['business_number' => self::BUSINESS_NUMBER]);
+    }
+
+    private function signUp(array $form = [])
+    {
+        return $this->json('post', '/api/owner/sign-up', [...$this->form, ...$form]);
+    }
+
+    private function signIn($code, string $password, array $data = [])
+    {
+        return $this->json('post', '/api/owner/sign-in', ['code' => $code, 'password' => $password, ...$data]);
+    }
+
+    private function failSignIns(string $code, int $times): void
+    {
+        for ($i = 0; $i < $times; $i++) {
+            $this->signIn($code, 'wrong-password')->assertStatus(403)->assertJsonPath('message', self::SIGN_IN_FAILED_MESSAGE);
+        }
+    }
+
+    private function getSignInAttempts(Owner $owner): int
+    {
+        return RateLimiter::attempts(LoginThrottle::key(AuthController::GUARD, $owner, '', '127.0.0.1'));
+    }
+
+    private function resetPassword(array $data)
+    {
+        return $this->json('post', '/api/owner/password-reset', [
+            'code' => 'KS482',
+            'contact' => self::CONTACT,
+            'password' => 'NewPass123!',
+            'password_confirmation' => 'NewPass123!',
+            ...$data,
+        ]);
+    }
+
+    private function createOwner(): array
+    {
+        $owner = Owner::factory()->create(['contact' => self::CONTACT, 'password' => self::PASSWORD]);
+        $gangnam = Center::factory()->create(['owner_id' => $owner->id, 'code' => 'KS482']);
+        $yeoksam = Center::factory()->create(['owner_id' => $owner->id, 'code' => 'YS735']);
+        $owner->update(['center_id' => $gangnam->id]);
+
+        return [$owner, $gangnam, $yeoksam];
+    }
+
+    private function assertNotSignedUp(): void
+    {
+        $this->assertFalse(Owner::withTrashed()->where('contact', self::CONTACT)->exists());
+        $this->assertEquals(0, Center::withTrashed()->count());
+        $this->assertEquals(0, CenterHour::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 누구나_사업자_등록번호를_가입_전에_확인할_수_있다()
+    {
+        $this->fakeBusinessStatus('01');
+
+        $this->verifyBusinessNumber()->assertStatus(200);
+
+        Http::assertSent(fn (Request $request) => Str::startsWith($request->url(), BusinessNumberChecker::URL)
+            && Str::contains($request->url(), 'serviceKey=test-service-key')
+            && $request['b_no'] === [self::BUSINESS_NUMBER]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 휴업한_사업자_등록번호로는_가입할_수_없다()
+    {
+        $this->fakeBusinessStatus('02');
+
+        $this->verifyBusinessNumber()
+            ->assertStatus(403)
+            ->assertJsonPath('message', '휴업 중인 사업자 등록번호입니다.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 폐업한_사업자_등록번호로는_가입할_수_없다()
+    {
+        $this->fakeBusinessStatus('03');
+
+        $this->verifyBusinessNumber()
+            ->assertStatus(403)
+            ->assertJsonPath('message', '폐업한 사업자 등록번호입니다.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 국세청에_없는_사업자_등록번호로는_가입할_수_없다()
+    {
+        $this->fakeBusinessStatus('');
+
+        $this->verifyBusinessNumber()
+            ->assertStatus(403)
+            ->assertJsonPath('message', '국세청에 등록되지 않은 사업자 등록번호입니다.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 국세청_확인이_실패하면_다시_시도하라고_알린다()
+    {
+        $responses = [
+            fn () => Http::response('Internal Server Error', 500),
+            fn () => throw new ConnectionException('cURL error 28: Operation timed out'),
+            fn () => Http::response(['status_code' => 'OK', 'data' => []]),
+        ];
+        Http::fake(function () use (&$responses) {
+            return array_shift($responses)();
+        });
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->verifyBusinessNumber()
+                ->assertStatus(403)
+                ->assertJsonPath('message', '사업자 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 누구나_휴대폰_인증과_사업자_확인을_마치고_센터를_가입할_수_있다()
+    {
+        $this->fakeBusinessStatus('01');
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $response = $this->signUp()->assertStatus(200);
+
+        $owner = Owner::query()->where('contact', self::CONTACT)->firstOrFail();
+        $this->assertEquals('박지훈', $owner->name);
+        $this->assertEquals('owner@naver.com', $owner->email);
+        $this->assertTrue(Hash::check(self::PASSWORD, $owner->password));
+        $this->assertFalse(User::withTrashed()->where('contact', self::CONTACT)->exists());
+        $this->assertFalse(Admin::query()->where('email', 'owner@naver.com')->exists());
+        $this->assertNotNull($owner->terms_agreed_at);
+
+        $center = Center::query()->where('owner_id', $owner->id)->firstOrFail();
+        $this->assertEquals('스트롱핏 강남점', $center->name);
+        $this->assertMatchesRegularExpression('/^[2-9A-HJ-NP-Z]{5}$/', $center->code);
+        $this->assertEquals(self::BUSINESS_NUMBER, $center->business_number);
+        $this->assertEquals('서울 강남구 테헤란로 123, 5층', $center->address);
+        $this->assertEquals(37.497952, (float) $center->latitude);
+        $this->assertEquals(127.032148, (float) $center->longitude);
+        $this->assertNull($center->contact);
+        $this->assertEquals($center->id, $owner->center_id);
+
+        $response->assertJsonPath('data.owner.id', $owner->id)
+            ->assertJsonPath('data.owner.center.name', '스트롱핏 강남점')
+            ->assertJsonPath('data.owner.center.code', $center->code)
+            ->assertJsonMissingPath('data.user');
+        $this->assertNotNull($response->json('data.owner.center.created_at'));
+
+        $this->assertFalse(ContactVerification::query()->where('contact', self::CONTACT)->exists());
+        $this->assertEquals(config('jwt.ttl'), $this->getTokenTtlMinutes($response->json('data.token')));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 센터를_가입하면_운영_시간과_상담_시간이_8줄씩_생긴다()
+    {
+        $this->fakeBusinessStatus('01');
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $this->signUp()->assertStatus(200);
+
+        $center = Center::query()->firstOrFail();
+        $this->assertEquals(16, $center->hours()->count());
+
+        foreach (CenterHourType::getValues() as $type) {
+            $hours = $center->hours()->where('type', $type)->get()->keyBy('day');
+            $this->assertCount(8, $hours);
+
+            foreach ([Weekday::MON, Weekday::TUE, Weekday::WED, Weekday::THU, Weekday::FRI] as $day) {
+                $this->assertEquals(['06:00', '23:00', 0], [$hours[$day]->start_time, $hours[$day]->end_time, $hours[$day]->is_closed], "{$type} {$day}");
+            }
+            $this->assertEquals(['08:00', '20:00', 0], [$hours[Weekday::SAT]->start_time, $hours[Weekday::SAT]->end_time, $hours[Weekday::SAT]->is_closed]);
+            $this->assertEquals(['09:00', '18:00', 0], [$hours[Weekday::SUN]->start_time, $hours[Weekday::SUN]->end_time, $hours[Weekday::SUN]->is_closed]);
+            $this->assertEquals(['09:00', '18:00', 1], [$hours[Weekday::HOLIDAY]->start_time, $hours[Weekday::HOLIDAY]->end_time, $hours[Weekday::HOLIDAY]->is_closed]);
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표_가입은_휴대폰_인증을_마쳐야_한다()
+    {
+        $this->fakeBusinessStatus('01');
+
+        $this->signUp()
+            ->assertStatus(403)
+            ->assertJsonPath('message', '휴대폰 인증을 완료해 주세요.');
+
+        $this->assertNotSignedUp();
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표_가입은_계속사업자만_할_수_있다()
+    {
+        $this->fakeBusinessStatus('03');
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $this->signUp()
+            ->assertStatus(403)
+            ->assertJsonPath('message', '폐업한 사업자 등록번호입니다.');
+
+        Http::assertSentCount(1);
+        $this->assertNotSignedUp();
+        $this->assertTrue(ContactVerification::isVerified(Owner::class, self::CONTACT));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 이미_가입된_휴대폰_번호로는_대표로_가입할_수_없다()
+    {
+        $this->fakeBusinessStatus('01');
+
+        $owner = Owner::factory()->create(['contact' => '01055556666']);
+        $this->verifyContact($owner->contact, Owner::class);
+
+        $this->signUp(['contact' => $owner->contact])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '이미 가입된 휴대폰 번호입니다.');
+
+        $this->assertTrue(ContactVerification::isVerified(Owner::class, $owner->contact));
+        $this->assertEquals(0, Center::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원_트레이너_계정과_같은_번호로도_대표로_가입할_수_있다()
+    {
+        $this->fakeBusinessStatus('01');
+        $user = User::factory()->create(['contact' => '01011112222']);
+        $trainer = Trainer::factory()->create(['contact' => '01033334444']);
+
+        foreach ([$user, $trainer] as $index => $account) {
+            $this->verifyContact($account->contact, Owner::class);
+
+            $this->signUp(['contact' => $account->contact, 'email' => "owner{$index}@naver.com"])
+                ->assertStatus(200)
+                ->assertJsonPath('data.owner.contact', $account->contact);
+        }
+
+        $this->assertEquals(2, Owner::query()->count());
+        $this->assertNotSoftDeleted($user);
+        $this->assertNotSoftDeleted($trainer);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원앱이나_트레이너앱에서_받은_인증으로는_대표로_가입하거나_비밀번호를_바꿀_수_없다()
+    {
+        $this->fakeBusinessStatus('01');
+        [$owner] = $this->createOwner();
+
+        foreach ([User::class, Trainer::class] as $accountClass) {
+            $this->verifyContact(self::CONTACT, $accountClass);
+
+            $this->signUp(['email' => 'new-owner@naver.com'])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '휴대폰 인증을 완료해 주세요.');
+
+            $this->resetPassword([])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '휴대폰 인증을 완료해 주세요.');
+
+            $this->assertTrue(ContactVerification::isVerified($accountClass, self::CONTACT));
+        }
+
+        $this->assertEquals(1, Owner::query()->count());
+        $this->assertTrue(Hash::check(self::PASSWORD, $owner->fresh()->password));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 탈퇴_후_7일_안에는_같은_번호로_대표로_가입할_수_없다()
+    {
+        $this->fakeBusinessStatus('01');
+        Owner::factory()->withdrawn(3)->create(['contact' => self::CONTACT]);
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $this->signUp()
+            ->assertStatus(403)
+            ->assertJsonPath('message', '탈퇴 후 7일 이내에는 재가입이 불가합니다.');
+
+        $this->assertEquals(0, Center::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 탈퇴_후_7일이_지나면_같은_번호로_대표로_다시_가입할_수_있다()
+    {
+        $this->fakeBusinessStatus('01');
+        $oldAccount = Owner::factory()->withdrawn(8)->create(['contact' => self::CONTACT, 'email' => 'old-owner@naver.com']);
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $response = $this->signUp()->assertStatus(200);
+
+        $this->assertNotEquals($oldAccount->id, $response->json('data.owner.id'));
+        $this->assertEquals(1, Owner::query()->where('contact', self::CONTACT)->count());
+        $this->assertTrue($oldAccount->fresh()->trashed());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 이미_사용_중인_이메일로는_대표로_가입할_수_없다()
+    {
+        $this->fakeBusinessStatus('01');
+
+        Owner::factory()->withdrawn(100)->create(['email' => 'owner@naver.com', 'contact' => '01099998888']);
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $this->signUp()
+            ->assertStatus(403)
+            ->assertJsonPath('message', '이미 사용 중인 이메일입니다.');
+
+        $this->assertNotSignedUp();
+        $this->assertTrue(ContactVerification::isVerified(Owner::class, self::CONTACT));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표_비밀번호는_규칙에_맞아야_한다()
+    {
+        $this->fakeBusinessStatus('01');
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $this->signUp(['password' => 'abcdefgh', 'password_confirmation' => 'abcdefgh'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('password');
+
+        $this->signUp(['password_confirmation' => 'Other1234!'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('password');
+
+        $this->assertNotSignedUp();
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표_가입은_필수_약관에_모두_동의해야_한다()
+    {
+        $this->fakeBusinessStatus('01');
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        foreach (['terms', 'privacy'] as $agree) {
+            $form = $this->form;
+            unset($form['agrees'][$agree]);
+
+            $this->json('post', '/api/owner/sign-up', $form)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors("agrees.{$agree}");
+        }
+
+        $this->assertNotSignedUp();
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 헬스장_가입_코드는_헷갈리는_글자_없이_겹치지_않게_만든다()
+    {
+        $this->fakeBusinessStatus('01');
+        Center::factory()->create(['code' => 'KS482'])->delete();
+
+        $codes = ['KS482', 'AB234'];
+        StringUtils::createCodesUsing(function () use (&$codes) {
+            return array_shift($codes);
+        });
+
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $this->signUp()
+            ->assertStatus(200)
+            ->assertJsonPath('data.owner.center.code', 'AB234');
+
+        $owner = Owner::query()->where('contact', self::CONTACT)->firstOrFail();
+        $code = Center::query()->where('owner_id', $owner->id)->value('code');
+        $this->assertEquals('AB234', $code);
+        $this->assertMatchesRegularExpression('/^[2-9A-HJ-NP-Z]{5}$/', $code);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 같은_헬스장_코드를_동시에_골라도_새_코드로_다시_저장한다()
+    {
+        $this->fakeBusinessStatus('01');
+        $otherOwner = Owner::factory()->create();
+
+        $codes = ['AB234', 'CD567'];
+        StringUtils::createCodesUsing(function () use (&$codes) {
+            return array_shift($codes);
+        });
+
+        $isTakenByOther = false;
+        Center::creating(function (Center $center) use (&$isTakenByOther, $otherOwner) {
+            if ($isTakenByOther) {
+                return;
+            }
+
+            $isTakenByOther = true;
+
+            DB::table('centers')->insert([
+                'owner_id' => $otherOwner->id,
+                'name' => '다른 센터',
+                'code' => $center->code,
+                'business_number' => '1111111111',
+                'address' => '서울 강남구',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $this->signUp()
+            ->assertStatus(200)
+            ->assertJsonPath('data.owner.center.code', 'CD567');
+
+        $this->assertTrue($isTakenByOther);
+
+        $center = Center::query()->where('code', 'CD567')->firstOrFail();
+        $this->assertEquals(16, $center->hours()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_헬스장_코드와_비밀번호로_로그인할_수_있다()
+    {
+        [$owner, $gangnam] = $this->createOwner();
+
+        $this->signIn('KS482', 'wrong-password')->assertStatus(403);
+        $this->assertEquals(1, $this->getSignInAttempts($owner));
+
+        $response = $this->signIn('KS482', self::PASSWORD)
+            ->assertStatus(200)
+            ->assertJsonPath('data.owner.id', $owner->id)
+            ->assertJsonPath('data.owner.center.id', $gangnam->id)
+            ->assertJsonPath('data.owner.center.code', 'KS482')
+            ->assertJsonMissingPath('data.user');
+
+        $this->assertEquals($gangnam->id, $owner->fresh()->center_id);
+        $this->assertEquals(0, $this->getSignInAttempts($owner));
+
+        $token = $response->json('data.token');
+
+        $this->forgetLogin()
+            ->json('get', '/api/owner/owners/me', [], ['Authorization' => "Bearer {$token}"])
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $owner->id)
+            ->assertJsonPath('data.center.code', 'KS482');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_어느_지점_코드로_들어와도_같은_계정이고_들어온_지점이_지금_센터가_된다()
+    {
+        [$owner, $gangnam, $yeoksam] = $this->createOwner();
+
+        $this->signIn('YS735', self::PASSWORD)
+            ->assertStatus(200)
+            ->assertJsonPath('data.owner.id', $owner->id)
+            ->assertJsonPath('data.owner.center.id', $yeoksam->id);
+
+        $this->assertEquals($yeoksam->id, $owner->fresh()->center_id);
+
+        $this->signIn('KS482', self::PASSWORD)
+            ->assertStatus(200)
+            ->assertJsonPath('data.owner.id', $owner->id);
+
+        $this->assertEquals($gangnam->id, $owner->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 헬스장_코드는_대소문자와_하이픈을_가리지_않는다()
+    {
+        [$owner, $gangnam] = $this->createOwner();
+
+        $this->signIn('ks-482', self::PASSWORD)
+            ->assertStatus(200)
+            ->assertJsonPath('data.owner.id', $owner->id)
+            ->assertJsonPath('data.owner.center.id', $gangnam->id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 틀린_비밀번호로는_대표_로그인할_수_없다()
+    {
+        [$owner, $gangnam, $yeoksam] = $this->createOwner();
+
+        $this->signIn('YS735', 'wrong-password')
+            ->assertStatus(403)
+            ->assertJsonPath('message', self::SIGN_IN_FAILED_MESSAGE)
+            ->assertJsonMissingPath('data.token');
+
+        $this->assertEquals(1, $this->getSignInAttempts($owner));
+        $this->assertEquals($gangnam->id, $owner->fresh()->center_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 없는_헬스장_코드로는_대표_로그인할_수_없다()
+    {
+        $this->createOwner();
+
+        $this->signIn('ZZ999', self::PASSWORD)
+            ->assertStatus(403)
+            ->assertJsonPath('message', self::SIGN_IN_FAILED_MESSAGE);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 숫자로_보낸_헬스장_코드는_받지_않는다()
+    {
+        $this->createOwner();
+
+        $this->signIn(0, self::PASSWORD)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('code');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 지워진_센터의_코드로는_대표_로그인할_수_없다()
+    {
+        [, $gangnam] = $this->createOwner();
+        $gangnam->delete();
+
+        $this->signIn('KS482', self::PASSWORD)
+            ->assertStatus(403)
+            ->assertJsonPath('message', self::SIGN_IN_FAILED_MESSAGE);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 탈퇴한_대표는_로그인할_수_없다()
+    {
+        [$owner] = $this->createOwner();
+        $owner->delete();
+
+        $this->signIn('KS482', self::PASSWORD)
+            ->assertStatus(403)
+            ->assertJsonPath('message', self::SIGN_IN_FAILED_MESSAGE);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표_비밀번호를_5회_틀리면_맞는_비밀번호도_거절된다()
+    {
+        $this->createOwner();
+
+        $this->failSignIns('KS482', LoginThrottle::MAX_ATTEMPTS);
+
+        $this->signIn('ks-482', self::PASSWORD)
+            ->assertStatus(403)
+            ->assertJsonPath('message', '로그인 시도 횟수를 초과했습니다. 5분 후 다시 시도해주세요.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표_로그인_실패는_지점_코드가_달라도_같은_대표_계정으로_센다()
+    {
+        [$owner] = $this->createOwner();
+
+        $this->failSignIns('KS482', 3);
+        $this->failSignIns('YS735', 2);
+
+        $this->assertEquals(LoginThrottle::MAX_ATTEMPTS, $this->getSignInAttempts($owner));
+
+        foreach (['KS482', 'YS735'] as $code) {
+            $this->signIn($code, self::PASSWORD)
+                ->assertStatus(403)
+                ->assertJsonPath('message', '로그인 시도 횟수를 초과했습니다. 5분 후 다시 시도해주세요.')
+                ->assertJsonMissingPath('data.token');
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표_로그인이_잠겨도_다른_대표는_로그인할_수_있다()
+    {
+        $this->createOwner();
+        $otherOwner = Owner::factory()->create(['password' => self::PASSWORD]);
+        Center::factory()->create(['owner_id' => $otherOwner->id, 'code' => 'SL246']);
+
+        $this->failSignIns('KS482', LoginThrottle::MAX_ATTEMPTS);
+
+        $this->signIn('SL246', self::PASSWORD)
+            ->assertStatus(200)
+            ->assertJsonPath('data.owner.id', $otherOwner->id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 로그인_상태_유지를_켜면_토큰_유효_시간이_길다()
+    {
+        $this->createOwner();
+
+        $token = $this->signIn('KS482', self::PASSWORD, ['keep_login' => 1])->assertStatus(200)->json('data.token');
+        $this->assertEquals(config('jwt.ttl'), $this->getTokenTtlMinutes($token));
+
+        $token = $this->signIn('KS482', self::PASSWORD, ['keep_login' => 0])->assertStatus(200)->json('data.token');
+        $this->assertEquals(1440, $this->getTokenTtlMinutes($token));
+
+        $token = $this->signIn('KS482', self::PASSWORD)->assertStatus(200)->json('data.token');
+        $this->assertEquals(1440, $this->getTokenTtlMinutes($token));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 로그인_상태_유지를_켠_토큰은_30일_끈_토큰은_1일_동안_쓸_수_있다()
+    {
+        $this->createOwner();
+
+        $keptToken = $this->signIn('KS482', self::PASSWORD, ['keep_login' => 1])->assertStatus(200)->json('data.token');
+        $shortToken = $this->signIn('KS482', self::PASSWORD, ['keep_login' => 0])->assertStatus(200)->json('data.token');
+
+        $this->travel(24 * 60 - 1)->minutes();
+        $this->forgetLogin()->json('get', '/api/owner/owners/me', [], ['Authorization' => "Bearer {$shortToken}"])->assertStatus(200);
+
+        $this->travel(2)->minutes();
+        $this->forgetLogin()->json('get', '/api/owner/owners/me', [], ['Authorization' => "Bearer {$shortToken}"])->assertStatus(401);
+        $this->forgetLogin()->json('get', '/api/owner/owners/me', [], ['Authorization' => "Bearer {$keptToken}"])->assertStatus(200);
+
+        $this->travel(29 * 24 * 60 - 2)->minutes();
+        $this->forgetLogin()->json('get', '/api/owner/owners/me', [], ['Authorization' => "Bearer {$keptToken}"])->assertStatus(200);
+
+        $this->travel(2)->minutes();
+        $this->forgetLogin()->json('get', '/api/owner/owners/me', [], ['Authorization' => "Bearer {$keptToken}"])->assertStatus(401);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_헬스장_코드와_휴대폰_인증으로_비밀번호를_바꿀_수_있다()
+    {
+        [$owner] = $this->createOwner();
+        $issuedToken = JWTAuth::fromUser($owner);
+        $this->travel(1)->seconds();
+
+        $this->failSignIns('KS482', LoginThrottle::MAX_ATTEMPTS);
+
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $this->resetPassword(['code' => 'ks-482', 'contact' => '010-2345-6789'])->assertStatus(200);
+
+        $this->assertTrue(Hash::check('NewPass123!', $owner->fresh()->password));
+        $this->assertFalse(ContactVerification::query()->where('contact', self::CONTACT)->exists());
+
+        $this->signIn('KS482', self::PASSWORD)->assertStatus(403)->assertJsonPath('message', self::SIGN_IN_FAILED_MESSAGE);
+        $newToken = $this->signIn('KS482', 'NewPass123!')->assertStatus(200)->json('data.token');
+
+        $this->forgetLogin()
+            ->json('get', '/api/owner/owners/me', [], ['Authorization' => "Bearer {$issuedToken}"])
+            ->assertStatus(401)
+            ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+        $this->forgetLogin()
+            ->json('get', '/api/owner/owners/me', [], ['Authorization' => "Bearer {$newToken}"])
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $owner->id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 비밀번호_찾기는_휴대폰_인증을_마쳐야_한다()
+    {
+        [$owner] = $this->createOwner();
+
+        $this->resetPassword([])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '휴대폰 인증을 완료해 주세요.');
+
+        $this->assertTrue(Hash::check(self::PASSWORD, $owner->fresh()->password));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 헬스장_코드와_대표자_휴대폰이_맞지_않으면_비밀번호를_바꿀_수_없다()
+    {
+        [$owner] = $this->createOwner();
+
+        $this->verifyContact('01099998888', Owner::class);
+        $this->resetPassword(['contact' => '01099998888'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '헬스장 코드와 대표자 휴대폰이 맞지 않습니다.');
+
+        $this->verifyContact(self::CONTACT, Owner::class);
+        $this->resetPassword(['code' => 'ZZ999'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '헬스장 코드와 대표자 휴대폰이 맞지 않습니다.');
+
+        $this->assertTrue(ContactVerification::isVerified(Owner::class, '01099998888'));
+        $this->assertTrue(ContactVerification::isVerified(Owner::class, self::CONTACT));
+        $this->assertTrue(Hash::check(self::PASSWORD, $owner->fresh()->password));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 새_비밀번호는_규칙에_맞아야_한다()
+    {
+        [$owner] = $this->createOwner();
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $this->resetPassword(['password' => 'abcdefgh', 'password_confirmation' => 'abcdefgh'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('password');
+
+        $this->resetPassword(['password_confirmation' => 'Other1234!'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('password');
+
+        $this->assertTrue(Hash::check(self::PASSWORD, $owner->fresh()->password));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 숫자로_보낸_헬스장_코드로는_비밀번호를_바꿀_수_없다()
+    {
+        [$owner] = $this->createOwner();
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $this->resetPassword(['code' => 0])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('code');
+
+        $this->assertTrue(Hash::check(self::PASSWORD, $owner->fresh()->password));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 휴대폰_번호가_아닌_값으로는_대표로_가입할_수_없다()
+    {
+        foreach (UserAuthTest::INVALID_CONTACTS as $contact) {
+            $this->signUp(['contact' => $contact])
+                ->assertStatus(422)
+                ->assertJsonPath('message', '대표자 휴대폰 형식이 올바르지 않습니다.');
+        }
+
+        $this->assertEquals(0, Center::withTrashed()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 휴대폰_번호가_아닌_값으로는_비밀번호를_바꿀_수_없다()
+    {
+        [$owner] = $this->createOwner();
+
+        foreach (UserAuthTest::INVALID_CONTACTS as $contact) {
+            $this->resetPassword(['contact' => $contact])
+                ->assertStatus(422)
+                ->assertJsonPath('message', '대표자 휴대폰 형식이 올바르지 않습니다.');
+        }
+
+        $this->assertTrue(Hash::check(self::PASSWORD, $owner->fresh()->password));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 국세청_확인이_실패해도_서비스_키를_로그에_남기지_않는다()
+    {
+        Log::spy();
+
+        $responses = [
+            fn (Request $request) => throw new ConnectionException("cURL error 28: Operation timed out after 5001 milliseconds for {$request->url()}"),
+            fn (Request $request) => Http::response("Unauthorized request {$request->url()}", 401),
+        ];
+        Http::fake(function (Request $request) use (&$responses) {
+            return array_shift($responses)($request);
+        });
+
+        for ($i = 0; $i < 2; $i++) {
+            $this->verifyBusinessNumber()
+                ->assertStatus(403)
+                ->assertJsonPath('message', '사업자 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+        }
+
+        Http::assertSent(fn (Request $request) => Str::contains($request->url(), 'serviceKey=test-service-key'));
+
+        Log::shouldHaveReceived('warning')->twice()->withArgs(function (string $message, array $context = []) {
+            return !Str::contains($message . json_encode($context), 'test-service-key');
+        });
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 같은_이메일로_동시에_대표_가입하면_뒤_요청은_이메일_중복을_알린다()
+    {
+        $this->fakeBusinessStatus('01');
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $isTakenByOther = false;
+        Owner::creating(function (Owner $owner) use (&$isTakenByOther) {
+            if ($isTakenByOther) {
+                return;
+            }
+
+            $isTakenByOther = true;
+
+            DB::table('owners')->insert([
+                'name' => '다른 대표',
+                'contact' => '01099998888',
+                'email' => $owner->email,
+                'password' => Hash::make('Other1234!'),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+
+        $this->signUp()
+            ->assertStatus(403)
+            ->assertJsonPath('message', '이미 사용 중인 이메일입니다.');
+
+        $this->assertTrue($isTakenByOther);
+        $this->assertTrue(ContactVerification::isVerified(Owner::class, self::CONTACT));
+        $this->assertNotSignedUp();
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표_가입은_사업자_확인을_마친_뒤에_이메일_중복을_알린다()
+    {
+        $this->fakeBusinessStatus('03');
+        Owner::factory()->create(['email' => 'owner@naver.com', 'contact' => '01099998888']);
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        $this->signUp()
+            ->assertStatus(403)
+            ->assertJsonPath('message', '폐업한 사업자 등록번호입니다.');
+
+        $this->assertNotSignedUp();
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_로그아웃할_수_있다()
+    {
+        [$owner] = $this->createOwner();
+        $headers = ['Authorization' => 'Bearer ' . JWTAuth::fromUser($owner)];
+
+        $this->json('post', '/api/owner/logout', [], $headers)->assertStatus(200);
+
+        $this->forgetLogin()
+            ->json('get', '/api/owner/owners/me', [], $headers)
+            ->assertStatus(401)
+            ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+
+        $otherHeaders = ['Authorization' => 'Bearer ' . JWTAuth::fromUser(Owner::factory()->create())];
+
+        $this->forgetLogin()->json('post', '/api/logout', [], $otherHeaders)->assertStatus(401);
+        $this->forgetLogin()->json('get', '/api/owner/owners/me', [], $otherHeaders)->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_내_정보를_조회할_수_있다()
+    {
+        [$owner, $gangnam] = $this->createOwner();
+
+        $this->actingAs($owner)
+            ->json('get', '/api/owner/owners/me')
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $owner->id)
+            ->assertJsonPath('data.name', $owner->name)
+            ->assertJsonPath('data.contact', self::CONTACT)
+            ->assertJsonPath('data.email', $owner->email)
+            ->assertJsonPath('data.center_id', $gangnam->id)
+            ->assertJsonPath('data.center.code', 'KS482')
+            ->assertJsonMissingPath('data.nickname')
+            ->assertJsonMissingPath('data.marketing_agreed_at')
+            ->assertJsonMissingPath('data.password');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 같은_id의_회원_트레이너_관리자_토큰으로는_대표_API를_쓸_수_없다()
+    {
+        [$owner] = $this->createOwner();
+        $trainer = Trainer::factory()->create();
+        $this->assertEquals([$owner->id, $owner->id, $owner->id], [$this->user->id, $this->admin->id, $trainer->id]);
+
+        foreach ([$this->user, $trainer, $this->admin] as $account) {
+            $this->forgetLogin()
+                ->json('get', '/api/owner/owners/me', [], ['Authorization' => 'Bearer ' . JWTAuth::fromUser($account)])
+                ->assertStatus(401)
+                ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+        }
+
+        $headers = ['Authorization' => 'Bearer ' . JWTAuth::fromUser($owner)];
+
+        foreach (['/api/users/me', '/api/trainer/trainers/me', '/api/admin/admins/me'] as $uri) {
+            $this->forgetLogin()->json('get', $uri, [], $headers)->assertStatus(401);
+        }
+    }
+}

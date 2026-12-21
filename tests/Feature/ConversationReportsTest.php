@@ -1,0 +1,169 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\ConversationReportReason;
+use App\Enums\ConversationReportStatus;
+use App\Models\Conversation;
+use App\Models\ConversationReport;
+use Tests\BaseTestCase;
+use Tests\Concerns\CreatesConversations;
+
+class ConversationReportsTest extends BaseTestCase
+{
+    use CreatesConversations;
+
+    private Conversation $conversation;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->setUpConversationPeople();
+        $this->conversation = $this->createConversation($this->leeJihoon, $this->kimMinsu);
+    }
+
+    private function report(?string $reason = ConversationReportReason::ABUSE, ?Conversation $conversation = null, string $prefix = '/api')
+    {
+        $conversation ??= $this->conversation;
+
+        return $this->json('post', "{$prefix}/conversations/{$conversation->id}/reports", ['reason' => $reason]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_트레이너와의_대화를_사유를_골라_신고할_수_있다()
+    {
+        $this->report(ConversationReportReason::SEXUAL)->assertStatus(200)->assertJsonPath('success', true);
+
+        $report = ConversationReport::query()->sole();
+        $this->assertEquals(
+            [$this->conversation->id, $this->user->id, null, ConversationReportReason::SEXUAL, null],
+            [$report->conversation_id, $report->user_id, $report->trainer_id, $report->reason, $report->handled_at],
+        );
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_회원과의_대화를_신고할_수_있다()
+    {
+        $this->actingAs($this->kimMinsu);
+        $this->report(ConversationReportReason::SPAM, prefix: '/api/trainer')->assertStatus(200);
+
+        $report = ConversationReport::query()->sole();
+        $this->assertEquals([null, $this->kimMinsu->id, ConversationReportReason::SPAM], [$report->user_id, $report->trainer_id, $report->reason]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원과_트레이너는_대표와의_대화도_신고할_수_있다()
+    {
+        $this->report(conversation: $this->createOwnerUserConversation($this->leeJihoon))->assertStatus(200);
+
+        $this->actingAs($this->kimMinsu);
+        $this->report(conversation: $this->createOwnerTrainerConversation($this->kimMinsu), prefix: '/api/trainer')->assertStatus(200);
+
+        $this->assertEquals(2, ConversationReport::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 참여하지_않은_대화는_신고할_수_없다()
+    {
+        $this->actingAs($this->other);
+        $this->report()->assertStatus(403)->assertJsonPath('message', Conversation::NOT_PARTICIPANT_MESSAGE);
+
+        $this->actingAs($this->createTrainer('장인범', []));
+        $this->report(prefix: '/api/trainer')->assertStatus(403)->assertJsonPath('message', Conversation::NOT_PARTICIPANT_MESSAGE);
+
+        $this->assertEquals(0, ConversationReport::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 목록에_없는_사유로는_신고할_수_없다()
+    {
+        foreach ([null, 'NOT_LISTED', 0] as $reason) {
+            $this->json('post', "/api/conversations/{$this->conversation->id}/reports", ['reason' => $reason])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('reason');
+        }
+
+        $this->assertEquals(0, ConversationReport::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 처리하기_전의_신고가_있으면_같은_대화를_다시_신고할_수_없고_처리한_뒤에는_신고할_수_있다()
+    {
+        $this->report()->assertStatus(200);
+        $this->report(ConversationReportReason::SPAM)->assertStatus(403)->assertJsonPath('message', '이미 신고한 대화입니다.');
+
+        $this->actingAs($this->kimMinsu);
+        $this->report(prefix: '/api/trainer')->assertStatus(200);
+        $this->assertEquals(2, ConversationReport::query()->count());
+
+        ConversationReport::query()->update(['handled_at' => now()]);
+        $this->actingAs($this->user);
+        $this->report(ConversationReportReason::SPAM)->assertStatus(200);
+        $this->assertEquals(3, ConversationReport::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_신고된_대화를_처리_상태로_골라_조회할_수_있다()
+    {
+        $pending = $this->conversation;
+        $handled = $this->createConversation(null, $this->kimMinsu);
+        $notReported = $this->createOwnerUserConversation($this->leeJihoon);
+        ConversationReport::factory()->for($pending)->create(['user_id' => $this->user->id]);
+        ConversationReport::factory()->for($pending)->handled()->create(['trainer_id' => $this->kimMinsu->id]);
+        ConversationReport::factory()->for($handled)->handled()->create(['user_id' => $this->user->id]);
+
+        $this->actingAs($this->admin, 'admin');
+        $listedIds = fn (array $query) => collect($this->json('get', '/api/admin/conversations', $query)->assertStatus(200)->json('data'))->pluck('id')->all();
+
+        $this->assertEquals([$pending->id], $listedIds(['report_status' => ConversationReportStatus::PENDING]));
+        $this->assertEquals([$handled->id], $listedIds(['report_status' => ConversationReportStatus::HANDLED]));
+        $this->assertEqualsCanonicalizing([$pending->id, $handled->id, $notReported->id], $listedIds([]));
+        $this->json('get', '/api/admin/conversations', ['report_status' => 'pending'])->assertStatus(422)->assertJsonValidationErrors('report_status');
+
+        $row = $this->json('get', '/api/admin/conversations', ['report_status' => ConversationReportStatus::PENDING])->json('data.0');
+        $this->assertEquals([2, 1], [$row['report_count'], $row['pending_report_count']]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_대화_상세에서_신고_내용을_보고_처리_완료로_바꿀_수_있다()
+    {
+        ConversationReport::factory()->for($this->conversation)->create(['user_id' => $this->user->id, 'reason' => ConversationReportReason::SEXUAL]);
+        ConversationReport::factory()->for($this->conversation)->create(['trainer_id' => $this->kimMinsu->id, 'reason' => ConversationReportReason::ETC]);
+        $handledAt = now()->subDays(3)->format('Y-m-d H:i:s');
+        $oldReport = ConversationReport::factory()->for($this->conversation)->create(['user_id' => $this->user->id, 'handled_at' => $handledAt]);
+        $otherReport = ConversationReport::factory()->for($this->createOwnerUserConversation($this->leeJihoon))->create(['user_id' => $this->user->id]);
+
+        $this->actingAs($this->admin, 'admin');
+        $reports = $this->json('get', "/api/admin/conversations/{$this->conversation->id}")->assertStatus(200)->json('data.reports');
+        $this->assertEquals(
+            [['이*훈', 'user', ConversationReportReason::ABUSE], ['김민수', 'trainer', ConversationReportReason::ETC], ['이*훈', 'user', ConversationReportReason::SEXUAL]],
+            collect($reports)->map(fn (array $report) => [$report['reporter_name'], $report['reporter_type'], $report['reason']])->all(),
+        );
+
+        $this->json('patch', "/api/admin/conversations/{$this->conversation->id}/assignee", ['admin_id' => $this->admin->id])->assertStatus(200);
+
+        $handleReports = fn (array $data) => $this->json('patch', "/api/admin/conversations/{$this->conversation->id}/reports/handle", $data);
+        $handleReports([])->assertStatus(422)->assertJsonValidationErrors('last_report_id');
+
+        $newReport = ConversationReport::factory()->for($this->conversation)->create(['trainer_id' => $this->kimMinsu->id]);
+        $handleReports(['last_report_id' => $reports[0]['id']])->assertStatus(200);
+
+        $this->assertEquals([$newReport->id], $this->conversation->reports()->whereNull('handled_at')->pluck('id')->all());
+        $this->assertEquals($handledAt, $oldReport->fresh()->handled_at);
+        $this->assertNull($otherReport->fresh()->handled_at);
+
+        $handleReports(['last_report_id' => $newReport->id])->assertStatus(200);
+        $handleReports(['last_report_id' => $newReport->id])->assertStatus(403)->assertJsonPath('message', '처리할 신고가 없습니다.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 신고_내용은_회원과_트레이너_대화_응답에_없다()
+    {
+        ConversationReport::factory()->for($this->conversation)->create(['trainer_id' => $this->kimMinsu->id]);
+
+        $this->json('get', "/api/conversations/{$this->conversation->id}")->assertStatus(200)
+            ->assertJsonMissingPath('data.reports')->assertJsonMissingPath('data.report_count')->assertJsonMissingPath('data.pending_report_count');
+        $this->json('patch', "/api/admin/conversations/{$this->conversation->id}/reports/handle")->assertStatus(401);
+    }
+}

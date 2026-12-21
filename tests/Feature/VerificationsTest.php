@@ -1,0 +1,383 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Exceptions\SmsException;
+use App\Models\ContactVerification;
+use App\Models\Owner;
+use App\Models\Trainer;
+use App\Models\User;
+use App\Services\Sms;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Tests\BaseTestCase;
+
+class VerificationsTest extends BaseTestCase
+{
+    private Sms $sms;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->sms = new class extends Sms {
+            public array $sentMessages = [];
+
+            public function send(array $contacts, string $message): void
+            {
+                foreach ($contacts as $contact) {
+                    $this->sentMessages[] = [$contact, $message];
+                }
+            }
+        };
+        $this->app->instance(Sms::class, $this->sms);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 연락처_인증번호를_발송하고_확인하면_소비할_수_있다()
+    {
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+
+        $this->assertEquals('123456', ContactVerification::where('contact', '01012345678')->first()->code);
+        $this->assertEquals([], $this->sms->sentMessages);
+
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])
+            ->assertStatus(200);
+
+        $this->assertTrue(ContactVerification::consume(User::class, '01012345678'));
+
+        $this->assertFalse(ContactVerification::consume(User::class, '01012345678'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 확인을_거치지_않은_인증번호는_소비할_수_없다()
+    {
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+
+        $this->assertFalse(ContactVerification::consume(User::class, '01012345678'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 틀린_인증번호를_5회_입력하면_맞는_번호도_거절된다()
+    {
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678']);
+
+        for ($i = 0; $i < ContactVerification::MAX_ATTEMPTS; $i++) {
+            $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '000000'])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '유효하지 않은 인증번호입니다.');
+        }
+
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '입력 횟수를 초과했습니다. 인증번호를 다시 발송해주세요.');
+
+        $verification = ContactVerification::where('contact', '01012345678')->first();
+        $this->assertNull($verification->verified_at);
+        $this->assertEquals(ContactVerification::MAX_ATTEMPTS, $verification->attempts);
+        $this->assertFalse(ContactVerification::consume(User::class, '01012345678'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 만료된_인증번호는_확인할_수_없다()
+    {
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678']);
+
+        ContactVerification::query()->update(['expires_at' => now()->subMinute()]);
+
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '인증번호가 만료되었습니다. 다시 발송해주세요.');
+
+        $this->assertNull(ContactVerification::where('contact', '01012345678')->first()->verified_at);
+        $this->assertFalse(ContactVerification::consume(User::class, '01012345678'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 재발송하면_인증_완료_상태가_풀린다()
+    {
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678']);
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])
+            ->assertStatus(200);
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+
+        $this->assertFalse(ContactVerification::consume(User::class, '01012345678'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 인증_완료_후_30분이_지나면_소비할_수_없다()
+    {
+        ContactVerification::factory()->create([
+            'contact' => '01012345678',
+            'verified_at' => now()->subMinutes(ContactVerification::VERIFIED_TTL_MINUTES + 1),
+        ]);
+
+        $this->assertFalse(ContactVerification::consume(User::class, '01012345678'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 연락처_인증은_하이픈이_섞여도_같은_번호로_본다()
+    {
+        $this->json('post', '/api/contact-verifications', ['contact' => '010-1234-5678'])->assertStatus(200);
+
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])
+            ->assertStatus(200);
+
+        $this->assertTrue(ContactVerification::consume(User::class, '010-1234-5678'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 같은_IP는_1분에_10번까지만_발송을_요청할_수_있다()
+    {
+        for ($i = 0; $i < ContactVerification::MAX_SENDS_PER_MINUTE; $i++) {
+            $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+        }
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01099998888'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '잠시 후 다시 시도해주세요.');
+
+        $this->assertEquals(1, ContactVerification::count());
+        $this->assertFalse(ContactVerification::where('contact', '01099998888')->exists());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 인증번호는_3분이_지나면_확인할_수_없다()
+    {
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+
+        $this->assertEquals(3, ContactVerification::CODE_TTL_MINUTES);
+
+        $this->travel(ContactVerification::CODE_TTL_MINUTES)->minutes();
+        $this->travel(1)->seconds();
+
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '인증번호가 만료되었습니다. 다시 발송해주세요.');
+
+        $this->assertFalse(ContactVerification::isVerified(User::class, '01012345678'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 인증만_확인하면_인증_행이_지워지지_않는다()
+    {
+        ContactVerification::factory()->verified()->create(['contact' => '01012345678']);
+
+        $this->assertTrue(ContactVerification::isVerified(User::class, '010-1234-5678'));
+        $this->assertTrue(ContactVerification::query()->where('contact', '01012345678')->exists());
+
+        $this->assertTrue(ContactVerification::consume(User::class, '01012345678'));
+        $this->assertFalse(ContactVerification::isVerified(User::class, '01012345678'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 같은_인증으로_동시에_두_번_소비할_수_없다()
+    {
+        ContactVerification::factory()->verified()->create(['contact' => '01012345678']);
+
+        $results = collect(range(1, 2))->map(fn () => DB::transaction(fn () => ContactVerification::consume(User::class, '01012345678')));
+
+        $this->assertEquals([true, false], $results->all());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너앱_인증번호는_회원앱_인증과_따로_발송하고_확인한다()
+    {
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])->assertStatus(200);
+
+        $this->json('post', '/api/trainer/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+        $this->assertEquals(2, ContactVerification::query()->where('contact', '01012345678')->count());
+        $this->assertTrue(ContactVerification::isVerified(User::class, '01012345678'));
+        $this->assertFalse(ContactVerification::isVerified(Trainer::class, '01012345678'));
+
+        $this->json('post', '/api/trainer/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])->assertStatus(200);
+
+        $this->assertTrue(ContactVerification::consume(Trainer::class, '01012345678'));
+        $this->assertFalse(ContactVerification::consume(Trainer::class, '01012345678'));
+
+        $this->assertTrue(ContactVerification::consume(User::class, '01012345678'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 한_앱에서_받은_인증은_다른_앱에서_쓸_수_없다()
+    {
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])->assertStatus(200);
+
+        $this->assertFalse(ContactVerification::isVerified(Trainer::class, '01012345678'));
+        $this->assertFalse(ContactVerification::consume(Trainer::class, '01012345678'));
+
+        $this->json('post', '/api/trainer/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '유효하지 않은 인증번호입니다.');
+
+        ContactVerification::factory()->forTrainer()->verified()->create(['contact' => '01099998888']);
+
+        $this->assertFalse(ContactVerification::isVerified(User::class, '01099998888'));
+        $this->assertTrue(ContactVerification::isVerified(Trainer::class, '01099998888'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표_웹_인증번호는_회원앱_트레이너앱_인증과_따로_발송하고_확인한다()
+    {
+        foreach (['/api/contact-verifications', '/api/trainer/contact-verifications'] as $uri) {
+            $this->json('post', $uri, ['contact' => '01012345678'])->assertStatus(200);
+            $this->json('post', "{$uri}/verify", ['contact' => '01012345678', 'code' => '123456'])->assertStatus(200);
+        }
+
+        $this->json('post', '/api/owner/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+        $this->assertEquals(3, ContactVerification::query()->where('contact', '01012345678')->count());
+        $this->assertEquals([true, true, false], [
+            ContactVerification::isVerified(User::class, '01012345678'),
+            ContactVerification::isVerified(Trainer::class, '01012345678'),
+            ContactVerification::isVerified(Owner::class, '01012345678'),
+        ]);
+
+        $this->json('post', '/api/owner/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])->assertStatus(200);
+
+        $this->assertTrue(ContactVerification::consume(Owner::class, '01012345678'));
+        $this->assertFalse(ContactVerification::consume(Owner::class, '01012345678'));
+
+        $this->assertTrue(ContactVerification::consume(User::class, '01012345678'));
+        $this->assertTrue(ContactVerification::consume(Trainer::class, '01012345678'));
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01099998888'])->assertStatus(200);
+        $this->json('post', '/api/owner/contact-verifications/verify', ['contact' => '01099998888', 'code' => '123456'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '유효하지 않은 인증번호입니다.');
+
+        ContactVerification::factory()->forOwner()->verified()->create(['contact' => '01077776666']);
+
+        $this->assertFalse(ContactVerification::isVerified(User::class, '01077776666'));
+        $this->assertFalse(ContactVerification::isVerified(Trainer::class, '01077776666'));
+        $this->assertTrue(ContactVerification::isVerified(Owner::class, '01077776666'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너앱_발송도_같은_IP의_1분_10번_한도에_든다()
+    {
+        for ($i = 0; $i < ContactVerification::MAX_SENDS_PER_MINUTE; $i++) {
+            $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+        }
+
+        $this->json('post', '/api/trainer/contact-verifications', ['contact' => '01012345678'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '잠시 후 다시 시도해주세요.');
+
+        $this->json('post', '/api/owner/contact-verifications', ['contact' => '01012345678'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '잠시 후 다시 시도해주세요.');
+
+        $this->assertFalse(ContactVerification::query()->where('account_type', ContactVerification::getAccountType(Trainer::class))->exists());
+        $this->assertFalse(ContactVerification::query()->where('account_type', ContactVerification::getAccountType(Owner::class))->exists());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 검증_오류_문구는_필드_이름과_조사를_한국어로_안내한다()
+    {
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678'])
+            ->assertStatus(422)->assertJsonPath('message', '인증번호를 입력해주세요.');
+
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '12345678901'])
+            ->assertStatus(422)->assertJsonPath('message', '인증번호는 10자를 초과할 수 없습니다.');
+
+        $this->json('post', '/api/admin/login', ['password' => '1234'])
+            ->assertStatus(422)->assertJsonPath('message', '이메일을 입력해주세요.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 검증_오류가_여러_개면_첫_문구_뒤에_나머지_건수를_한국어로_붙인다()
+    {
+        $this->json('post', '/api/contact-verifications/verify', [])
+            ->assertStatus(422)
+            ->assertJsonPath('message', '연락처를 입력해주세요. (외 1건)')
+            ->assertJsonPath('errors.code.0', '인증번호를 입력해주세요.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 심사용_번호는_운영에서도_정해둔_인증번호로_인증한다()
+    {
+        config(['app.client_url' => 'https://app.prot.co.kr', 'app.review_contacts' => ['01000000001'], 'app.review_code' => '135790']);
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '010-0000-0001'])->assertStatus(200);
+        $this->assertEquals('135790', ContactVerification::where('contact', '01000000001')->first()->code);
+        $this->assertEquals([], $this->sms->sentMessages);
+
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01000000001', 'code' => '135790'])->assertStatus(200);
+        $this->assertTrue(ContactVerification::consume(User::class, '01000000001'));
+
+        $this->json('post', '/api/trainer/contact-verifications', ['contact' => '01000000001'])->assertStatus(200);
+        $this->json('post', '/api/trainer/contact-verifications/verify', ['contact' => '01000000001', 'code' => '135790'])->assertStatus(200);
+        $this->assertTrue(ContactVerification::consume(Trainer::class, '01000000001'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 심사용이_아닌_번호는_운영에서_정해둔_인증번호로_인증할_수_없다()
+    {
+        config(['app.client_url' => 'https://app.prot.co.kr', 'app.review_contacts' => ['01000000001'], 'app.review_code' => '013579']);
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+        $code = ContactVerification::where('contact', '01012345678')->first()->code;
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $code);
+        $this->assertNotEquals('013579', $code);
+        $this->assertEquals([['01012345678', "[PROT] 인증번호는 {$code}입니다. 3분 안에 입력해주세요."]], $this->sms->sentMessages);
+
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '013579'])->assertStatus(403);
+        $this->assertFalse(ContactVerification::isVerified(User::class, '01012345678'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 심사용_인증번호를_비워두면_심사용_번호도_운영에서_무작위_인증번호를_받는다()
+    {
+        config(['app.client_url' => 'https://app.prot.co.kr', 'app.review_contacts' => ['01000000001'], 'app.review_code' => null]);
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01000000001'])->assertStatus(200);
+        $code = ContactVerification::where('contact', '01000000001')->first()->code;
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $code);
+        $this->assertNull(ContactVerification::reviewCode('01000000001'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 인증번호_문자를_보내지_못하면_발송_실패를_알리고_먼저_받은_인증번호를_그대로_둔다()
+    {
+        config(['app.client_url' => 'https://app.prot.co.kr']);
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+        $receivedCode = ContactVerification::where('contact', '01012345678')->first()->code;
+
+        $this->app->instance(Sms::class, new class extends Sms {
+            public function send(array $contacts, string $message): void
+            {
+                throw new SmsException(Sms::FAILED_MESSAGE);
+            }
+        });
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', Sms::FAILED_MESSAGE);
+
+        $this->assertEquals($receivedCode, ContactVerification::where('contact', '01012345678')->first()->code);
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => $receivedCode])->assertStatus(200);
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01087654321'])->assertStatus(403);
+        $this->assertFalse(ContactVerification::where('contact', '01087654321')->exists());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 쓰지_않은_인증_기록은_하루가_지나면_지운다()
+    {
+        $expired = ContactVerification::factory()->create(['updated_at' => now()->subHours(25)]);
+        $kept = ContactVerification::factory()->verified()->create(['updated_at' => now()->subHours(23)]);
+
+        $this->artisan('model:prune', ['--model' => [ContactVerification::class]])->assertSuccessful();
+
+        $this->assertModelMissing($expired);
+        $this->assertModelExists($kept);
+
+        $prune = collect(app(Schedule::class)->events())->first(fn (Event $event) => Str::contains($event->command, 'model:prune') && Str::contains($event->command, 'ContactVerification'));
+        $this->assertEquals('10 4 * * *', $prune->expression);
+    }
+}

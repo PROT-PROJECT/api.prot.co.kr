@@ -1,0 +1,111 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Enums\BodyPart;
+use App\Models\Admin;
+use App\Models\Exercise;
+use App\Models\Holiday;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Seeder;
+
+class RealSeeder extends Seeder
+{
+    const HOLIDAYS = [
+        ['date' => '2026-01-01', 'name' => '신정'],
+        ['date' => '2026-02-16', 'name' => '설날 연휴'],
+        ['date' => '2026-02-17', 'name' => '설날'],
+        ['date' => '2026-02-18', 'name' => '설날 연휴'],
+        ['date' => '2026-03-01', 'name' => '삼일절'],
+        ['date' => '2026-03-02', 'name' => '대체공휴일(삼일절)'],
+        ['date' => '2026-05-01', 'name' => '노동절'],
+        ['date' => '2026-05-05', 'name' => '어린이날'],
+        ['date' => '2026-05-24', 'name' => '부처님오신날'],
+        ['date' => '2026-05-25', 'name' => '대체공휴일(부처님오신날)'],
+        ['date' => '2026-06-03', 'name' => '전국동시지방선거'],
+        ['date' => '2026-06-06', 'name' => '현충일'],
+        ['date' => '2026-07-17', 'name' => '제헌절'],
+        ['date' => '2026-08-15', 'name' => '광복절'],
+        ['date' => '2026-08-17', 'name' => '대체공휴일(광복절)'],
+        ['date' => '2026-09-24', 'name' => '추석 연휴'],
+        ['date' => '2026-09-25', 'name' => '추석'],
+        ['date' => '2026-09-26', 'name' => '추석 연휴'],
+        ['date' => '2026-10-03', 'name' => '개천절'],
+        ['date' => '2026-10-05', 'name' => '대체공휴일(개천절)'],
+        ['date' => '2026-10-09', 'name' => '한글날'],
+        ['date' => '2026-12-25', 'name' => '성탄절'],
+        ['date' => '2027-01-01', 'name' => '신정'],
+        ['date' => '2027-02-06', 'name' => '설날 연휴'],
+        ['date' => '2027-02-07', 'name' => '설날'],
+        ['date' => '2027-02-08', 'name' => '설날 연휴'],
+        ['date' => '2027-02-09', 'name' => '대체공휴일(설날)'],
+        ['date' => '2027-03-01', 'name' => '삼일절'],
+        ['date' => '2027-05-01', 'name' => '노동절'],
+        ['date' => '2027-05-03', 'name' => '대체공휴일(노동절)'],
+        ['date' => '2027-05-05', 'name' => '어린이날'],
+        ['date' => '2027-05-13', 'name' => '부처님오신날'],
+        ['date' => '2027-06-06', 'name' => '현충일'],
+        ['date' => '2027-07-17', 'name' => '제헌절'],
+        ['date' => '2027-07-19', 'name' => '대체공휴일(제헌절)'],
+        ['date' => '2027-08-15', 'name' => '광복절'],
+        ['date' => '2027-08-16', 'name' => '대체공휴일(광복절)'],
+        ['date' => '2027-09-14', 'name' => '추석 연휴'],
+        ['date' => '2027-09-15', 'name' => '추석'],
+        ['date' => '2027-09-16', 'name' => '추석 연휴'],
+        ['date' => '2027-10-03', 'name' => '개천절'],
+        ['date' => '2027-10-04', 'name' => '대체공휴일(개천절)'],
+        ['date' => '2027-10-09', 'name' => '한글날'],
+        ['date' => '2027-10-11', 'name' => '대체공휴일(한글날)'],
+        ['date' => '2027-12-25', 'name' => '성탄절'],
+        ['date' => '2027-12-27', 'name' => '대체공휴일(성탄절)'],
+    ];
+
+    const EXERCISES = [
+        ['name' => '바벨 백 스쿼트', 'equipment' => '스쿼트 랙 1·2', 'part' => BodyPart::LOWER],
+        ['name' => '레그 프레스 45°', 'equipment' => '레그프레스 머신', 'part' => BodyPart::LOWER],
+        ['name' => '레그 컬', 'equipment' => '시티드 레그컬', 'part' => BodyPart::LOWER],
+        ['name' => '레그 익스텐션', 'equipment' => '머신', 'part' => BodyPart::LOWER],
+        ['name' => '덤벨 런지', 'equipment' => '덤벨 5~30kg', 'part' => BodyPart::LOWER],
+        ['name' => '카프 레이즈', 'equipment' => '스미스 머신', 'part' => BodyPart::LOWER],
+        ['name' => '힙 어덕션', 'equipment' => '어덕션 머신', 'part' => BodyPart::LOWER],
+        ['name' => '힙 쓰러스트', 'equipment' => '바벨·스미스', 'part' => BodyPart::LOWER],
+        ['name' => '루마니안 데드리프트', 'equipment' => null, 'part' => BodyPart::LOWER],
+    ];
+
+    public function run(): void
+    {
+        $this->createAdmin()
+            ->createHolidays()
+            ->createExercises();
+    }
+
+    public function createAdmin()
+    {
+        Admin::factory()->create([
+            'name' => '관리자',
+            'email' => 'admin@naver.com',
+            'password' => 'admin@naver.com',
+        ]);
+
+        return $this;
+    }
+
+    public function createHolidays()
+    {
+        collect(self::HOLIDAYS)->each(fn ($holiday) => Holiday::query()->firstOrCreate(['date' => $holiday['date']], $holiday));
+
+        return $this;
+    }
+
+    public function createExercises()
+    {
+        collect(self::EXERCISES)->each(fn ($exercise) => Exercise::create($exercise));
+
+        return $this;
+    }
+
+    private function attachImage(Model $model, string $collection, string $imgPath): void
+    {
+        $model->addMediaFile(public_path($imgPath), $collection);
+    }
+}

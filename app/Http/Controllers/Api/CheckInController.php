@@ -1,0 +1,82 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Enums\CheckInMethod;
+use App\Http\Requests\CheckInRequest;
+use App\Http\Resources\CheckInResource;
+use App\Http\Resources\CheckInRewardResource;
+use App\Models\CheckIn;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
+
+class CheckInController extends ApiController
+{
+    public function index(CheckInRequest $request)
+    {
+        $centerUser = $this->getCurrentCenterUserOrFail();
+
+        $checkIns = CheckIn::query()
+            ->where('center_user_id', $centerUser->id)
+            ->when($request->filled('month'), function (Builder $query) use ($request) {
+                $month = Carbon::parse("{$request->month}-01");
+
+                $query->whereBetween('checked_in_on', [$month->toDateString(), $month->copy()->endOfMonth()->toDateString()]);
+            })
+            ->with(['xpHistories', 'pointHistories'])
+            ->latest('checked_in_at')
+            ->latest('id')
+            ->paginate($request->per_page ?? 10);
+
+        CheckIn::loadDayWorkouts($checkIns->getCollection());
+
+        return CheckInResource::collection($checkIns);
+    }
+
+    public function reward()
+    {
+        $centerUser = $this->getCurrentCenterUserOrFail();
+
+        return $this->success(CheckInRewardResource::make(['user' => auth()->user(), 'center' => $centerUser->center]));
+    }
+
+    public function store(CheckInRequest $request)
+    {
+        $centerUser = $this->getCurrentCenterUserOrFail();
+
+        $method = $request->filled('check_in_code') ? CheckInMethod::QR : CheckInMethod::BEACON;
+
+        if ($method === CheckInMethod::QR && $centerUser->center->hasBeacon()) {
+            return $this->failed('이 헬스장은 앱에서 비콘으로 체크인합니다.');
+        }
+
+        if ($method === CheckInMethod::QR && !hash_equals($centerUser->center->check_in_code, $request->check_in_code)) {
+            return $this->failed('지금 헬스장의 체크인 QR 코드가 아닙니다.');
+        }
+
+        $beaconRejectedMessage = $method === CheckInMethod::BEACON
+            ? $centerUser->center->getBeaconRejectedMessage($request->beacon_uuid, $request->filled('beacon_major') ? (int) $request->beacon_major : null)
+            : null;
+
+        if ($beaconRejectedMessage !== null) {
+            return $this->failed($beaconRejectedMessage);
+        }
+
+        if (!$centerUser->hasAlive()) {
+            return $this->failed(CheckIn::NO_MEMBERSHIP_MESSAGE);
+        }
+
+        $isBeaconCheckIn = $method === CheckInMethod::BEACON;
+        $checkIn = $centerUser->checkIn(
+            $method,
+            $isBeaconCheckIn && $request->filled('beacon_minor') ? (int) $request->beacon_minor : null,
+            $isBeaconCheckIn && $request->filled('beacon_rssi') ? (int) $request->beacon_rssi : null,
+        );
+
+        if (!$checkIn) {
+            return $this->failed(CheckIn::ALREADY_CHECKED_IN_MESSAGE);
+        }
+
+        return $this->success(CheckInResource::make($checkIn));
+    }
+}
