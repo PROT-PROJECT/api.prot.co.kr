@@ -874,4 +874,20 @@ class TrainerUsersTest extends BaseTestCase
             ->assertStatus(403)
             ->assertJsonPath('message', '이 트레이너의 담당 회원이 아닙니다.');
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_회원_목록을_이름순으로_받을_수_있다()
+    {
+        foreach (['하늘', '가람', '나래'] as $name) {
+            $user = \App\Models\User::factory()->create(['name' => $name, 'center_id' => $this->gangnam->id]);
+            $centerUser = CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'user_id' => $user->id, 'name' => $name]);
+            TrainerUser::factory()->create(['trainer_id' => $this->kimMinsu->id, 'center_user_id' => $centerUser->id]);
+        }
+
+        $this->actingAs($this->kimMinsu, 'trainer')->json('get', '/api/trainer/users', ['sort' => 'name'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.0.center_user.name', '가람')
+            ->assertJsonPath('data.1.center_user.name', '나래')
+            ->assertJsonPath('data.2.center_user.name', '하늘');
+    }
 }
