@@ -4,13 +4,14 @@ on:
   pull_request:
     branches: [dev, main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}-{1}', github.ref, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   gate:
@@ -31,9 +32,25 @@ jobs:
             echo "::error::.env 파일이 커밋돼 있습니다."; exit 1
           fi
 
-  api:
-    name: API
+  # 가장 느린 두 파일(시더 날짜 테스트, 시더 테스트)이 전체의 80% 라 따로 나눠 병렬로 돌린다.
+  # 합쳐서 전체 2352개 (조각 수가 바뀌면 이 숫자와 아래 필터를 같이 확인한다)
+  api-shard:
+    name: API (${{ matrix.name }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 일반
+            args: --exclude-filter '/(\\SeedersTest|\\TestSeederDatesTest)::/'
+          - name: 시더
+            args: --filter '/\\SeedersTest::/'
+          - name: 시더 날짜 1
+            args: --filter '/\\TestSeederDatesTest::(결제|루틴|예약|상담)/'
+          - name: 시더 날짜 2
+            args: --filter '/\\TestSeederDatesTest::(트레이너|메시지|회원|소식)/'
+          - name: 시더 날짜 3
+            args: --filter '/\\TestSeederDatesTest::(문의|마이|홈|수업)/'
     steps:
       - uses: actions/checkout@v5
       - uses: shivammathur/setup-php@v2
@@ -51,4 +68,15 @@ jobs:
           cp env.example .env.testing
           php artisan key:generate --env=testing --force
       - name: PHPUnit
-        run: php -d memory_limit=2G vendor/bin/phpunit
+        run: php -d memory_limit=2G vendor/bin/phpunit ${{ matrix.args }}
+
+  # 필수 체크 이름을 "API" 하나로 고정하기 위한 집계 잡
+  api:
+    name: API
+    needs: api-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: 조각 결과 확인
+        run: |
+          [ "${{ needs.api-shard.result }}" = success ] || { echo "::error::API 테스트 조각이 실패했습니다 (${{ needs.api-shard.result }})"; exit 1; }
