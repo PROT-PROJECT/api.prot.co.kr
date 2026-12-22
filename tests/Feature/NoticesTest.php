@@ -538,10 +538,11 @@ class NoticesTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 트레이너는_노출_대상에_트레이너가_없는_글을_볼_수_없다()
+    public function 트레이너는_전체_회원과_트레이너_대상이_아닌_글을_볼_수_없다()
     {
-        $this->createNotice(['audiences' => [NoticeAudience::ALL]]);
+        $allOnly = $this->createNotice(['audiences' => [NoticeAudience::ALL], 'published_at' => '2026-05-01 09:00:00']);
         $this->createNotice(['audiences' => [NoticeAudience::PT]]);
+        $this->createNotice(['audiences' => [NoticeAudience::MEMBERSHIP]]);
         $allAndTrainer = $this->createNotice(['audiences' => [NoticeAudience::ALL, NoticeAudience::TRAINER]]);
 
         // 근무하는 다른 센터(선릉점) 글, 임시저장, 예약, 종료 글도 오지 않는다
@@ -551,7 +552,8 @@ class NoticesTest extends BaseTestCase
         Notice::factory()->scheduledAt(now()->addDay())->create(['center_id' => $this->gangnam->id, 'audiences' => [NoticeAudience::TRAINER]]);
         Notice::factory()->ended()->create(['center_id' => $this->gangnam->id, 'audiences' => [NoticeAudience::TRAINER]]);
 
-        $this->assertEquals([$allAndTrainer->id], $this->getTrainerIds());
+        $this->assertEquals([$allAndTrainer->id, $allOnly->id], $this->getTrainerIds());
+        $this->trainerJson('get', "/api/trainer/notices/{$allOnly->id}")->assertStatus(200);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -574,7 +576,7 @@ class NoticesTest extends BaseTestCase
     public function 트레이너는_볼_수_없는_게시글_상세를_조회할_수_없다()
     {
         $notices = [
-            'ALL 만 고른 글' => $this->createNotice(['audiences' => [NoticeAudience::ALL]]),
+            'PT 회원만 글' => $this->createNotice(['audiences' => [NoticeAudience::PT]]),
             '다른 센터 글' => $this->createNotice(['audiences' => [NoticeAudience::TRAINER]], $this->seolleung),
             '임시저장 글' => Notice::factory()->draft()->create(['center_id' => $this->gangnam->id, 'audiences' => [NoticeAudience::TRAINER]]),
         ];
@@ -601,11 +603,11 @@ class NoticesTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_볼_수_없는_게시글의_조회수를_올릴_수_없다()
     {
-        // ALL 만 고른 글과 다른 센터 글
-        $allOnly = $this->createNotice(['audiences' => [NoticeAudience::ALL]]);
+        // PT 회원만 글과 다른 센터 글
+        $ptOnly = $this->createNotice(['audiences' => [NoticeAudience::PT]]);
         $seolleungNotice = $this->createNotice(['audiences' => [NoticeAudience::TRAINER]], $this->seolleung);
 
-        foreach ([$allOnly, $seolleungNotice] as $notice) {
+        foreach ([$ptOnly, $seolleungNotice] as $notice) {
             $this->trainerJson('post', "/api/trainer/notices/{$notice->id}/view")->assertStatus(403)->assertJsonPath('message', '볼 수 없는 게시글입니다.');
         }
 
