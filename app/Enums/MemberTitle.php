@@ -2,6 +2,10 @@
 
 namespace App\Enums;
 
+/*
+ * 회원 칭호 (Figma 수정본 PROT / 출석 칭호 1005:7437, 칭호 보관함 1030:3289). 누적 경험치로 얻는 칭호 넷과 누적 출석으로 얻는 칭호 셋이다
+ * 얻는 기준은 App\Services\MemberGrowth 의 XP_TITLES, ATTENDANCE_TITLES 다. 회원이 고른 대표 칭호는 users.representative_title 에 남는다
+ */
 final class MemberTitle extends Enum
 {
     const STARTER = 'STARTER';

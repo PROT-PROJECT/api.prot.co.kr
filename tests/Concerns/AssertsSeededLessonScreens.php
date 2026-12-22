@@ -24,6 +24,10 @@ use Carbon\Carbon;
 use Database\Seeders\TestSeeder;
 use Illuminate\Support\Collection;
 
+/*
+ * TestSeeder 가 만든 08 수업과 수업일지 화면 값. SeedersTest(시더를 돌리는 날)와 TestSeederDatesTest(달의 처음과 끝, 새벽, 자정 직후, 밤)가 같이 쓴다.
+ * 오늘 수업의 완료 여부, 진행 중 수업의 시작 시각은 시더를 돌린 시각 기준이라 날짜, 시각에 따라 깨지는 것을 같은 단언으로 확인한다
+ */
 trait AssertsSeededLessonScreens
 {
     private function getSeededLessonTrainer(): Trainer
@@ -31,11 +35,13 @@ trait AssertsSeededLessonScreens
         return Trainer::query()->where('trainer_code', 'MS941')->firstOrFail();
     }
 
+    // 시더 강남점(KS482) 명부 행. 테스트가 같은 이름을 따로 만들어도 시더 행을 고른다
     private function getSeededGangnamCenterUser(string $name): CenterUser
     {
         return CenterUser::query()->where('center_id', Center::query()->where('code', 'KS482')->firstOrFail()->id)->where('name', $name)->sole();
     }
 
+    // 그 회원의 오늘 김민수 수업
     private function getSeededTodayLesson(string $userName): Lesson
     {
         return Lesson::query()
@@ -45,6 +51,7 @@ trait AssertsSeededLessonScreens
             ->sole();
     }
 
+    // 이지훈의 김민수 지난 수업 (최근 것부터, 마이피티 지난 수업 4장)
     private function getSeededLeeJihoonPastLessons(): Collection
     {
         return Lesson::query()
@@ -56,11 +63,16 @@ trait AssertsSeededLessonScreens
             ->get();
     }
 
+    // 응답의 시각(UTC ISO 8601)을 서울 시각 'Y-m-d H:i:s' 로
     private static function toSeoulTime(string $dateTime): string
     {
         return Carbon::parse($dateTime)->timezone(config('app.timezone'))->format('Y-m-d H:i:s');
     }
 
+    /*
+     * 전체 일정 (김민수 강남점 오늘): 트레이너 홈 오늘의 일정과 같은 8행이 시간순이다. 같은 날 취소한 수업, 다른 트레이너 수업, 짐무드 선릉점 수업은 빠진다.
+     * 08:00 박지영, 10:00 이수민은 시더를 돌린 시각에 끝났을 때만 완료이고 박지영만 일지를 썼다 (체크 표시). 19:00 이지훈은 진행 중이다. 건수 요약은 그 행 수다
+     */
     protected function assertKimMinsuAllSchedule(): void
     {
         $kimMinsu = $this->getSeededLessonTrainer();
@@ -90,12 +102,17 @@ trait AssertsSeededLessonScreens
         $completedCount = $rows->where('status', LessonStatus::COMPLETED)->count();
         $this->assertEquals(['total' => 8, 'completed' => $completedCount, 'scheduled' => 8 - $completedCount], $response->json('counts'));
 
+        // 빠지는 수업이 실제로 있다: 김민수 오늘 취소 수업, 김민수 짐무드 선릉점 수업, 다른 트레이너의 오늘 수업
         $todayLessons = Lesson::query()->scheduledOn(today()->toDateString());
         $this->assertTrue($todayLessons->clone()->where('trainer_id', $kimMinsu->id)->where('status', LessonStatus::CANCELED)->exists());
         $this->assertTrue($todayLessons->clone()->where('trainer_id', $kimMinsu->id)->where('center_id', Center::query()->where('name', '짐무드 선릉점')->firstOrFail()->id)->exists());
         $this->assertTrue($todayLessons->clone()->where('trainer_id', '!=', $kimMinsu->id)->where('center_id', Center::query()->where('code', 'KS482')->firstOrFail()->id)->notCanceled()->exists());
     }
 
+    /*
+     * 김민수의 오늘 짐무드 선릉점 수업(전체 일정에서 빠지는 것 확인용)은 그날 열린 김민수 가능시간(센터 상관없이) 밖이다.
+     * 바쁜 시간은 센터와 상관없이 세어, 가능시간과 겹치면 07 시간표의 그 칸이 마감으로 바뀐다
+     */
     protected function assertSeolleungLessonOutsideAvailabilities(): void
     {
         $kimMinsu = $this->getSeededLessonTrainer();
@@ -115,6 +132,10 @@ trait AssertsSeededLessonScreens
         $this->assertCount(0, $overlappingCells, "{$startTime} ~ {$endTime} " . $overlappingCells->toJson());
     }
 
+    /*
+     * 수업 진행 중 (오늘 19:00 이지훈): 48분 20초 전(오늘 0시, 그 사이에 끝낸 김민수 수업이 있으면 그 끝난 시각보다 앞서지 않는다)에 하체 집중 루틴(상급)으로 시작했다.
+     * 바벨 백 스쿼트, 레그 프레스 45° 4세트와 레그 컬 SET 1, 2 를 마쳐 지금 세트가 레그 컬 SET 3 (80kg 8회)이다. 수업 메모는 비어 있고 임시저장은 3개다
+     */
     protected function assertLeeJihoonLessonInProgress(): void
     {
         $lesson = $this->getSeededTodayLesson('이지훈');
@@ -134,6 +155,7 @@ trait AssertsSeededLessonScreens
         $this->assertEquals([$legCurlThirdSet['id'], 3], [$data['journal']['current_routine_set_id'], $data['journal']['drafts_count']]);
     }
 
+    // 임시저장 내역 시트 (오늘 19:00 이지훈): 방금 전, 7분 전, 21분 전 저장이 최근 것부터이고 운동 이름과 요약이 시트 문구 그대로다. 수업을 시작한 시각보다 앞서지 않는다
     protected function assertLeeJihoonLessonDrafts(): void
     {
         $lesson = $this->getSeededTodayLesson('이지훈');
@@ -151,6 +173,10 @@ trait AssertsSeededLessonScreens
         );
     }
 
+    /*
+     * 마이피티 (이지훈): 다가오는 일정은 오늘 0시 이후의 예정, 진행 중 수업이 가까운 것부터이고 첫 카드는 그 첫 수업이다. 오늘 19:00 진행 중 수업은 하체와 운동 칩 6개가 있다.
+     * 지난 수업의 김민수 수업 4장은 수업 시간 58, 62, 55, 60분이고 하체, 등, 가슴, 하체다. 장소는 모두 스트롱핏 강남점이다
+     */
     protected function assertLeeJihoonMyPt(): void
     {
         $leeJihoon = User::query()->findOrFail($this->getSeededGangnamCenterUser('이지훈')->user_id);
@@ -181,6 +207,7 @@ trait AssertsSeededLessonScreens
         $this->assertEquals(['스트롱핏 강남점'], $past->pluck('center.name')->unique()->values()->all());
     }
 
+    // 수업일지확인 (이지훈의 가장 최근 김민수 완료 수업, Figma 5월 12일): 운동 3개의 대표 세트와 코멘트, 오늘 총평이 화면 문구 그대로다. 작성자 줄은 김민수이고 수업 30분 뒤에 썼다
     protected function assertLeeJihoonJournal(): void
     {
         $lesson = $this->getSeededLeeJihoonPastLessons()->first();
@@ -196,6 +223,10 @@ trait AssertsSeededLessonScreens
         );
     }
 
+    /*
+     * 트레이너 회원 상세 PT 내역 (김민수, 이지훈): 최근 완료 수업 3개의 총 볼륨이 6,840, 5,210, 3,420 kg 이다.
+     * 5월 9일, 7일, 5일 일지의 루틴은 관리자가 지운 루틴이지만 일지에서 이름과 부위가 보이고, 지금 루틴 목록(09)에는 없다
+     */
     protected function assertLeeJihoonPtHistory(): void
     {
         $kimMinsu = $this->getSeededLessonTrainer();
@@ -212,6 +243,10 @@ trait AssertsSeededLessonScreens
         }
     }
 
+    /*
+     * 알림 화면의 수업일지 알림 (15): 이지훈 수업일지 도착 알림은 김민수 대화를 가리키고, 그 대화의 같은 시각 수업일지 도착 카드는 알림보다 앞서 작성한 이지훈 일지의 수업이다.
+     * 김민수 미작성 알림은 알림보다 24시간 넘게 앞서 끝났고 일지를 쓰지 않은 김민수 수업을 가리킨다
+     */
     protected function assertSeededJournalNotifications(): void
     {
         $written = Notification::query()->where('type', NotificationType::JOURNAL_WRITTEN)->sole();
@@ -233,6 +268,10 @@ trait AssertsSeededLessonScreens
         $this->assertNull($lesson->journal?->written_at);
     }
 
+    /*
+     * 수업과 수업일지 기록의 시각은 시더를 돌린 시각보다 앞이다. 일지는 수업을 시작할 때 생겼고, 작성일은 수업이 끝난 뒤다.
+     * 세트 완료와 임시저장은 수업 시작 뒤(끝난 수업은 끝나기 전)다. 한 트레이너의 실제 수업 시각(시작부터 종료, 진행 중이면 지금까지)은 겹치지 않는다
+     */
     protected function assertNoLessonRecordFromNow(): void
     {
         $now = now()->format('Y-m-d H:i:s');
@@ -260,6 +299,7 @@ trait AssertsSeededLessonScreens
             $this->assertTrue($savedAt >= $draft->lessonJournal->lesson->started_at && $savedAt < $now);
         });
 
+        // 트레이너마다 시작 시각 순으로 놓고 앞 수업이 끝나기 전에 시작한 수업을 찾는다
         $overlaps = Lesson::query()
             ->whereIn('status', [LessonStatus::IN_PROGRESS, LessonStatus::COMPLETED])
             ->orderBy('started_at')

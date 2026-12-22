@@ -6,10 +6,16 @@ use App\Models\Inquiry;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/*
+ * 문의. 회원 문의내역의 날짜와 답변 날짜, 대표 패널의 "30분 전" 과 상세의 "5월 19일 20:41 접수" 는 created_at, answered_at 으로 프론트가 만든다.
+ * 회원 문의내역의 답변 카드와 확인중 줄, 대표 패널의 미응답 점은 status 로 나눈다
+ */
+/** @mixin Inquiry */
 class InquiryResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        // 대표 경로는 익명 문의의 회원을 내려주지 않는다. 명부 행 id 가 남으면 대표 웹 회원 관리에서 누구인지 찾을 수 있다 (정해야할것 14-B). 회원 본인과 관리자는 본다
         $isUserHidden = $request->is('api/owner/*') && $this->is_anonymous;
 
         return [
@@ -25,7 +31,9 @@ class InquiryResource extends JsonResource
             'status' => $this->getStatus(),
             'photo_imgs' => $this->photoImgs()->useMedia(),
             'created_at' => $this->created_at,
+            // 문의를 받는 센터. 회원 접수 응답이 싣는다 (문의 완료 모달의 센터 이름, 주소)
             'center' => CenterResource::make($this->whenLoaded('center')),
+            // 문의한 회원. 명부에서 지운 회원도 이름이 보인다. 대표 경로는 이어진 회원 계정(user, deleted_at 으로 탈퇴 구분)을 같이 싣는다
             'center_user' => $isUserHidden ? null : CenterUserResource::make($this->whenLoaded('centerUser')),
             'assigned_admin' => AdminResource::make($this->whenLoaded('assignedAdmin')),
             'can_view_original' => $this->when($request->is('api/admin/*'), fn () => (int) $this->resource->canViewOriginalBy(auth()->user())),

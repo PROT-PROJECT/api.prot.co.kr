@@ -17,6 +17,10 @@ use App\Models\User;
 use Carbon\Carbon;
 use Database\Seeders\TestSeeder;
 
+/*
+ * TestSeeder 가 만든 12 메시지 화면 값. SeedersTest(시더를 돌리는 날)와 TestSeederDatesTest(달의 처음과 끝, 새벽, 대화 시각 사이, 자정 직후, 밤)가 같이 쓴다.
+ * 오늘 대화는 14:01 ~ 14:14(대표 패널은 14:14 ~ 14:33)이고, 시더를 그 전에 돌리면 마지막 메시지가 1분 전이 되게 앞당긴다 (TestSeeder::getTodayMessageAt)
+ */
 trait AssertsSeededMessageScreens
 {
     private function getSeededUserOf(string $userName): User
@@ -29,11 +33,13 @@ trait AssertsSeededMessageScreens
         return Trainer::query()->where('name', $name)->firstOrFail();
     }
 
+    // 응답의 시각(UTC ISO 8601)을 서울 시각 'Y-m-d H:i' 로
     private static function toSeoulMinute(string $dateTime): string
     {
         return Carbon::parse($dateTime)->timezone(config('app.timezone'))->format('Y-m-d H:i');
     }
 
+    // 회원앱 대화 목록 (이지훈): 김민수 트레이너 "다음 수업 때 뵙겠습니다!" 오후 2:14 읽지 않은 2, 최서연 트레이너 "네 그때 뵙겠습니다 😊" 어제 읽지 않은 1
     protected function assertLeeJihoonConversations(): void
     {
         $rows = $this->actingAs($this->getSeededUserOf('이지훈'))->json('get', '/api/conversations')->assertStatus(200)->assertJsonPath('meta.total', 2)->json('data');
@@ -46,6 +52,10 @@ trait AssertsSeededMessageScreens
         $this->assertEquals(today()->subDay()->toDateString(), substr(self::toSeoulMinute($rows[1]['latest_message']['created_at']), 0, 10));
     }
 
+    /*
+     * 트레이너앱 대화 목록 (김민수): 이지훈 "다음 수업 때 뵙겠습니다!", 정태호 "첫 PT였는데 재밌어요. 감사합니다 😊" 어제. 둘 다 읽음이고 메시지 없이 연 박지영 대화는 빠진다.
+     * 셋째 행은 03 트레이너 홈 문의 카드 "1 응답" 을 채우는 이수민 대화(그제, 읽지 않은 2). 짐무드 선릉점 대화는 지금 센터가 아니라 빠진다
+     */
     protected function assertKimMinsuConversations(): void
     {
         $kimMinsu = $this->getSeededTrainerNamed('김민수');
@@ -61,6 +71,10 @@ trait AssertsSeededMessageScreens
         $this->assertEquals(0, Conversation::query()->where('trainer_id', $kimMinsu->id)->where('center_user_id', $parkJiyoungId)->sole()->messages()->count());
     }
 
+    /*
+     * 이지훈과 김민수 대화 (회원앱 대화, 트레이너 대화 상세): 오늘 5건의 순서, 시각, 보낸 쪽. 14:10 PT 수업 종료 카드는 만족도를 응답하지 않은 이지훈 완료 수업이다.
+     * 그 전에 리뷰 관리 이지훈 예시 리뷰를 받은 수업의 PT 수업 종료 카드, 어제 수업일지 도착 카드(수업일지 도착 알림과 같은 일지), 어제 김민수가 보낸 사진과 파일이 있다
+     */
     protected function assertLeeJihoonKimMinsuMessages(): void
     {
         $leeJihoon = $this->getSeededUserOf('이지훈');
@@ -75,10 +89,12 @@ trait AssertsSeededMessageScreens
             $today->map(fn (array $row) => [$row['is_mine'], $row['type'], $row['body'], self::toSeoulMinute($row['created_at'])])->all()
         );
 
+        // 오늘 PT 수업 종료 카드: 만족도를 응답하지 않은 이지훈의 김민수 완료 수업, 카드보다 먼저 끝났다. 카드 위 "PT N회차" 는 그 수업 회차다
         $todayNotice = $today[3];
         $lesson = Message::query()->findOrFail($todayNotice['id'])->lesson;
         $this->assertEquals([LessonStatus::COMPLETED, $this->getSeededTrainerNamed('김민수')->id, null, $lesson->round], [$lesson->status, $lesson->trainer_id, $lesson->satisfaction, $todayNotice['lesson_round']]);
 
+        // 그 전 PT 수업 종료 카드는 리뷰 관리 이지훈 예시 리뷰를 받은 수업이고, 어제 수업일지 도착 카드는 수업일지 도착 알림과 같은 일지의 수업이다. 사진과 파일은 어제 김민수가 보냈다
         $repliedLessonId = Review::query()->where('content', TestSeeder::LEE_JIHOON_REPLIED_REVIEW)->sole()->lesson_id;
         $this->assertEquals([MessageType::LESSON_ENDED, $repliedLessonId], [$rows[0]['type'], $rows[0]['lesson_id']]);
         $arrivedJournal = LessonJournal::query()->where('lesson_id', $rows[1]['lesson_id'])->sole();
@@ -90,6 +106,7 @@ trait AssertsSeededMessageScreens
         $this->assertEquals(today()->subDay()->toDateString(), substr(self::toSeoulMinute($rows[2]['created_at']), 0, 10));
     }
 
+    // 대표 회원 메시지 패널: 박서연, 부제 "담당 트레이너 · 김민수", 5건의 순서와 보낸 사람 "박지훈 대표"
     protected function assertParkSeoyeonOwnerMessages(): void
     {
         $owner = Owner::query()->where('email', 'owner@naver.com')->firstOrFail();
@@ -107,9 +124,11 @@ trait AssertsSeededMessageScreens
             $rows->map(fn (array $row) => [$row['sender']['name'], $row['sender_type'], $row['body'], self::toSeoulMinute($row['created_at'])])->all()
         );
 
+        // 대표와 트레이너 대화는 없다 (트레이너와 대화 패널의 빈 상태)
         $this->assertEquals(0, Conversation::query()->where('type', ConversationType::OWNER_TRAINER)->count());
     }
 
+    // 채팅 설정 (박지영): "트레이너 2명" 장인범, 김민수. 차단한 김민수는 박지영에게 보낼 수 없다. 이지훈은 차단이 없다
     protected function assertParkJiyoungBlocks(): void
     {
         $parkJiyoung = $this->getSeededUserOf('박지영');
@@ -125,6 +144,11 @@ trait AssertsSeededMessageScreens
             ->assertJsonPath('message', '메시지를 보낼 수 없는 회원입니다.');
     }
 
+    /*
+     * 보낸 메시지, 읽은 시각, 대화를 연 시각, 차단한 시각은 시더를 돌린 시각보다 앞이고, 읽은 시각은 보낸 시각보다 앞서지 않는다.
+     * 보낸 사람은 그 대화에 참여한 사람이고, PT 수업 종료 카드는 그 대화 회원의 끝난 수업 뒤에, 수업일지 도착 카드는 그 수업 일지를 작성한 뒤에 수업 트레이너가 보냈다.
+     * 회원, 트레이너, 대표는 id 가 겹칠 수 있어 보낸 사람은 종류와 id 를 같이 본다
+     */
     protected function assertSeededMessageTimes(): void
     {
         $now = now()->format('Y-m-d H:i:s');

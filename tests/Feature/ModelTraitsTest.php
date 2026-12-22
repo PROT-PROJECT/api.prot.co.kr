@@ -9,8 +9,12 @@ use Tests\BaseTestCase;
 use Tests\Models\DescendingOrderedItem;
 use Tests\Models\OrderedItem;
 
+/*
+ * 여러 모델이 같이 쓰는 트레이트. AutoOrder(순서 채번과 정렬 방향), HasViewCount(하루 한 번 조회수), UseMedia(미디어 맞추기)
+ */
 class ModelTraitsTest extends BaseTestCase
 {
+    // BaseTestCase 가 회원을 만들기 전에 표를 만든다
     protected function afterRefreshingDatabase()
     {
         OrderedItem::createTable();
@@ -82,6 +86,7 @@ class ModelTraitsTest extends BaseTestCase
     {
         $item = OrderedItem::create();
 
+        // 24시간이 지나지 않아도 자정을 넘기면 다시 센다
         $this->travelTo(now()->setTime(23, 50));
         $item->countView('10.0.0.1');
         $this->travelTo(now()->addDay()->setTime(0, 10));
@@ -105,6 +110,11 @@ class ModelTraitsTest extends BaseTestCase
         $this->assertEquals($updatedAt, $item->updated_at);
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // UseMedia syncMedia (User img, Center logo_img, photo_imgs)
+    // ─────────────────────────────────────────────────────────────
+
+    // 이미지 편집 결과처럼 FormData 에 Blob 으로 붙은 파일. 이름에 확장자가 없어 저장할 때 blob.png 가 된다
     private function makeBlobImage(): UploadedFile
     {
         return UploadedFile::fake()->createWithContent('blob', UploadedFile::fake()->image('edited.png')->get())->mimeType('image/png');
@@ -119,6 +129,7 @@ class ModelTraitsTest extends BaseTestCase
         $photos = $center->photoImgs()->useMedia();
         $this->assertEquals(['blob.png', 'blob.png'], collect($photos)->pluck('name')->all());
 
+        // 응답의 {id, name, url} 을 그대로 다시 보낸다
         $center->photoImgs()->syncMedia([$photos[0]]);
 
         $this->assertEquals([$photos[0]['id']], collect($center->photoImgs()->useMedia())->pluck('id')->all());
@@ -131,6 +142,7 @@ class ModelTraitsTest extends BaseTestCase
         $center->photoImgs()->syncMedia([UploadedFile::fake()->image('first.jpg'), UploadedFile::fake()->image('second.jpg')]);
         [$first] = $center->photoImgs()->useMedia();
 
+        // FormData 로 온 id 는 글자다
         $center->photoImgs()->syncMedia([['id' => (string) $first['id']], UploadedFile::fake()->image('third.jpg')]);
 
         $this->assertEquals(['first.jpg', 'third.jpg'], collect($center->photoImgs()->useMedia())->pluck('name')->all());
@@ -161,6 +173,10 @@ class ModelTraitsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 미디어는_추측할_수_없는_저장_이름으로_두고_올린_이름을_보여_준다()
     {
+        /*
+         * 미디어 디스크가 공개이고 주소가 {media id}/{저장 이름} 이라 저장 이름을 알 수 있으면(카메라, 이미지 편집 Blob 의 blob.png) id 를 늘려 가며 남의 사진을 받을 수 있다.
+         * 또 Spatie 는 저장 이름의 첫 점 뒤 모든 조각을 막는 확장자(pl, cgi 등)와 견줘 예외(500)를 던져서, 마지막 확장자 검사를 통과한 IMG.cgi.jpg 가 저장되지 않았다
+         */
         $center = Center::factory()->create();
         $center->photoImgs()->syncMedia([UploadedFile::fake()->image('IMG.cgi.jpg'), $this->makeBlobImage()]);
 
@@ -171,6 +187,7 @@ class ModelTraitsTest extends BaseTestCase
         foreach (['jpg', 'png'] as $index => $extension) {
             $fileName = $medias[$index]->file_name;
             $this->assertMatchesRegularExpression("/^[A-Za-z0-9]{40}\\.{$extension}$/", $fileName);
+            // 주소(경량본이면 {저장 이름}-optimized.webp)도 바뀐 이름이다
             $this->assertStringStartsWith(pathinfo($fileName, PATHINFO_FILENAME), basename(parse_url($photos[$index]['url'], PHP_URL_PATH)));
         }
     }

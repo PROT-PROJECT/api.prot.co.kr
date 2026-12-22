@@ -5,6 +5,7 @@ namespace App\Http\Requests\Owner;
 use App\Http\Requests\BaseFormRequest;
 use App\Utils\Regex;
 
+// 대표 센터 가입, 로그인, 비밀번호 찾기
 class AuthRequest extends BaseFormRequest
 {
     public function verifyBusinessNumber()
@@ -31,6 +32,7 @@ class AuthRequest extends BaseFormRequest
         ];
     }
 
+    // 헬스장 코드는 조회 조건이라 string 이 있어야 JSON 숫자 0 이 MySQL 에서 숫자로 시작하지 않는 코드와 같다고 보이지 않는다
     public function signIn()
     {
         return [
@@ -49,6 +51,7 @@ class AuthRequest extends BaseFormRequest
         ];
     }
 
+    // 대표 웹 화면의 항목 이름 (공통 이름의 code 는 인증번호다)
     public function attributes(): array
     {
         return [

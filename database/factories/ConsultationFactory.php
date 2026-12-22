@@ -8,6 +8,7 @@ use App\Models\CenterUser;
 use App\Models\Consultation;
 use Carbon\Carbon;
 
+// 기본은 내일 10:00 PT 등록 미응답 상담이다. 센터는 명부 행 값을 따른다
 class ConsultationFactory extends BaseFactory
 {
     protected $model = Consultation::class;

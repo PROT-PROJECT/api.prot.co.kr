@@ -15,6 +15,10 @@ use Illuminate\Support\Str;
 use RuntimeException;
 use Tests\BaseTestCase;
 
+/*
+ * 02 센터와 소속: 공휴일 자동 등록 (holidays:sync). 공공데이터포털 한국천문연구원 특일 정보 API 에서 올해와 내년 공휴일을 받는다
+ * 응답 모양은 2026-12-14 실제 응답을 따른다. 여러 건이면 item 이 배열, 1건이면 객체, 0건이면 items 가 빈 글자다
+ */
 class HolidaySyncTest extends BaseTestCase
 {
     const SERVICE_KEY = 'test-service-key';
@@ -43,6 +47,7 @@ class HolidaySyncTest extends BaseTestCase
         ];
     }
 
+    // 연도별 응답 [연도 => item]. 적지 않은 연도는 0건으로 온다
     private function fakeHolidays(array $itemsByYear): void
     {
         Http::fake(fn (Request $request) => Http::response($this->body($itemsByYear[$request['solYear']] ?? [])));
@@ -58,6 +63,7 @@ class HolidaySyncTest extends BaseTestCase
         try {
             app(HolidaySync::class)->sync(2026);
         } catch (RuntimeException $exception) {
+            // 로그에는 이어진 예외의 문구까지 남는다
             return $exception->getMessage() . $exception->getPrevious()?->getMessage();
         }
 
@@ -115,6 +121,7 @@ class HolidaySyncTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 이름이_20자보다_길면_20자까지만_등록한다()
     {
+        // 특일 정보의 명칭은 50자까지 올 수 있고 holidays.name 은 20자다. 그대로 넣으면 MySQL 이 거절해 뒤 공휴일까지 빠진다
         $this->fakeHolidays([2026 => [$this->item(20260603, '임시공휴일(제9회 전국동시지방선거 투표일)'), $this->item(20260606, '현충일')]]);
 
         $this->artisan('holidays:sync')->assertSuccessful();
@@ -146,6 +153,7 @@ class HolidaySyncTest extends BaseTestCase
         Http::fake(function (Request $request) use (&$attempts) {
             $attempts++;
 
+            // Guzzle 연결 실패 문구는 끝에 서비스 키가 든 요청 주소를 붙인다
             throw new ConnectionException("cURL error 35: unexpected eof while reading for {$request->url()}");
         });
 
@@ -160,6 +168,7 @@ class HolidaySyncTest extends BaseTestCase
     public function 정상_응답이_아니면_0건으로_넘기지_않고_실패한다()
     {
         $responses = [
+            // 활용신청하지 않은 키 (2026-12-14 실제 응답)
             fn () => Http::response(['OpenAPI_ServiceResponse' => ['cmmMsgHeader' => ['errMsg' => 'SERVICE_KEY_IS_NOT_REGISTERED_ERROR', 'returnReasonCode' => '30']]], 403),
             fn () => Http::response('<OpenAPI_ServiceResponse><cmmMsgHeader><errMsg>SERVICE ERROR</errMsg></cmmMsgHeader></OpenAPI_ServiceResponse>'),
             fn () => Http::response(['response' => ['header' => ['resultCode' => '99', 'resultMsg' => 'UNKNOWN_ERROR']]]),
@@ -175,6 +184,7 @@ class HolidaySyncTest extends BaseTestCase
             $this->assertStringNotContainsString(self::SERVICE_KEY, $message);
         }
 
+        // 연결 실패가 아니면 다시 보내지 않는다
         Http::assertSentCount(4);
         $this->assertSame([], $this->savedHolidays());
     }
@@ -182,6 +192,7 @@ class HolidaySyncTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 공휴일을_받은_뒤에_시더를_돌려도_같은_날짜에서_멈추지_않는다()
     {
+        // 새 서버에서 스케줄러를 먼저 켜고 나중에 시드하는 경우
         $this->fakeHolidays([2026 => [$this->item(20261225, '기독탄신일')]]);
         $this->artisan('holidays:sync')->assertSuccessful();
 

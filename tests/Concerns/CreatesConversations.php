@@ -13,6 +13,10 @@ use App\Models\Trainer;
 use App\Models\User;
 use Carbon\Carbon;
 
+/*
+ * 12 메시지 테스트(ConversationsTest, MessagesTest, BlocksTest)가 같이 쓰는 센터, 사람, 대화 만들기.
+ * 2026년 5월 12일 15시를 지금으로 둔다. 강남점 대표는 박지훈, 김민수는 강남점과 짐무드 선릉점에 활동중이고, 로그인한 회원(user)은 강남점 이지훈이다
+ */
 trait CreatesConversations
 {
     use CreatesTrainers;
@@ -25,6 +29,7 @@ trait CreatesConversations
 
     protected Trainer $kimMinsu;
 
+    // 로그인한 회원 이지훈의 강남점 명부 행
     protected CenterUser $leeJihoon;
 
     protected function setUpConversationPeople(): void
@@ -42,6 +47,7 @@ trait CreatesConversations
         $this->leeJihoon = CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'user_id' => $this->user->id]);
     }
 
+    // 대화 (기본은 강남점 회원과 트레이너 대화)
     protected function createConversation(?CenterUser $centerUser, ?Trainer $trainer, string $type = ConversationType::USER_TRAINER, ?Center $center = null): Conversation
     {
         return Conversation::factory()->create([
@@ -62,6 +68,7 @@ trait CreatesConversations
         return $this->createConversation(null, $trainer, ConversationType::OWNER_TRAINER);
     }
 
+    // 계정의 앱 경로 앞부분 (회원 /api, 트레이너 /api/trainer, 대표 /api/owner)
     protected static function getPathPrefix(User|Trainer|Owner $account): string
     {
         return match (true) {
@@ -71,11 +78,13 @@ trait CreatesConversations
         };
     }
 
+    // 보낸 사람은 회원(User), 트레이너(Trainer), 대표(Owner)다 (Message sender)
     protected function createMessage(Conversation $conversation, User|Trainer|Owner $sender, array $attributes = []): Message
     {
         return Message::factory()->for($sender, 'sender')->create(['conversation_id' => $conversation->id, ...$attributes]);
     }
 
+    // 명부 행과 이어진 회원 계정
     protected function getLinkedUser(CenterUser $centerUser): User
     {
         return User::withTrashed()->findOrFail($centerUser->user_id);

@@ -15,6 +15,10 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\BaseTestCase;
 
+/*
+ * 위치기반서비스 이용약관 동의와 위치정보 이용 사실 확인자료 (위치정보법 제16조 제2항).
+ * 확인자료는 계정, 기능, 시각만 남기고 좌표는 남기지 않는다. 6개월이 지나면 지운다
+ */
 class LocationUsagesTest extends BaseTestCase
 {
     private Center $center;
@@ -36,6 +40,7 @@ class LocationUsagesTest extends BaseTestCase
         return ['latitude' => TestSeeder::GANGNAM_STATION_LATITUDE, 'longitude' => TestSeeder::GANGNAM_STATION_LONGITUDE];
     }
 
+    // 센터 고르기의 내 주변보기. 기기에서 받은 사람의 위치다
     private function getNearbyCenters()
     {
         return $this->json('get', '/api/centers', [...$this->location(), 'is_device_location' => 1]);
@@ -53,6 +58,7 @@ class LocationUsagesTest extends BaseTestCase
                 ->assertJsonPath('data.id', $account->id)
                 ->assertJsonPath('data.location_agreed_at', '2027-01-05 10:00:00');
 
+            // 다시 동의해도 처음 동의한 시각이 남는다
             $this->travel(1)->days();
             $this->json('post', "{$myInfoPath}/location-agreement")->assertStatus(200);
             $this->assertEquals('2027-01-05 10:00:00', $account->fresh()->location_agreed_at);
@@ -83,6 +89,7 @@ class LocationUsagesTest extends BaseTestCase
         CenterUser::factory()->create(['center_id' => $this->center->id, 'user_id' => $this->user->id]);
 
         $this->json('get', '/api/centers')->assertStatus(200);
+        // 길찾기 지도의 주변 센터는 사람의 위치가 아니라 고른 센터의 좌표로 찾는다
         $this->json('get', '/api/centers', $this->location())->assertStatus(200);
         $this->json('get', '/api/inquiries/centers')->assertStatus(200);
         $this->forgetLogin()->getNearbyCenters()->assertStatus(200);
@@ -113,6 +120,7 @@ class LocationUsagesTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 이용_사실은_말일에_지울_때도_6개월이_지나기_전에는_남긴다()
     {
+        // 8월 31일의 6개월 전은 2월 28일이다. 없는 날짜(2월 31일)를 3월로 넘기면 3월 1일 기록이 먼저 지워진다
         $this->travelTo(Carbon::parse('2027-03-01 10:00:00'));
         $this->getNearbyCenters()->assertStatus(200);
 

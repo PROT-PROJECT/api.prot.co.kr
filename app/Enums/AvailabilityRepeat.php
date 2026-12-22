@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+// 가능시간 반복
 final class AvailabilityRepeat extends Enum
 {
     const THIS_WEEK = 'THIS_WEEK';

@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\SubscriptionPaymentStatus;
 
+// 관리자 이용요금 결제 목록과 환불. 대표의 결제 내역은 Owner\SubscriptionRequest 를 쓴다
 class SubscriptionPaymentRequest extends BaseFormRequest
 {
     public function index()
@@ -19,6 +20,7 @@ class SubscriptionPaymentRequest extends BaseFormRequest
         ];
     }
 
+    // 결제 금액보다 큰지는 SubscriptionBilling::refund 가 잠근 결제 행으로 확인한다. 사유는 토스페이먼츠에도 남고 200자까지 받는다
     public function refund()
     {
         return [

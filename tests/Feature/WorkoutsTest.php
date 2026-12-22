@@ -26,6 +26,12 @@ use Tests\BaseTestCase;
 use Tests\Concerns\AssertsSeededRoutineScreens;
 use Tests\Concerns\CreatesRoutines;
 
+/*
+ * 09 루틴과 운동 기록: 회원 운동 기록(루틴 시작, 운동 진행 상황, 세트 완료, 일시정지, 운동 종료).
+ * 세트를 마칠 때마다 실제 무게와 횟수를 남기고, 루틴의 마지막 세트를 마치면 서버가 운동을 끝낸다 (정해야할것 09-G).
+ * 운동 시간은 일시정지한 시간을 뺀다.
+ * Figma 의 오늘을 2026년 5월 12일 19:30 으로 둔다
+ */
 class WorkoutsTest extends BaseTestCase
 {
     use AssertsSeededRoutineScreens, CreatesRoutines;
@@ -36,16 +42,19 @@ class WorkoutsTest extends BaseTestCase
 
     private Trainer $trainer;
 
+    // 회원 이지훈($this->user)의 강남점 명부 행과 역삼점 명부 행
     private CenterUser $leeJihoon;
 
     private CenterUser $leeJihoonYeoksam;
 
+    // 같은 센터 다른 회원 ($this->other)
     private CenterUser $parkJiyoung;
 
     private Exercise $squat;
 
     private Exercise $legCurl;
 
+    // 화요일 하체 데이: 바벨 백 스쿼트 4세트, 레그 컬 2세트
     private Routine $routine;
 
     protected function setUp(): void
@@ -70,6 +79,7 @@ class WorkoutsTest extends BaseTestCase
         $this->routine = $this->createRoutine($this->leeJihoon, ['title' => '화요일 하체 데이']);
     }
 
+    // 김민수가 쓴 루틴. 기본은 바벨 백 스쿼트(세트 설정 화면 4세트)와 레그 컬(본세트 2세트)이다 (CreatesRoutines)
     private function createRoutine(CenterUser $centerUser, array $attributes = [], ?array $routineExercises = null): Routine
     {
         return $this->createRoutineWithSets($this->trainer, $centerUser, $attributes, $routineExercises ?? [
@@ -78,6 +88,7 @@ class WorkoutsTest extends BaseTestCase
         ]);
     }
 
+    // 운동 order, 세트 order 순으로 놓은 루틴 세트
     private function getRoutineSets(Routine $routine)
     {
         return $routine->fresh()->getOrderedRoutineSets();
@@ -103,6 +114,10 @@ class WorkoutsTest extends BaseTestCase
         ]);
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 루틴 시작
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_루틴을_시작할_수_있다()
     {
@@ -115,6 +130,7 @@ class WorkoutsTest extends BaseTestCase
             ->assertJsonPath('data.routine.routine_exercises.0.exercise.name', '바벨 백 스쿼트')
             ->assertJsonCount(4, 'data.routine.routine_exercises.0.routine_sets')
             ->assertJsonCount(0, 'data.workout_sets')
+            // 첫 운동의 첫 세트부터 한다
             ->assertJsonPath('data.current_routine_set_id', $this->getRoutineSets($this->routine)->first()->id);
 
         $this->assertDatabaseHas('workouts', [
@@ -130,6 +146,7 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_루틴_없이_운동을_시작할_수_있다()
     {
+        // Figma 수정본 홈 [운동 시작] -> 운동 시작! 모달 -> 나의 운동 (860:17069)
         $response = $this->json('post', '/api/workouts')
             ->assertStatus(200)
             ->assertJsonPath('data.routine_id', null)
@@ -140,10 +157,12 @@ class WorkoutsTest extends BaseTestCase
         $workoutId = $response->json('data.id');
         $this->assertDatabaseHas('workouts', ['id' => $workoutId, 'center_user_id' => $this->leeJihoon->id, 'routine_id' => null, 'ended_at' => null]);
 
+        // 다시 눌러도 진행 중인 운동을 돌려준다
         $this->travel(5)->minutes();
         $this->json('post', '/api/workouts')->assertStatus(200)->assertJsonPath('data.id', $workoutId);
         $this->assertEquals(1, Workout::query()->count());
 
+        // 홈 운동 카드는 운동 중이고 루틴이 없다
         $this->json('get', '/api/workouts/today')
             ->assertStatus(200)
             ->assertJsonPath('data.status', WorkoutStatus::IN_PROGRESS)
@@ -167,6 +186,7 @@ class WorkoutsTest extends BaseTestCase
 
         $this->assertEquals(1, Workout::query()->count());
 
+        // 루틴이 붙은 뒤 다른 루틴을 시작하면 전처럼 하던 운동을 끝내고 새 운동을 만든다 (사용자 지시 11-24)
         $otherRoutine = $this->createRoutine($this->leeJihoon, ['title' => '목요일 상체 데이']);
         $newWorkoutId = $this->startRoutine($otherRoutine)->assertStatus(200)->json('data.id');
         $this->assertNotEquals($workoutId, $newWorkoutId);
@@ -180,29 +200,34 @@ class WorkoutsTest extends BaseTestCase
         $this->travel(24)->minutes();
         $this->travel(12)->seconds();
 
+        // 고른 순서와 상관없이 Figma 목록 순서로 남는다
         $this->json('post', "/api/workouts/{$workoutId}/record", ['types' => [WorkoutType::CARDIO, WorkoutType::LOWER]])
             ->assertStatus(200)
             ->assertJsonPath('data.ended_at', '2026-05-12 19:54:12')
             ->assertJsonPath('data.elapsed_seconds', 1452)
             ->assertJsonPath('data.types', [WorkoutType::LOWER, WorkoutType::CARDIO]);
 
+        // 홈 운동 카드는 운동 완료이고, [기록 보기] 가 갈 운동은 루틴 없이 한 이 운동이다
         $this->json('get', '/api/workouts/today')
             ->assertJsonPath('data.status', WorkoutStatus::ENDED)
             ->assertJsonPath('data.ended_workout_id', $workoutId)
             ->assertJsonPath('data.ended_workout_routine_id', null);
 
+        // 루틴 없이 한 운동도 운동 기록 화면이 진행 상황을 받는다 (루틴은 null)
         $this->json('get', "/api/workouts/{$workoutId}")
             ->assertStatus(200)
             ->assertJsonPath('data.routine', null)
             ->assertJsonPath('data.current_routine_set_id', null)
             ->assertJsonPath('data.types', [WorkoutType::LOWER, WorkoutType::CARDIO]);
 
+        // 끝난 운동은 다시 저장하면 부위, 유형만 바뀌고 끝난 시각은 그대로다
         $this->travel(5)->minutes();
         $this->json('post', "/api/workouts/{$workoutId}/record", ['types' => [WorkoutType::CORE]])
             ->assertStatus(200)
             ->assertJsonPath('data.ended_at', '2026-05-12 19:54:12')
             ->assertJsonPath('data.types', [WorkoutType::CORE]);
 
+        // 루틴의 마지막 세트로 끝난 운동도 부위, 유형을 남긴다
         $routineWorkout = $this->createWorkout($this->routine, '2026-05-12 18:00:00', '2026-05-12 18:40:00');
         $this->json('post', "/api/workouts/{$routineWorkout->id}/record", ['types' => [WorkoutType::LOWER]])
             ->assertStatus(200)
@@ -242,6 +267,7 @@ class WorkoutsTest extends BaseTestCase
         $todayWorkout = $this->createWorkout($this->routine, '2026-05-12 09:00:00');
         WorkoutSet::factory()->create(['workout_id' => $todayWorkout->id, 'routine_set_id' => $this->getRoutineSets($this->routine)->first()->id]);
 
+        // 새로 만들지 않고 오늘 시작한 운동을 돌려준다. 마친 세트와 지금 세트가 그대로다
         $this->startRoutine($this->routine)
             ->assertStatus(200)
             ->assertJsonPath('data.id', $todayWorkout->id)
@@ -250,15 +276,18 @@ class WorkoutsTest extends BaseTestCase
             ->assertJsonPath('data.current_routine_set_id', $this->getRoutineSets($this->routine)[1]->id);
         $this->assertEquals(1, Workout::query()->count());
 
+        // 어제 시작해 끝내지 않은 운동은 이어지지 않고 새 운동이 생긴다
         $yesterdayRoutine = $this->createRoutine($this->leeJihoon);
         $yesterdayWorkout = $this->createWorkout($yesterdayRoutine, '2026-05-11 23:50:00');
         $newWorkoutId = $this->startRoutine($yesterdayRoutine)->assertStatus(200)->assertJsonCount(0, 'data.workout_sets')->json('data.id');
         $this->assertNotEquals($yesterdayWorkout->id, $newWorkoutId);
 
+        // 오늘 끝낸 운동도 이어지지 않는다
         $endedRoutine = $this->createRoutine($this->leeJihoon);
         $endedWorkout = $this->createWorkout($endedRoutine, '2026-05-12 07:00:00', '2026-05-12 07:50:00');
         $this->assertNotEquals($endedWorkout->id, $this->startRoutine($endedRoutine)->assertStatus(200)->json('data.id'));
 
+        // 이어서 한 화요일 하체 데이만 운동이 하나다
         $this->assertEquals(5, Workout::query()->count());
         $this->assertEquals(1, Workout::query()->where('routine_id', $this->routine->id)->count());
     }
@@ -266,15 +295,18 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_다른_루틴을_시작하면_오늘_진행_중인_운동이_끝난다()
     {
+        // 오늘 시작해 바벨 백 스쿼트 SET 1 을 마치고 19:20 에 멈춘 운동. 지금은 19:30 이다
         $otherRoutine = $this->createRoutine($this->leeJihoon, ['title' => '상체 데이']);
         $todayWorkout = $this->createWorkout($otherRoutine, '2026-05-12 19:00:00', null, ['paused_at' => '2026-05-12 19:20:00']);
         WorkoutSet::factory()->create(['workout_id' => $todayWorkout->id, 'routine_set_id' => $this->getRoutineSets($otherRoutine)->first()->id]);
+        // 끝내지 않을 운동: 어제 시작해 끝내지 않은 운동, 같은 센터 다른 회원의 오늘 운동, 지금 센터가 아닌 명부 행(역삼점)의 오늘 운동
         $yesterdayWorkout = $this->createWorkout($this->createRoutine($this->leeJihoon), '2026-05-11 23:50:00');
         $otherUserWorkout = $this->createWorkout($this->createRoutine($this->parkJiyoung), '2026-05-12 19:00:00');
         $yeoksamWorkout = $this->createWorkout($this->createRoutine($this->leeJihoonYeoksam), '2026-05-12 08:00:00');
 
         $newWorkoutId = $this->startRoutine($this->routine)->assertStatus(200)->assertJsonPath('data.ended_at', null)->json('data.id');
 
+        // 하던 운동은 [운동 종료] 처럼 멈춘 시간을 더하고 끝난다. 남은 세트는 기록하지 않는다
         $this->assertNotEquals($todayWorkout->id, $newWorkoutId);
         $this->assertDatabaseHas('workouts', ['id' => $todayWorkout->id, 'ended_at' => '2026-05-12 19:30:00', 'paused_at' => null, 'paused_seconds' => 600]);
         $this->assertEquals(1, WorkoutSet::query()->where('workout_id', $todayWorkout->id)->count());
@@ -283,6 +315,7 @@ class WorkoutsTest extends BaseTestCase
             $this->assertNull($workout->fresh()->ended_at);
         }
 
+        // 홈 운동 카드는 새 운동을 그린다
         $this->json('get', '/api/workouts/today')->assertJsonPath('data.status', WorkoutStatus::IN_PROGRESS)->assertJsonPath('data.workout.id', $newWorkoutId);
     }
 
@@ -299,6 +332,7 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_다른_회원의_루틴을_시작할_수_없다()
     {
+        // 같은 센터 다른 회원의 루틴, 같은 회원의 다른 센터 명부 행 루틴, 없는 루틴
         $otherRoutineIds = [$this->createRoutine($this->parkJiyoung)->id, $this->createRoutine($this->leeJihoonYeoksam)->id, 999999];
 
         foreach ($otherRoutineIds as $routineId) {
@@ -308,6 +342,7 @@ class WorkoutsTest extends BaseTestCase
         }
 
         $this->assertEquals(0, Workout::query()->count());
+        // 루틴을 비우면 루틴 없이 시작하는 운동이라(홈 [운동 시작]) 숫자가 아닌 값만 막는다
         $this->json('post', '/api/workouts', ['routine_id' => 'abc'])->assertStatus(422)->assertJsonValidationErrors('routine_id');
     }
 
@@ -344,6 +379,7 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_선택한_헬스장이_없으면_루틴을_시작할_수_없다()
     {
+        // 지금 센터가 없다, 지금 센터에 이어진 명부 행이 없다
         $otherCenter = Center::factory()->create();
 
         foreach ([null, $otherCenter->id] as $centerId) {
@@ -354,6 +390,10 @@ class WorkoutsTest extends BaseTestCase
 
         $this->assertEquals(0, Workout::query()->count());
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 운동 진행 상황
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_진행_중인_운동을_조회할_수_있다()
@@ -380,6 +420,7 @@ class WorkoutsTest extends BaseTestCase
     public function 회원은_다른_회원의_운동_기록을_조회할_수_없다()
     {
         $otherWorkout = $this->createWorkout($this->createRoutine($this->parkJiyoung), '2026-05-12 19:00:00');
+        // 지금 센터가 아닌 명부 행의 운동 기록
         $yeoksamWorkout = $this->createWorkout($this->createRoutine($this->leeJihoonYeoksam), '2026-05-10 19:00:00');
 
         foreach ([$otherWorkout, $yeoksamWorkout] as $workout) {
@@ -389,13 +430,19 @@ class WorkoutsTest extends BaseTestCase
         }
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 오늘 운동 상태 (홈 운동 카드 뱃지)
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_오늘_시작한_운동이_없으면_운동_전이다()
     {
         $this->json('get', '/api/workouts/today')->assertStatus(200)->assertJsonPath('data.status', WorkoutStatus::BEFORE);
 
+        // 어제 시작해 끝내지 않은 운동은 루틴 시작이 이어 주지 않는다. 어제 끝낸 운동
         $this->createWorkout($this->routine, '2026-05-11 23:50:00');
         $this->createWorkout($this->createRoutine($this->leeJihoon), '2026-05-11 07:00:00', '2026-05-11 07:50:00');
+        // 같은 센터 다른 회원의 오늘 운동, 지금 센터가 아닌 명부 행(역삼점)의 오늘 운동
         $this->createWorkout($this->createRoutine($this->parkJiyoung), '2026-05-12 19:00:00');
         $this->createWorkout($this->createRoutine($this->leeJihoonYeoksam), '2026-05-12 08:00:00');
 
@@ -405,6 +452,7 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_오늘_시작해_끝내지_않은_운동이_있으면_운동_중이다()
     {
+        // 끝내지 않은 운동이 있으면 그 뒤에 시작해 끝낸 운동이 있어도 운동 중이다. 자정에 시작한 운동도 오늘 운동이다
         $this->createWorkout($this->routine, '2026-05-12 00:00:00');
         $this->createWorkout($this->createRoutine($this->leeJihoon), '2026-05-12 18:00:00', '2026-05-12 18:50:00');
 
@@ -437,6 +485,7 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_선택한_헬스장이_없으면_오늘_운동_상태가_운동_전이다()
     {
+        // 홈에 들어올 때마다 부르는 뱃지라 실패 알림을 띄우지 않는다. 지금 센터가 없다, 지금 센터에 이어진 명부 행이 없다
         $this->createWorkout($this->routine, '2026-05-12 19:00:00');
         CheckIn::factory()->create(['center_user_id' => $this->leeJihoon->id]);
         $otherCenter = Center::factory()->create();
@@ -451,6 +500,8 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_오늘_운동과_같이_지금_센터에_오늘_출석했는지_받는다()
     {
+        // 회원앱 비콘 체크인은 운동 중이고 오늘 출석이 없을 때만 비콘을 찾는다 (AppBeaconCheckIn, 사용자 지시 12-15)
+        // 어제 출석, 지금 센터가 아닌 명부 행(역삼점)의 오늘 출석, 같은 센터 다른 회원의 오늘 출석은 오늘 출석이 아니다
         $this->createWorkout($this->routine, '2026-05-12 19:00:00');
         CheckIn::factory()->daysAgo(1)->create(['center_user_id' => $this->leeJihoon->id]);
         CheckIn::factory()->create(['center_user_id' => $this->leeJihoonYeoksam->id]);
@@ -458,10 +509,15 @@ class WorkoutsTest extends BaseTestCase
 
         $this->json('get', '/api/workouts/today')->assertStatus(200)->assertJsonPath('data.status', WorkoutStatus::IN_PROGRESS)->assertJsonPath('data.is_checked_in', 0);
 
+        // 운동을 시작하고 걸어 들어와 비콘으로 입장했다
         CheckIn::factory()->at(Carbon::parse('2026-05-12 19:05:00'))->create(['center_user_id' => $this->leeJihoon->id]);
 
         $this->json('get', '/api/workouts/today')->assertStatus(200)->assertJsonPath('data.status', WorkoutStatus::IN_PROGRESS)->assertJsonPath('data.is_checked_in', 1);
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 세트 완료
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_세트를_완료하고_실제_무게와_횟수를_남길_수_있다()
@@ -469,6 +525,7 @@ class WorkoutsTest extends BaseTestCase
         $routineSets = $this->getRoutineSets($this->routine);
         $workout = $this->createWorkout($this->routine, '2026-05-12 19:00:00');
 
+        // 목표(60kg 12회)와 다른 실제 수행한 값
         $response = $this->completeSet($workout, $routineSets[0], ['weight' => 62.5, 'reps' => 10])
             ->assertStatus(200)
             ->assertJsonPath('data.id', $workout->id)
@@ -478,12 +535,15 @@ class WorkoutsTest extends BaseTestCase
             ->assertJsonPath('data.workout_sets.0.weight', 62.5)
             ->assertJsonPath('data.workout_sets.0.reps', 10)
             ->assertJsonPath('data.ended_at', null)
+            // 다음 세트로 넘어간다
             ->assertJsonPath('data.current_routine_set_id', $routineSets[1]->id);
 
         $this->assertDatabaseHas('workout_sets', ['id' => $response->json('data.workout_sets.0.id'), 'workout_id' => $workout->id, 'routine_set_id' => $routineSets[0]->id, 'exercise_id' => $this->squat->id, 'weight' => 62.5, 'reps' => 10]);
 
+        // 목표값은 그대로다
         $this->assertEquals([60.0, 12], [(float) $routineSets[0]->fresh()->weight, $routineSets[0]->fresh()->reps]);
 
+        // 운동이 바뀌는 세트 (바벨 백 스쿼트 SET 4 다음은 레그 컬 SET 1)
         foreach ($routineSets->slice(1, 3) as $routineSet) {
             $this->completeSet($workout, $routineSet)->assertStatus(200);
         }
@@ -499,6 +559,7 @@ class WorkoutsTest extends BaseTestCase
         $routineSets = $this->getRoutineSets($this->routine);
         $workout = $this->createWorkout($this->routine, '2026-05-12 19:00:00');
 
+        // 순서와 상관없이 루틴의 모든 세트에 기록이 생기면 끝난다 (레그 컬 SET 2 를 먼저 했다)
         $this->completeSet($workout, $routineSets[5])->assertStatus(200)->assertJsonPath('data.current_routine_set_id', $routineSets[0]->id);
 
         foreach ($routineSets->slice(0, 4) as $routineSet) {
@@ -526,6 +587,7 @@ class WorkoutsTest extends BaseTestCase
             $this->completeSet($workout, $routineSet)->assertStatus(200);
         }
 
+        // 트레이너가 레그 컬 SET 3 을 더했다. 지금 루틴의 세트로 센다
         $addedSet = RoutineSet::factory()->create(['routine_exercise_id' => $routineSets[5]->routine_exercise_id, 'order' => 3, 'type' => RoutineSetType::MAIN, 'weight' => 40, 'reps' => 15]);
 
         $this->completeSet($workout, $routineSets[5])->assertStatus(200)->assertJsonPath('data.ended_at', null)->assertJsonPath('data.current_routine_set_id', $addedSet->id);
@@ -541,6 +603,7 @@ class WorkoutsTest extends BaseTestCase
         TrainerUser::factory()->create(['trainer_id' => $this->trainer->id, 'center_user_id' => $this->leeJihoon->id]);
 
         $routineSets = $this->getRoutineSets($this->routine);
+        // 오늘 운동은 바벨 백 스쿼트 4세트를 마쳤고, 어제 끝내지 않은 운동은 바벨 백 스쿼트 SET 1 만 마쳤다
         $workout = $this->createWorkout($this->routine, '2026-05-12 19:00:00');
         foreach ($routineSets->take(4) as $routineSet) {
             WorkoutSet::factory()->create(['workout_id' => $workout->id, 'routine_set_id' => $routineSet->id]);
@@ -548,10 +611,12 @@ class WorkoutsTest extends BaseTestCase
         $yesterdayWorkout = $this->createWorkout($this->routine, '2026-05-11 19:00:00');
         WorkoutSet::factory()->create(['workout_id' => $yesterdayWorkout->id, 'routine_set_id' => $routineSets[0]->id]);
 
+        // 트레이너가 운동 중에 기록이 없는 레그 컬을 뺐다
         $form = $this->updateFormOf($this->routine);
         array_pop($form['routine_exercises']);
         $this->actingAs($this->trainer)->json('patch', "/api/trainer/routines/{$this->routine->id}", $form)->assertStatus(200);
 
+        // 남은 세트가 없는 오늘 운동은 끝나고, 세트가 남은 어제 운동은 그대로다
         $this->actingAs($this->user)
             ->json('get', "/api/workouts/{$workout->id}")
             ->assertStatus(200)
@@ -559,6 +624,7 @@ class WorkoutsTest extends BaseTestCase
             ->assertJsonPath('data.current_routine_set_id', null);
         $this->assertNull($yesterdayWorkout->fresh()->ended_at);
 
+        // 같은 날 같은 루틴을 다시 시작하면 새 운동이 생긴다
         $newWorkoutId = $this->startRoutine($this->routine)->assertStatus(200)->assertJsonPath('data.current_routine_set_id', $routineSets[0]->id)->json('data.id');
         $this->assertNotEquals($workout->id, $newWorkoutId);
     }
@@ -579,6 +645,7 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_지금_헬스장이_아닌_명부_행의_운동에_세트를_남길_수_없다()
     {
+        // 역삼점에서 시작한 운동. 지금 센터는 강남점이다 (정해야할것 09-K)
         $yeoksamRoutine = $this->createRoutine($this->leeJihoonYeoksam);
         $yeoksamWorkout = $this->createWorkout($yeoksamRoutine, '2026-05-12 18:00:00');
 
@@ -593,6 +660,7 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_관리자가_루틴을_지워도_진행_중인_운동의_세트를_마칠_수_있다()
     {
+        // 루틴은 soft delete 라 구성 운동과 세트가 남아 진행 중 운동을 끝낼 수 있다 (새로 시작만 막힌다)
         $routineSets = $this->getRoutineSets($this->routine);
         $workout = $this->createWorkout($this->routine, '2026-05-12 19:00:00');
         $this->routine->delete();
@@ -609,6 +677,7 @@ class WorkoutsTest extends BaseTestCase
     public function 회원은_끝난_운동에_세트를_남길_수_없다()
     {
         $routineSets = $this->getRoutineSets($this->routine);
+        // 트레이너가 세트를 더하기 전에 끝난 운동
         $workout = $this->createWorkout($this->routine, '2026-05-12 18:00:00', '2026-05-12 18:50:00');
 
         $this->completeSet($workout, $routineSets->first())
@@ -622,6 +691,7 @@ class WorkoutsTest extends BaseTestCase
     public function 회원은_다른_루틴의_세트를_남길_수_없다()
     {
         $workout = $this->createWorkout($this->routine, '2026-05-12 19:00:00');
+        // 같은 회원의 다른 루틴 세트
         $otherRoutineSet = $this->getRoutineSets($this->createRoutine($this->leeJihoon))->first();
 
         $this->completeSet($workout, $otherRoutineSet)->assertStatus(403)->assertJsonPath('message', '이 루틴의 세트가 아닙니다.');
@@ -643,8 +713,13 @@ class WorkoutsTest extends BaseTestCase
             ->assertStatus(403)
             ->assertJsonPath('message', '이미 완료한 세트입니다.');
 
+        // 처음 남긴 값만 있다
         $this->assertEquals([[60.0, 12]], WorkoutSet::query()->get()->map(fn (WorkoutSet $workoutSet) => [(float) $workoutSet->weight, $workoutSet->reps])->all());
 
+        /*
+         * 두 요청이 동시에 오면 운동 행 lockForUpdate 로 줄을 세우고 unique (workout_id, routine_set_id) 가 마지막으로 막는다.
+         * 테스트 DB 가 SQLite 라 동시 요청은 재현되지 않아 여기서는 DB 제약만 본다. MySQL 에서 같은 세트 완료를 두 번 동시에 보내 한 줄만 남는지 확인한다
+         */
         $this->expectException(QueryException::class);
         WorkoutSet::query()->create(['workout_id' => $workout->id, 'routine_set_id' => $routineSet->id, 'exercise_id' => $this->squat->id, 'weight' => 60, 'reps' => 12]);
     }
@@ -657,6 +732,7 @@ class WorkoutsTest extends BaseTestCase
 
         $invalidValues = [
             'routine_set_id' => [null, '첫 세트'],
+            // 무게는 0 ~ 999.9kg 를 소수 첫째 자리까지 받는다 (정해야할것 09-D)
             'weight' => [null, -0.5, 1000, 62.55, '60kg'],
             'reps' => [null, -1, 1000, 8.5],
         ];
@@ -669,24 +745,32 @@ class WorkoutsTest extends BaseTestCase
 
         $this->assertEquals(0, WorkoutSet::query()->count());
 
+        // 맨몸(0kg), 끝 값은 받는다
         $this->completeSet($workout, $routineSet, ['weight' => 0, 'reps' => 999])->assertStatus(200)->assertJsonPath('data.workout_sets.0.weight', 0);
         $this->completeSet($workout, $this->getRoutineSets($this->routine)[1], ['weight' => 999.9, 'reps' => 0])->assertStatus(200)->assertJsonPath('data.workout_sets.1.weight', 999.9);
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 일시정지, 다시 시작, 운동 종료
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_운동을_멈추면_멈춘_동안_운동_시간이_늘지_않는다()
     {
         $workout = $this->createWorkout($this->routine, '2026-05-12 19:00:00');
 
+        // 19:30 에 멈춘다. 30분 운동했다
         $this->json('post', "/api/workouts/{$workout->id}/pause")
             ->assertStatus(200)
             ->assertJsonPath('data.id', $workout->id)
             ->assertJsonPath('data.paused_at', '2026-05-12 19:30:00')
             ->assertJsonPath('data.elapsed_seconds', 1800);
 
+        // 10분 멈춰 둔 동안 운동 시간은 그대로다
         $this->travelTo(Carbon::parse('2026-05-12 19:40:00'));
         $this->json('get', "/api/workouts/{$workout->id}")->assertJsonPath('data.elapsed_seconds', 1800);
 
+        // 다시 시작하면 멈춘 10분을 빼고 이어 센다
         $this->json('post', "/api/workouts/{$workout->id}/resume")
             ->assertStatus(200)
             ->assertJsonPath('data.paused_at', null)
@@ -696,6 +780,7 @@ class WorkoutsTest extends BaseTestCase
         $this->travelTo(Carbon::parse('2026-05-12 19:45:00'));
         $this->json('get', "/api/workouts/{$workout->id}")->assertJsonPath('data.elapsed_seconds', 2100);
 
+        // 두 번째로 5분 멈추면 멈춘 시간이 더해진다
         $this->json('post', "/api/workouts/{$workout->id}/pause")->assertStatus(200);
         $this->travelTo(Carbon::parse('2026-05-12 19:50:00'));
         $this->json('post', "/api/workouts/{$workout->id}/resume")->assertStatus(200);
@@ -714,6 +799,7 @@ class WorkoutsTest extends BaseTestCase
         $this->json('post', "/api/workouts/{$pausedWorkout->id}/pause")->assertStatus(403)->assertJsonPath('message', '이미 멈춘 운동입니다.');
         $this->json('post', "/api/workouts/{$runningWorkout->id}/resume")->assertStatus(403)->assertJsonPath('message', '멈추지 않은 운동입니다.');
 
+        // 멈춘 시각과 멈춘 시간이 바뀌지 않는다
         $this->assertDatabaseHas('workouts', ['id' => $pausedWorkout->id, 'paused_at' => '2026-05-12 19:20:00', 'paused_seconds' => 120]);
         $this->assertDatabaseHas('workouts', ['id' => $runningWorkout->id, 'paused_at' => null, 'paused_seconds' => 120]);
     }
@@ -721,6 +807,7 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_멈춘_운동에_세트를_남기면_운동_시간을_다시_센다()
     {
+        // 19:20 에 멈췄고 지금은 19:30 이다
         $workout = $this->createWorkout($this->routine, '2026-05-12 19:00:00', null, ['paused_at' => '2026-05-12 19:20:00']);
 
         $this->completeSet($workout, $this->getRoutineSets($this->routine)->first())
@@ -760,18 +847,22 @@ class WorkoutsTest extends BaseTestCase
             ->assertJsonPath('data.elapsed_seconds', 3000)
             ->assertJsonCount(2, 'data.workout_sets');
 
+        // 남은 4세트는 기록이 생기지 않는다
         $this->assertEquals(2, WorkoutSet::query()->where('workout_id', $workout->id)->count());
         $this->json('get', '/api/workouts/today')->assertJsonPath('data.status', WorkoutStatus::ENDED)->assertJsonPath('data.workout', null);
 
+        // 시간이 지나도 끝난 운동의 운동 시간은 늘지 않는다
         $this->travelTo(Carbon::parse('2026-05-12 21:00:00'));
         $this->json('get', "/api/workouts/{$workout->id}")->assertJsonPath('data.elapsed_seconds', 3000);
 
+        // 같은 날 같은 루틴을 다시 시작하면 새 운동이 생긴다
         $this->assertNotEquals($workout->id, $this->startRoutine($this->routine)->assertStatus(200)->json('data.id'));
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_멈춘_운동을_종료하면_멈춘_시간을_빼고_끝난다()
     {
+        // 19:20 에 멈췄고 지금은 19:30 이다
         $workout = $this->createWorkout($this->routine, '2026-05-12 19:00:00', null, ['paused_at' => '2026-05-12 19:20:00']);
 
         $this->json('post', "/api/workouts/{$workout->id}/end")
@@ -789,11 +880,13 @@ class WorkoutsTest extends BaseTestCase
         CenterTrainer::factory()->create(['center_id' => $this->gangnam->id, 'trainer_id' => $this->trainer->id]);
         TrainerUser::factory()->create(['trainer_id' => $this->trainer->id, 'center_user_id' => $this->leeJihoon->id]);
 
+        // 바벨 백 스쿼트 4세트를 마치고 19:20 에 멈췄다
         $workout = $this->createWorkout($this->routine, '2026-05-12 19:00:00', null, ['paused_at' => '2026-05-12 19:20:00']);
         foreach ($this->getRoutineSets($this->routine)->take(4) as $routineSet) {
             WorkoutSet::factory()->create(['workout_id' => $workout->id, 'routine_set_id' => $routineSet->id]);
         }
 
+        // 트레이너가 19:30 에 기록이 없는 레그 컬을 뺐다
         $form = $this->updateFormOf($this->routine);
         array_pop($form['routine_exercises']);
         $this->actingAs($this->trainer)->json('patch', "/api/trainer/routines/{$this->routine->id}", $form)->assertStatus(200);
@@ -805,6 +898,7 @@ class WorkoutsTest extends BaseTestCase
     public function 회원은_다른_회원의_운동이나_지금_헬스장이_아닌_명부_행의_운동을_멈추거나_끝낼_수_없다()
     {
         $otherWorkout = $this->createWorkout($this->createRoutine($this->parkJiyoung), '2026-05-12 19:00:00');
+        // 역삼점에서 시작한 운동. 지금 센터는 강남점이다 (정해야할것 09-K)
         $yeoksamWorkout = $this->createWorkout($this->createRoutine($this->leeJihoonYeoksam), '2026-05-12 19:00:00', null, ['paused_at' => '2026-05-12 19:10:00']);
 
         foreach ([$otherWorkout, $yeoksamWorkout] as $workout) {
@@ -832,6 +926,7 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_운동_중이면_오늘_운동에서_운동_타이머_카드_값을_받는다()
     {
+        // 오늘 먼저 시작한 운동과 나중에 시작해 바벨 백 스쿼트 SET 1 을 마치고 19:20 에 멈춘 운동. 홈 카드는 나중에 시작한 운동을 그린다
         $this->createWorkout($this->createRoutine($this->leeJihoon), '2026-05-12 08:00:00');
         $workout = $this->createWorkout($this->routine, '2026-05-12 19:00:00', null, ['paused_at' => '2026-05-12 19:20:00', 'paused_seconds' => 60]);
         WorkoutSet::factory()->create(['workout_id' => $workout->id, 'routine_set_id' => $this->getRoutineSets($this->routine)->first()->id]);
@@ -849,6 +944,7 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_운동_완료면_오늘_운동에서_마지막에_끝낸_운동을_받는다()
     {
+        // 오늘 끝낸 운동 둘 (나중에 시작했지만 먼저 끝낸 운동, 먼저 시작했지만 나중에 끝낸 운동). 어제 끝낸 운동, 다른 회원이 오늘 끝낸 운동은 보지 않는다
         $this->createWorkout($this->createRoutine($this->leeJihoon), '2026-05-12 09:00:00', '2026-05-12 09:30:00');
         $lastEndedWorkout = $this->createWorkout($this->routine, '2026-05-12 08:00:00', '2026-05-12 10:00:00');
         $this->createWorkout($this->createRoutine($this->leeJihoon), '2026-05-11 20:00:00', '2026-05-11 20:50:00');
@@ -862,9 +958,11 @@ class WorkoutsTest extends BaseTestCase
             ->assertJsonPath('data.ended_workout_routine_id', $lastEndedWorkout->routine_id)
             ->assertJsonPath('data.ended_workout_has_types', 0);
 
+        // 운동 기록에서 운동 부위, 유형을 저장한 운동이면 1 이다 ([기록 보기] 가 루틴 기록으로 간다. 0 이면 운동 기록으로 가서 다시 남긴다)
         $lastEndedWorkout->update(['types' => [WorkoutType::LOWER]]);
         $this->json('get', '/api/workouts/today')->assertJsonPath('data.ended_workout_has_types', 1);
 
+        // 다시 운동을 시작하면 운동 중이라 끝낸 운동 id 는 없다
         $this->createWorkout($this->createRoutine($this->leeJihoon), '2026-05-12 19:10:00');
         $this->json('get', '/api/workouts/today')->assertJsonPath('data.status', WorkoutStatus::IN_PROGRESS)->assertJsonPath('data.ended_workout_id', null);
     }
@@ -872,14 +970,20 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_운동_중이_아니면_오늘_운동에서_운동_타이머_카드_값이_없다()
     {
+        // 운동 전 (선택한 헬스장이 없을 때 포함). 끝낸 운동 id 도 없다
         $this->json('get', '/api/workouts/today')->assertJsonPath('data.status', WorkoutStatus::BEFORE)->assertJsonPath('data.workout', null)->assertJsonPath('data.ended_workout_id', null);
         $this->user->update(['center_id' => null]);
         $this->json('get', '/api/workouts/today')->assertJsonPath('data.status', WorkoutStatus::BEFORE)->assertJsonPath('data.workout', null)->assertJsonPath('data.ended_workout_id', null);
         $this->user->update(['center_id' => $this->gangnam->id]);
 
+        // 운동 완료
         $this->createWorkout($this->routine, '2026-05-12 07:00:00', '2026-05-12 07:50:00');
         $this->json('get', '/api/workouts/today')->assertJsonPath('data.status', WorkoutStatus::ENDED)->assertJsonPath('data.workout', null);
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 데이터
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_운동_기록의_완료한_세트를_조회할_수_있다()
@@ -895,12 +999,14 @@ class WorkoutsTest extends BaseTestCase
 
         $workoutSet = $data['workout_sets'][0];
         $this->assertEquals([$routineSet->id, $this->squat->id, 62.5, 10], [$workoutSet['routine_set_id'], $workoutSet['exercise_id'], $workoutSet['weight'], $workoutSet['reps']]);
+        // 세트 완료 시각은 created_at 이다
         $this->assertTrue(Carbon::parse($workoutSet['created_at'])->equalTo(Carbon::parse('2026-05-12 19:30:00')));
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_운동_기록의_지금_세트를_조회할_수_있다()
     {
+        // TestSeeder 상태: 이지훈 화요일 하체 데이의 지금 세트는 바벨 백 스쿼트 SET 3 이고, 모든 세트를 마친 운동은 null 이다
         config(['app.client_url' => 'http://localhost:3000']);
         $this->seed(DatabaseSeeder::class);
 
@@ -916,6 +1022,7 @@ class WorkoutsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_지금_세트는_운동_순서와_세트_순서를_따른다()
     {
+        // 만든 순서와 화면 순서가 다르다: 운동은 레그 컬(2번째)을 먼저, 세트는 SET 2 를 먼저 만들었다
         $routine = Routine::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->trainer->id]);
         $legCurl = RoutineExercise::factory()->create(['routine_id' => $routine->id, 'exercise_id' => $this->legCurl->id, 'order' => 2]);
         $squat = RoutineExercise::factory()->create(['routine_id' => $routine->id, 'exercise_id' => $this->squat->id, 'order' => 1]);
@@ -936,6 +1043,7 @@ class WorkoutsTest extends BaseTestCase
 
         $this->json('get', "/api/workouts/{$workout->id}")->assertStatus(200)->assertJsonPath('data.routine.title', '화요일 하체 데이');
 
+        // 관리자가 루틴을 지워도 운동 기록에서 제목이 보인다
         $this->routine->delete();
         $this->json('get', "/api/workouts/{$workout->id}")
             ->assertStatus(200)
@@ -952,6 +1060,7 @@ class WorkoutsTest extends BaseTestCase
         $workoutSet = $this->completeSet($workout, $routineSet, ['weight' => '82.5', 'reps' => '7'])->assertStatus(200)->json('data.workout_sets.0');
 
         $this->assertEquals(['id', 'workout_id', 'routine_set_id', 'exercise_id', 'weight', 'reps', 'created_at'], array_keys($workoutSet));
+        // 글자로 보내도 숫자로 내려간다
         $this->assertSame([$workout->id, $routineSet->id, $this->squat->id, 82.5, 7], [$workoutSet['workout_id'], $workoutSet['routine_set_id'], $workoutSet['exercise_id'], $workoutSet['weight'], $workoutSet['reps']]);
     }
 }

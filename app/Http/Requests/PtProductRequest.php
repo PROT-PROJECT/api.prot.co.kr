@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Enums\PtProductType;
 use App\Http\Requests\Trainer\PtProductRequest as TrainerPtProductRequest;
 
+// 관리자 PT 상품. 트레이너는 Trainer\PtProductRequest, 대표는 Owner\PtProductRequest 를 쓴다 (07 이 회원 분기를 더한다)
 class PtProductRequest extends BaseFormRequest
 {
     public function index()
@@ -25,6 +26,7 @@ class PtProductRequest extends BaseFormRequest
         return [];
     }
 
+    // 센터, 담당 트레이너, 종류는 받지 않는다 (종류는 판매 가격으로 다시 정한다)
     public function update()
     {
         if ($this->isAdmin) {

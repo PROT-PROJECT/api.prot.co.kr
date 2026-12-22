@@ -19,8 +19,12 @@ use Database\Seeders\TestSeeder;
 use Illuminate\Http\UploadedFile;
 use Tests\BaseTestCase;
 
+/*
+ * 02 센터와 소속: 센터 목록과 자세히보기(누구나), 대표 지점 목록과 고르기, 대표 지금 센터 정보와 저장, 관리자 센터 API
+ */
 class CentersTest extends BaseTestCase
 {
+    // 강남점, 역삼점 비콘 UUID (테스트 값). 같은 UUID 에 비콘 번호 1, 2 로 센터를 나눈다
     const BEACON_UUID = 'E2C56DB5-DFFB-48D2-B060-D0F5A71096E0';
 
     private Owner $owner;
@@ -57,6 +61,7 @@ class CentersTest extends BaseTestCase
             'longitude' => TestSeeder::NEARBY_CENTER_LONGITUDES['스트롱핏 강남점'],
         ]);
 
+        // 좌표가 없는 지점
         $this->yeoksam = Center::factory()->create([
             'owner_id' => $this->owner->id,
             'name' => '스트롱핏 역삼점',
@@ -67,6 +72,7 @@ class CentersTest extends BaseTestCase
 
         $this->owner->update(['center_id' => $this->gangnam->id]);
 
+        // 다른 대표의 센터들
         $this->seolleung = $this->createOtherOwnerCenter('짐무드 선릉점');
         $this->bodyfit = $this->createOtherOwnerCenter('바디핏 역삼', TestSeeder::NEARBY_CENTER_LONGITUDES['바디핏 역삼']);
         $this->coregym = $this->createOtherOwnerCenter('코어짐 선릉', TestSeeder::NEARBY_CENTER_LONGITUDES['코어짐 선릉']);
@@ -130,6 +136,10 @@ class CentersTest extends BaseTestCase
         }
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 누구나 센터 목록, 자세히보기
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 누구나_센터_목록을_조회할_수_있다()
     {
@@ -137,12 +147,14 @@ class CentersTest extends BaseTestCase
 
         $response = $this->getCenters()->assertStatus(200);
 
+        // 위치가 없으면 이름순
         $this->assertEquals(
             ['PT스튜디오 25', '바디핏 역삼', '스트롱핏 강남점', '스트롱핏 역삼점', '짐무드 선릉점', '코어짐 선릉'],
             collect($response->json('data'))->pluck('name')->all()
         );
         $response->assertJsonPath('meta.per_page', 10);
 
+        // 목록 카드의 영업시간 줄과 휴무 요일 문구가 쓴다
         $first = $response->json('data.0');
         $this->assertCount(8, $first['hours']);
         $this->assertEquals(CenterHourType::OPERATION, $first['today_hour']['type']);
@@ -159,6 +171,7 @@ class CentersTest extends BaseTestCase
 
         $this->assertEquals(['스트롱핏 강남점', '스트롱핏 역삼점'], collect($items)->pluck('name')->all());
 
+        // 검색칸 placeholder 가 헬스장 이름이라 주소는 찾지 않는다
         $this->getCenters(['word' => '테헤란로'])->assertStatus(200)->assertJsonCount(0, 'data');
     }
 
@@ -178,6 +191,7 @@ class CentersTest extends BaseTestCase
     {
         $items = collect($this->getCenters($this->stationLocation())->assertStatus(200)->json('data'));
 
+        // 좌표가 없는 센터끼리는 이름순
         $this->assertEquals(['스트롱핏 역삼점', '짐무드 선릉점'], $items->slice(4)->pluck('name')->values()->all());
         $this->assertEquals([null, null], $items->slice(4)->pluck('distance')->values()->all());
     }
@@ -239,6 +253,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_대표_전화를_조회할_수_있다()
     {
+        // 하이픈을 넣어 저장해도 숫자만 남는다. 하이픈은 프론트가 붙인다
         $this->getCenter($this->gangnam)->assertStatus(200)->assertJsonPath('data.contact', '0212345678');
     }
 
@@ -278,6 +293,7 @@ class CentersTest extends BaseTestCase
 
         $photos = $this->getCenter($this->gangnam)->assertStatus(200)->json('data.photo_imgs');
 
+        // 자세히보기 사진 수 글자(사진 1 / 12)는 배열 길이다
         $this->assertCount(2, $photos);
         $this->assertEquals(['id', 'name', 'url'], array_keys($photos[0]));
 
@@ -297,6 +313,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_오늘_운영_시간을_조회할_수_있다()
     {
+        // 수요일
         $this->travelTo(Carbon::parse('2026-11-18 10:00:00'));
 
         $wednesdayHour = $this->gangnam->operationHours()->where('day', Weekday::WED)->firstOrFail();
@@ -327,6 +344,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_요일별_운영_시간과_상담_시간을_조회할_수_있다()
     {
+        // 줄을 거꾸로 다시 넣어 id 순서가 요일 순서와 다르게 한다
         $this->gangnam->hours()->delete();
         foreach (CenterHourType::getValues() as $type) {
             foreach (array_reverse(CenterHour::DEFAULT_HOURS) as $hour) {
@@ -345,6 +363,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_노출한_회원권_상품만_조회할_수_있다()
     {
+        // 만든 순서와 노출 순서(order)가 다르게 둔다
         MembershipProduct::factory()->create(['center_id' => $this->gangnam->id, 'name' => '정기 6개월', 'order' => 3]);
         MembershipProduct::factory()->create(['center_id' => $this->gangnam->id, 'name' => '정기 1개월', 'order' => 1]);
         MembershipProduct::factory()->hidden()->create(['center_id' => $this->gangnam->id, 'name' => '정기 12개월', 'order' => 4]);
@@ -395,6 +414,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_지금_센터의_비콘_번호만_조회할_수_있다()
     {
+        // 회원앱이 지금 센터 비콘을 감지할 때 쓴다 (00 Center RESOURCE)
         $user = User::factory()->create(['center_id' => $this->gangnam->id]);
         $this->actingAs($user);
 
@@ -406,6 +426,7 @@ class CentersTest extends BaseTestCase
         $this->assertArrayNotHasKey('beacon_major', $this->getCenter($this->yeoksam)->assertStatus(200)->json('data'));
         $this->json('get', '/api/users/me')->assertStatus(200)->assertJsonPath('data.center.beacon_major', 1);
 
+        // 비콘 UUID 도 지금 센터에만 준다
         $this->json('get', '/api/users/me')->assertStatus(200)->assertJsonPath('data.center.beacon_uuid', self::BEACON_UUID);
         $this->assertArrayNotHasKey('beacon_uuid', $this->getCenter($this->yeoksam)->assertStatus(200)->json('data'));
     }
@@ -417,11 +438,16 @@ class CentersTest extends BaseTestCase
         $this->getCenters(['per_page' => 100])->assertStatus(200);
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 대표 지점 목록, 고르기, 지금 센터 정보
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_가진_지점_목록을_조회할_수_있다()
     {
         $response = $this->actingAs($this->owner)->json('get', '/api/owner/centers')->assertStatus(200);
 
+        // 가입한 첫 지점이 위이고 페이지가 없다
         $this->assertEquals([$this->gangnam->id, $this->yeoksam->id], collect($response->json('data'))->pluck('id')->all());
         $response->assertJsonMissingPath('meta')
             ->assertJsonPath('data.0.code', 'KS482')
@@ -494,6 +520,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_지금_센터가_지워졌으면_센터_정보를_조회할_수_없다()
     {
+        // 지금 센터 관계(center)는 지운 센터도 돌려주지만 대표 API 는 지운 센터로 일하지 않는다
         $this->gangnam->delete();
 
         $this->actingAs($this->owner)
@@ -516,6 +543,7 @@ class CentersTest extends BaseTestCase
     public function 데이터에서_회원_수를_조회할_수_있다()
     {
         CenterUser::factory()->count(2)->create(['center_id' => $this->gangnam->id]);
+        // 앱과 이어지지 않은 행도 센다
         CenterUser::factory()->unlinked()->create(['center_id' => $this->gangnam->id]);
         CenterUser::factory()->create(['center_id' => $this->gangnam->id])->delete();
         CenterUser::factory()->create(['center_id' => $this->yeoksam->id]);
@@ -533,6 +561,10 @@ class CentersTest extends BaseTestCase
 
         $this->actingAs($this->owner)->json('get', '/api/owner/center')->assertStatus(200)->assertJsonPath('data.trainers_count', 3);
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 대표 헬스장 정보 저장
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_헬스장_정보를_수정할_수_있다()
@@ -565,6 +597,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_숫자가_아닌_대표_전화를_저장할_수_없다()
     {
+        // 숫자를 빼고 나면 빈 글자가 저장되던 값들이다
         foreach (['abc', '-', '02--1234-5678', '-0212345678', '021234567890'] as $contact) {
             $this->updateCenter($this->centerForm(['contact' => $contact]))
                 ->assertStatus(422)
@@ -584,6 +617,7 @@ class CentersTest extends BaseTestCase
             ->assertJsonPath('data.facilities.0.name', '샤워실')
             ->assertJsonPath('data.facilities.2.name', '수건 제공');
 
+        // 보낸 목록 그대로 다시 만든다. 사우나, 주차, 락커, GX 는 없어지고 순서는 1부터다
         $facilities = CenterFacility::query()->where('center_id', $this->gangnam->id)->ordered()->get();
 
         $this->assertEquals(['샤워실', 'PT룸', '수건 제공'], $facilities->pluck('name')->all());
@@ -593,6 +627,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_편의시설_이름의_대소문자만_바꿔도_저장된다()
     {
+        // MySQL(utf8mb4_unicode_ci)은 gx 와 GX 를 같은 값으로 봐서 이름으로 찾아 고치면 바뀌지 않는다. SQLite 는 대소문자를 가려 여기서는 재현되지 않는다
         $this->addFacilities($this->gangnam, ['gx', 'PT룸']);
 
         $this->updateCenter($this->centerForm(['facilities' => ['GX', 'PT룸']]))->assertStatus(200);
@@ -605,6 +640,7 @@ class CentersTest extends BaseTestCase
     {
         $this->addFacilities($this->gangnam, TestSeeder::GANGNAM_FACILITIES);
 
+        // FormData 는 빈 배열을 보내지 못해 빠진 요청을 빈 목록으로 본다
         $form = $this->centerForm();
         unset($form['facilities']);
 
@@ -620,6 +656,7 @@ class CentersTest extends BaseTestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors('facilities.2');
 
+        // MySQL 은 대소문자를 가리지 않아 unique 에 걸리므로 대소문자만 다른 이름도 막는다
         $this->updateCenter($this->centerForm(['facilities' => ['GX', 'gx']]))
             ->assertStatus(422)
             ->assertJsonValidationErrors('facilities.1');
@@ -648,6 +685,7 @@ class CentersTest extends BaseTestCase
         $this->assertEquals('logo.jpg', $data['logo_img']['name']);
         $this->assertCount(2, $data['photo_imgs']);
 
+        // 받은 {id, name, url} 을 그대로 돌려보내도 된다
         $keptPhoto = $data['photo_imgs'][0];
 
         $data = $this->updateCenter($this->centerForm([
@@ -663,6 +701,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_이미지_편집_결과를_올리고_같은_이름의_사진_중_하나만_남길_수_있다()
     {
+        // 이미지 편집 모달은 Blob 을 보내 파일 이름에 확장자가 없고, 저장하면 모두 blob.png 가 된다
         $makeBlobImage = fn () => UploadedFile::fake()->createWithContent('blob', UploadedFile::fake()->image('edited.png')->get())->mimeType('image/png');
 
         $data = $this->updateCenter($this->centerForm([
@@ -700,6 +739,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_이름의_가운데에_막힌_확장자_조각이_있는_사진도_올릴_수_있다()
     {
+        // 검증은 마지막 확장자(jpg, png)를 본다. 저장 이름을 무작위로 지어 Spatie 의 이름 검사(첫 점 뒤 pl, cgi 등 조각)에 걸려 500 이 나지 않는다 (UseMedia)
         $data = $this->updateCenter($this->centerForm([
             'logo_img' => UploadedFile::fake()->image('IMG.cgi.jpg'),
             'photo_imgs' => [UploadedFile::fake()->image('gym.pl.png')],
@@ -739,6 +779,7 @@ class CentersTest extends BaseTestCase
         $this->addFacilities($this->yeoksam, ['수건 제공']);
         $this->yeoksam->photoImgs()->syncMedia([UploadedFile::fake()->image('yeoksam.jpg')]);
 
+        // 요청의 center_id 는 받지 않고 지금 센터(강남점)만 고친다
         $this->updateCenter($this->centerForm(['facilities' => [], 'center_id' => $this->yeoksam->id]))
             ->assertStatus(200)
             ->assertJsonPath('data.id', $this->gangnam->id);
@@ -764,6 +805,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_대표_헬스장_정보_API_를_쓸_수_없다()
     {
+        // 트레이너 토큰은 회원 경로의 api 가드, 대표 경로의 owner 가드에서 통하지 않아 401 이다
         $this->actingAs(Trainer::factory()->create());
 
         $this->json('get', '/api/owner/center')->assertStatus(401);
@@ -772,6 +814,10 @@ class CentersTest extends BaseTestCase
         $this->assertEquals('스트롱핏 강남점', $this->gangnam->fresh()->name);
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 관리자 센터
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자는_센터_목록을_조회할_수_있다()
     {
@@ -779,12 +825,14 @@ class CentersTest extends BaseTestCase
 
         $this->json('get', '/api/admin/centers')->assertStatus(200)->assertJsonCount(6, 'data');
 
+        // word 는 이름과 가입 코드를 찾는다
         $this->json('get', '/api/admin/centers', ['word' => '스트롱'])->assertStatus(200)->assertJsonCount(2, 'data');
         $this->json('get', '/api/admin/centers', ['word' => 'KS48'])
             ->assertStatus(200)
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.code', 'KS482');
 
+        // 기간은 가입일(created_at)
         $this->gangnam->forceFill(['created_at' => now()->subDays(10)])->save();
         $this->json('get', '/api/admin/centers', ['started_at' => today()->subDays(11)->toDateString(), 'ended_at' => today()->subDays(9)->toDateString()])
             ->assertStatus(200)
@@ -794,6 +842,7 @@ class CentersTest extends BaseTestCase
         $names = collect($this->json('get', '/api/admin/centers', ['order_by' => 'name', 'order_direction' => 'asc'])->json('data'))->pluck('name');
         $this->assertEquals('PT스튜디오 25', $names->first());
 
+        // 정렬은 id, name, created_at 만 받는다
         $this->json('get', '/api/admin/centers', ['order_by' => 'no_such_column'])->assertStatus(422)->assertJsonValidationErrors('order_by');
         $this->json('get', '/api/admin/centers', ['per_page' => 4])->assertStatus(200)->assertJsonCount(4, 'data');
     }
@@ -801,6 +850,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표의_지금_센터가_내_지점이_아니면_지금_센터가_없는_것으로_본다()
     {
+        // 지금 센터 칸이 다른 대표의 지점을 가리켜도 그 지점의 정보, 결제, 상품을 다루지 못한다
         $this->owner->update(['center_id' => $this->seolleung->id]);
         $this->actingAs($this->owner);
 
@@ -813,6 +863,7 @@ class CentersTest extends BaseTestCase
         $this->json('patch', '/api/owner/center', $this->centerForm())->assertStatus(403)->assertJsonPath('message', Center::NOT_SELECTED_MESSAGE);
         $this->assertEquals('짐무드 선릉점', $this->seolleung->fresh()->name);
 
+        // 내 지점을 고르면 다시 쓴다
         $this->json('patch', "/api/owner/centers/{$this->gangnam->id}/select")->assertStatus(200);
         $this->json('get', '/api/owner/center')->assertStatus(200)->assertJsonPath('data.id', $this->gangnam->id);
     }
@@ -829,6 +880,7 @@ class CentersTest extends BaseTestCase
             ->assertJsonPath('data.code', 'KS482')
             ->assertJsonPath('data.business_number', '1234567890')
             ->assertJsonPath('data.beacon_major', 1)
+            // 대표가 탈퇴해도 이름이 보인다
             ->assertJsonPath('data.owner.name', '박지훈')
             ->assertJsonPath('data.facilities.0.name', 'PT룸');
     }
@@ -860,6 +912,7 @@ class CentersTest extends BaseTestCase
         $this->assertEquals(127.1, (float) $center->longitude);
         $this->assertEquals('관리자가 고친 소개', $center->introduction);
         $this->assertEquals(65535, $center->beacon_major);
+        // 가입 코드는 대표 로그인 식별자라 바뀌지 않는다
         $this->assertEquals('KS482', $center->code);
     }
 
@@ -897,6 +950,7 @@ class CentersTest extends BaseTestCase
 
         $this->assertEquals(1, $this->gangnam->fresh()->beacon_major);
 
+        // 자기 번호를 그대로 보내면 저장된다
         $this->json('patch', "/api/admin/centers/{$this->gangnam->id}", [
             'name' => '스트롱핏 강남점',
             'business_number' => '1234567890',
@@ -917,19 +971,23 @@ class CentersTest extends BaseTestCase
             ...$beacon,
         ]);
 
+        // 소문자로 넣어도 대문자로 저장하고, 번호는 비울 수 있다 (그 UUID 비콘 모두)
         $update(['beacon_uuid' => 'fda50693-a4e2-4fb1-afcf-c6eb07647825', 'beacon_major' => null])
             ->assertStatus(200)
             ->assertJsonPath('data.beacon_uuid', 'FDA50693-A4E2-4FB1-AFCF-C6EB07647825');
         $this->assertNull($this->gangnam->fresh()->beacon_major);
 
+        // UUID 와 번호를 모두 비우면 비콘이 없는 센터가 된다
         $update(['beacon_uuid' => null, 'beacon_major' => null])->assertStatus(200);
         $this->assertNull($this->gangnam->fresh()->beacon_uuid);
 
+        // 번호만 넣을 수는 없다
         $update(['beacon_uuid' => null, 'beacon_major' => 5])
             ->assertStatus(403)
             ->assertJsonPath('message', '비콘 번호는 비콘 UUID 와 같이 넣어주세요.');
         $this->assertNull($this->gangnam->fresh()->beacon_major);
 
+        // UUID 모양이 아니면 받지 않는다
         foreach (['abc', 'FDA50693A4E24FB1AFCFC6EB07647825', 0] as $beaconUuid) {
             $update(['beacon_uuid' => $beaconUuid, 'beacon_major' => 1])->assertStatus(422)->assertJsonValidationErrors('beacon_uuid');
         }
@@ -950,15 +1008,18 @@ class CentersTest extends BaseTestCase
             'beacon_major' => $beaconMajor,
         ]);
 
+        // 같은 UUID 에 같은 번호, 또는 번호를 비우면(그 UUID 비콘 모두) 역삼점 비콘과 겹친다
         foreach ([3, null] as $beaconMajor) {
             $update($centerUuid, $beaconMajor)->assertStatus(403)->assertJsonPath('message', '다른 센터가 쓰고 있는 비콘입니다.');
         }
         $this->assertEquals(self::BEACON_UUID, $this->gangnam->fresh()->beacon_uuid);
 
+        // 같은 UUID 라도 번호가 다르면 된다. 다른 UUID 면 같은 번호 3 도 된다
         $update($centerUuid, 4)->assertStatus(200);
         $update('C2A94B61-726C-4954-9C7C-EB12BC5B9F3E', 3)->assertStatus(200);
         $this->assertEquals('C2A94B61-726C-4954-9C7C-EB12BC5B9F3E', $this->gangnam->fresh()->beacon_uuid);
 
+        // 역삼점이 번호를 비우면 그 UUID 의 다른 번호도 겹친다
         $this->yeoksam->update(['beacon_major' => null]);
         $update($centerUuid, 4)->assertStatus(403)->assertJsonPath('message', '다른 센터가 쓰고 있는 비콘입니다.');
         $this->assertEquals('C2A94B61-726C-4954-9C7C-EB12BC5B9F3E', $this->gangnam->fresh()->beacon_uuid);
@@ -983,6 +1044,7 @@ class CentersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자는_회원과_트레이너가_없는_센터를_삭제할_수_있다()
     {
+        // 지운 명부 행과 퇴사한 소속만 있는 센터는 지울 수 있다
         CenterUser::factory()->create(['center_id' => $this->coregym->id])->delete();
         CenterTrainer::factory()->resigned()->create(['center_id' => $this->coregym->id]);
         $this->owner->update(['center_id' => $this->yeoksam->id]);
@@ -995,6 +1057,7 @@ class CentersTest extends BaseTestCase
         $this->assertSoftDeleted('centers', ['id' => $this->yeoksam->id]);
         $this->assertSoftDeleted('centers', ['id' => $this->coregym->id]);
 
+        // 지운 센터를 지금 센터로 둔 대표는 남은 지점 중 id 가 가장 작은 지점으로, 없으면 비운다
         $this->assertEquals($this->gangnam->id, $this->owner->fresh()->center_id);
         $this->assertNull($coregymOwner->fresh()->center_id);
     }
@@ -1030,6 +1093,7 @@ class CentersTest extends BaseTestCase
                 ->assertJsonPath('message', '회원이나 트레이너가 있는 센터는 삭제할 수 없습니다.');
         }
 
+        // 하나도 지우지 않는다
         $this->assertEquals(0, Center::onlyTrashed()->count());
     }
 

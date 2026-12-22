@@ -8,6 +8,8 @@ use App\Traits\MasksMemberInfo;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+// 대화 신고 한 건 (관리자 대화 상세)
+/** @mixin ConversationReport */
 class ConversationReportResource extends JsonResource
 {
     use MasksMemberInfo;
@@ -19,6 +21,7 @@ class ConversationReportResource extends JsonResource
         return [
             'id' => $this->id,
             'reason' => $this->reason,
+            // 신고한 사람의 종류 (회원 user, 트레이너 trainer)와 이름
             'reporter_type' => $reporter->getMorphClass(),
             'reporter_name' => $reporter instanceof User ? self::toMemberName($reporter->name, $request) : $reporter->name,
             'handled_at' => $this->handled_at,

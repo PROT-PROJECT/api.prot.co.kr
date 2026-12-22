@@ -8,8 +8,14 @@ use App\Models\TrainerCertificate;
 use App\Models\TrainerProfile;
 use Illuminate\Validation\Rule;
 
+// 트레이너 내 프로필 저장 (프로필편집, 자격증 시트, 경력 시트). 관리자는 App\Http\Requests\TrainerProfileRequest 를 쓴다
 class TrainerProfileRequest extends BaseFormRequest
 {
+    /*
+     * 전문분야, 자격증, 대표 사진, 사진 칸은 요청에 없으면 그대로 두고, 빈 값(FormData 빈 글자는 null 로 온다)이면 비운다 (정해야할것 06-10).
+     * 경력은 년차로 받는다. 자격증은 남길 행에 id 를 넣고 새 행은 id 없이 보낸다.
+     * img 는 대표 사진 파일 또는 남길 {id, name, url}, photo_imgs 는 파일과 남길 {id, name, url} 의 배열이다
+     */
     public function update()
     {
         return [

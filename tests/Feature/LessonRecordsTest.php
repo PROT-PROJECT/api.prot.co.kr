@@ -16,6 +16,11 @@ use Carbon\Carbon;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesLessons;
 
+/*
+ * 08 지난 수업 기록 (Figma 수정본 1005:7633 작성할 수업 선택, 1005:21055 수업을 진행했나요?, 1005:7936 수업 일지 작성, 1005:8380 기록 완료):
+ * 목록, 진행 확인(실제 수업 시간), 저장만 하기(send 0)와 회원에게 보내기, 예약 시간이 지난 수업의 시작 거부.
+ * 지금은 2026년 5월 12일(화) 18:50 이고 김민수의 지금 센터는 강남점이다 (CreatesLessons)
+ */
 class LessonRecordsTest extends BaseTestCase
 {
     use CreatesLessons;
@@ -47,6 +52,7 @@ class LessonRecordsTest extends BaseTestCase
         return $this->actingAs($this->kimMinsu)->json('post', "/api/trainer/lessons/{$lesson->id}/journal/send");
     }
 
+    // 수업 일지 작성의 운동 추가 (운동추가에서 고른 운동과 세트 설정의 세트). $exercises 는 [운동 키 => [[무게, 횟수], ...]] 이다
     private function addJournalExercises(Lesson $lesson, array $exercises)
     {
         return $this->actingAs($this->kimMinsu)->json('post', "/api/trainer/lessons/{$lesson->id}/journal/exercises", [
@@ -57,6 +63,7 @@ class LessonRecordsTest extends BaseTestCase
         ]);
     }
 
+    // 응답 일지의 운동 행을 [운동 이름, 루틴 구성 운동이 있는지, [[무게, 횟수], ...]] 로
     private function toJournalExerciseRows(array $journal): array
     {
         return collect($journal['exercises'])->map(fn (array $journalExercise) => [
@@ -66,6 +73,7 @@ class LessonRecordsTest extends BaseTestCase
         ])->all();
     }
 
+    // 끝난 수업 (시작 시각에 시작해 58분 뒤에 끝냈다). 일지는 만들지 않는다
     private function createCompletedLessonAt(string $scheduledStartedAt, ?CenterUser $centerUser = null): Lesson
     {
         return $this->createLesson([
@@ -80,12 +88,14 @@ class LessonRecordsTest extends BaseTestCase
     public function 지난_수업_기록은_시작하지_않고_지난_수업과_일지를_저장하지_않은_끝난_수업이다()
     {
         $missedToday = $this->createLesson(['scheduled_started_at' => '2026-05-12 14:00:00']);
+        // 끝나는 시각과 지금이 같은 수업도 지난 수업이다 (17:50 ~ 18:50)
         $endingNow = $this->createLesson(['scheduled_started_at' => '2026-05-12 17:50:00'], $this->parkJiyoung);
         $missedYesterday = $this->createLesson(['scheduled_started_at' => '2026-05-11 19:00:00']);
         $unwritten = $this->createCompletedLessonAt('2026-05-12 10:00:00', $this->parkJiyoung);
         $drafted = $this->createCompletedLessonAt('2026-05-11 10:00:00');
         $drafted->journal()->create()->drafts()->create(['content' => ['review' => '런지 자세를 다시 보기', 'exercises' => []]]);
 
+        // 목록에 들지 않는 수업: 저장한 일지, 보낸 일지, 진행 중, 아직 끝나지 않은 예정, 취소, 다른 트레이너, 지금 센터가 아닌 센터
         $this->createCompletedLessonAt('2026-05-10 10:00:00')->journal()->create(['review' => '저장한 일지', 'saved_at' => '2026-05-10 11:30:00']);
         $this->createCompletedLessonAt('2026-05-09 10:00:00')->journal()->create(['review' => '보낸 일지', 'saved_at' => '2026-05-09 11:30:00', 'written_at' => '2026-05-09 11:30:00']);
         $this->createLesson(['scheduled_started_at' => '2026-05-12 18:30:00', 'started_at' => '2026-05-12 18:30:00', 'status' => LessonStatus::IN_PROGRESS], $this->parkJiyoung);
@@ -96,6 +106,7 @@ class LessonRecordsTest extends BaseTestCase
 
         $records = collect($this->getRecords()->assertStatus(200)->json('data'));
 
+        // 예약 시각이 최근인 수업부터
         $this->assertEquals(
             [
                 [$endingNow->id, LessonRecordStatus::UNCONFIRMED, '박지영'],
@@ -122,10 +133,12 @@ class LessonRecordsTest extends BaseTestCase
             ->assertJsonPath('data.journal.saved_at', null)
             ->assertJsonPath('data.journal.written_at', null);
 
+        // 일지를 쓰기 전이라 목록에는 일지 미작성으로 남는다. 회원에게 수업 종료 카드와 알림은 보내지 않는다
         $this->assertEquals([[$lesson->id, LessonRecordStatus::UNWRITTEN]], collect($this->getRecords()->json('data'))->map(fn (array $record) => [$record['id'], $record['record_status']])->all());
         $this->assertEquals(0, Message::query()->where('type', MessageType::LESSON_ENDED)->count());
         $this->assertEquals(0, Notification::query()->count());
 
+        // 회원에게 보내기 전에는 실제 시간을 다시 고칠 수 있고, 처음 확인한 시각은 그대로다
         $this->travel(5)->minutes();
         $this->confirmLesson($lesson, '14:10', '15:00')
             ->assertStatus(200)
@@ -138,6 +151,7 @@ class LessonRecordsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 진행_확인한_수업은_넣은_시각이_수업_시간이라_지난_시작의_멈춘_시간을_비운다()
     {
+        // 관리자가 진행 중 수업을 예정으로 되돌려 지난 시작의 멈춘 시간이 남은 수업 (정해야할것 확정된 것 08-D)
         $lesson = $this->createLesson(['scheduled_started_at' => '2026-05-12 14:00:00', 'started_at' => '2026-05-12 14:00:00', 'paused_seconds' => 600]);
 
         $this->confirmLesson($lesson, '14:05', '15:05')
@@ -152,12 +166,15 @@ class LessonRecordsTest extends BaseTestCase
     {
         $missedLesson = $this->createLesson(['scheduled_started_at' => '2026-05-12 17:00:00']);
 
+        // 끝나는 시각이 시작보다 앞이거나 시각 모양이 아니면 받지 않는다
         $this->confirmLesson($missedLesson, '17:30', '17:00')->assertStatus(422)->assertJsonValidationErrors('ended_at');
         $this->confirmLesson($missedLesson, '5pm', '18:00')->assertStatus(422)->assertJsonValidationErrors('started_at');
 
+        // 지금(18:50)보다 뒤에 끝난 시간
         $this->confirmLesson($missedLesson, '18:00', '19:00')->assertStatus(403)->assertJsonPath('message', '아직 지나지 않은 시간은 넣을 수 없습니다.');
         $this->assertEquals(LessonStatus::SCHEDULED, $missedLesson->refresh()->status);
 
+        // 아직 끝나지 않은 예정 수업, 앱에서 시작하고 끝낸 수업
         $upcomingLesson = $this->createLesson(['scheduled_started_at' => '2026-05-12 19:00:00']);
         $completedLesson = $this->createCompletedLessonAt('2026-05-12 10:00:00');
 
@@ -165,6 +182,7 @@ class LessonRecordsTest extends BaseTestCase
             $this->confirmLesson($lesson, '10:00', '11:00')->assertStatus(403)->assertJsonPath('message', Lesson::NOT_CONFIRMABLE_MESSAGE);
         }
 
+        // 다른 트레이너의 수업
         $otherTrainerLesson = $this->createLesson(['scheduled_started_at' => '2026-05-12 13:00:00'], null, $this->parkJungho);
         $this->confirmLesson($otherTrainerLesson, '13:00', '14:00')->assertStatus(403)->assertJsonPath('message', Lesson::NOT_MY_LESSON_MESSAGE);
     }
@@ -181,10 +199,12 @@ class LessonRecordsTest extends BaseTestCase
             ->assertJsonPath('data.journal.saved_at', '2026-05-12 18:50:00')
             ->assertJsonPath('data.journal.written_at', null);
 
+        // 저장만 하면 목록에서 빠지고, 회원에게 보이지 않고 카드와 알림도 없다
         $this->assertCount(0, $this->getRecords()->json('data'));
         $this->actingAs($this->user)->json('get', "/api/lessons/{$lesson->id}")->assertStatus(403)->assertJsonPath('message', '아직 수업일지가 작성되지 않았어요.');
         $this->assertEquals(0, Message::query()->where('type', MessageType::JOURNAL_ARRIVED)->count());
 
+        // 보내기 전에는 실제 시간을 고칠 수 있다
         $this->confirmLesson($lesson, '14:00', '15:00')->assertStatus(200);
 
         $this->travel(10)->minutes();
@@ -193,14 +213,17 @@ class LessonRecordsTest extends BaseTestCase
             ->assertJsonPath('data.journal.saved_at', '2026-05-12 18:50:00')
             ->assertJsonPath('data.journal.written_at', '2026-05-12 19:00:00');
 
+        // 보내면 회원에게 보이고 작성완료와 같은 수업일지 도착 카드와 알림이 한 번 간다
         $this->actingAs($this->user)->json('get', "/api/lessons/{$lesson->id}")->assertStatus(200)->assertJsonPath('data.journal.review', '레그 프레스 3세트를 진행했어요.');
         $this->assertEquals($lesson->id, Message::query()->where('type', MessageType::JOURNAL_ARRIVED)->sole()->lesson_id);
         $this->assertTrue(Notification::query()->where('type', NotificationType::JOURNAL_WRITTEN)->sole()->account->is($this->user));
 
+        // 두 번 보내지 않고, 보낸 뒤에는 실제 시간을 고칠 수 없다
         $this->sendJournal($lesson)->assertStatus(403)->assertJsonPath('message', '이미 회원에게 보낸 수업일지입니다.');
         $this->confirmLesson($lesson, '14:05', '15:05')->assertStatus(403)->assertJsonPath('message', Lesson::NOT_CONFIRMABLE_MESSAGE);
         $this->assertEquals(1, Message::query()->where('type', MessageType::JOURNAL_ARRIVED)->count());
 
+        // 보낸 일지를 저장만 하라고 고쳐도 보낸 채로 남는다
         $this->saveJournal($lesson, '무릎 정렬을 잘 유지했어요.')->assertStatus(200)->assertJsonPath('data.journal.written_at', '2026-05-12 19:00:00');
     }
 
@@ -231,6 +254,7 @@ class LessonRecordsTest extends BaseTestCase
         $journal = $memberJournal();
         $this->assertEquals([null, null, false], [$journal['review'], $journal['exercises'][0]['comment'], array_key_exists('saved_at', $journal)]);
 
+        // 트레이너 경로에는 저장한 내용이 그대로 보인다
         $this->actingAs($this->kimMinsu)->json('get', "/api/trainer/lessons/{$lesson->id}")
             ->assertStatus(200)
             ->assertJsonPath('data.journal.review', '스쿼트 폼이 많이 안정됐어요.')
@@ -259,6 +283,7 @@ class LessonRecordsTest extends BaseTestCase
         $lesson = $this->createLesson(['scheduled_started_at' => '2026-05-12 14:00:00']);
         $this->sendJournal($lesson)->assertStatus(403)->assertJsonPath('message', '저장한 수업일지만 보낼 수 있습니다.');
 
+        // 진행만 확인한 수업(빈 일지)
         $this->confirmLesson($lesson, '14:00', '15:00')->assertStatus(200);
         $this->sendJournal($lesson)->assertStatus(403)->assertJsonPath('message', '저장한 수업일지만 보낼 수 있습니다.');
         $this->assertEquals(0, Message::query()->count());
@@ -284,6 +309,7 @@ class LessonRecordsTest extends BaseTestCase
 
         $response = $this->addJournalExercises($lesson, ['squat' => [[60, 10], [62.5, 8]], 'lunge' => [[0, 12]]])->assertStatus(200);
 
+        // 고른 순서대로 일지 마지막에 붙고, 루틴 없이 더한 운동이라 루틴 구성 운동이 없다. 세트는 넣은 순서대로다
         $this->assertEquals(
             [
                 ['바벨 백 스쿼트', false, [[60, 10], [62.5, 8]]],
@@ -293,11 +319,13 @@ class LessonRecordsTest extends BaseTestCase
         );
         $response->assertJsonPath('data.journal.exercises.0.best_set', ['weight' => 62.5, 'reps' => 8]);
 
+        // 한 번 더 추가하면 그 뒤에 붙는다
         $this->addJournalExercises($lesson, ['legCurl' => [[30, 15]]])
             ->assertStatus(200)
             ->assertJsonPath('data.journal.exercises.2.exercise.name', '레그 컬')
             ->assertJsonPath('data.journal.exercises.2.order', 3);
 
+        // 저장만 한 일지에도 더할 수 있다 (회원에게 보내기 전)
         $this->saveJournal($lesson, '하체 위주로 진행했어요.')->assertStatus(200);
         $this->addJournalExercises($lesson, ['calfRaise' => [[20, 20]]])->assertStatus(200)->assertJsonCount(4, 'data.journal.exercises');
     }
@@ -308,11 +336,13 @@ class LessonRecordsTest extends BaseTestCase
         $lesson = $this->createEndedLesson();
         $squatRow = $lesson->journal->exercises()->ordered()->firstOrFail();
         $squatRow->sets()->create(['weight' => 80, 'reps' => 8]);
+        // 수업일지 작성에서 고친 대표 기록
         $squatRow->update(['weight' => 90, 'reps' => 5]);
 
         $response = $this->addJournalExercises($lesson, ['squat' => [[100, 3]], 'romanian' => [[70, 10]]])->assertStatus(200);
 
         $rows = $this->toJournalExerciseRows($response->json('data.journal'));
+        // 스쿼트는 루틴에서 옮긴 첫 행에 세트가 더해지고, 루틴에 없던 루마니안 데드리프트는 루틴 운동 6개 뒤에 새 행으로 붙는다
         $this->assertCount(7, $rows);
         $this->assertEquals(['바벨 백 스쿼트', true, [[80, 8], [100, 3]]], $rows[0]);
         $this->assertEquals(['루마니안 데드리프트', false, [[70, 10]]], $rows[6]);
@@ -334,19 +364,23 @@ class LessonRecordsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 운동_추가는_회원에게_보내기_전의_끝난_내_수업에만_한다()
     {
+        // 진행을 확인하지 않은 지난 수업
         $missedLesson = $this->createLesson(['scheduled_started_at' => '2026-05-12 14:00:00']);
         $this->addJournalExercises($missedLesson, ['squat' => [[60, 10]]])->assertStatus(403)->assertJsonPath('message', '끝난 수업에만 운동을 추가할 수 있습니다.');
         $this->assertNull($missedLesson->refresh()->journal);
 
+        // 진행 중 수업은 세트 완료로 기록한다
         $startedLesson = $this->createStartedLesson(['scheduled_started_at' => '2026-05-12 18:30:00']);
         $journalRowCount = $startedLesson->journal->exercises()->count();
         $this->addJournalExercises($startedLesson, ['romanian' => [[60, 10]]])->assertStatus(403)->assertJsonPath('message', '끝난 수업에만 운동을 추가할 수 있습니다.');
         $this->assertEquals($journalRowCount, $startedLesson->journal->exercises()->count());
 
+        // 회원에게 보낸 일지
         $sentLesson = $this->createCompletedLessonAt('2026-05-11 10:00:00');
         $sentLesson->journal()->create(['review' => '보낸 일지', 'saved_at' => '2026-05-11 11:30:00', 'written_at' => '2026-05-11 11:30:00']);
         $this->addJournalExercises($sentLesson, ['squat' => [[60, 10]]])->assertStatus(403)->assertJsonPath('message', '이미 회원에게 보낸 수업일지입니다.');
 
+        // 다른 트레이너의 수업
         $otherTrainerLesson = $this->createLesson(['scheduled_started_at' => '2026-05-12 10:00:00', 'started_at' => '2026-05-12 10:00:00', 'ended_at' => '2026-05-12 10:58:00', 'status' => LessonStatus::COMPLETED], null, $this->parkJungho);
         $this->addJournalExercises($otherTrainerLesson, ['squat' => [[60, 10]]])->assertStatus(403)->assertJsonPath('message', Lesson::NOT_MY_LESSON_MESSAGE);
 
@@ -359,6 +393,7 @@ class LessonRecordsTest extends BaseTestCase
         $lesson = $this->createCompletedLessonAt('2026-05-12 10:00:00');
         $this->exercises['romanian']->delete();
 
+        // 관리자가 지운 운동이 하나라도 있으면 아무것도 더하지 않는다
         $this->addJournalExercises($lesson, ['squat' => [[60, 10]], 'romanian' => [[60, 10]]])->assertStatus(403)->assertJsonPath('message', Exercise::MISSING_MESSAGE);
         $this->assertNull($lesson->refresh()->journal);
 
@@ -371,6 +406,7 @@ class LessonRecordsTest extends BaseTestCase
         $add([['exercise_id' => $squatId, 'sets' => [['weight' => 60.25, 'reps' => 10]]]])->assertStatus(422)->assertJsonValidationErrors('exercises.0.sets.0.weight');
         $add([['exercise_id' => $squatId, 'sets' => [['weight' => 60, 'reps' => 1000]]]])->assertStatus(422)->assertJsonValidationErrors('exercises.0.sets.0.reps');
         $add([['exercise_id' => 'squat', 'sets' => [['weight' => 60, 'reps' => 10]]]])->assertStatus(422)->assertJsonValidationErrors('exercises.0.exercise_id');
+        // 같은 운동을 두 번 보내지 않는다 (운동추가 카드는 한 번만 고른다)
         $add([['exercise_id' => $squatId, 'sets' => [['weight' => 60, 'reps' => 10]]], ['exercise_id' => $squatId, 'sets' => [['weight' => 60, 'reps' => 8]]]])->assertStatus(422)->assertJsonValidationErrors('exercises.1.exercise_id');
         $this->assertNull($lesson->refresh()->journal);
     }
@@ -383,6 +419,7 @@ class LessonRecordsTest extends BaseTestCase
         $this->startLesson($missedLesson)->assertStatus(403)->assertJsonPath('message', Lesson::START_MISSED_MESSAGE);
         $this->assertEquals(LessonStatus::SCHEDULED, $missedLesson->refresh()->status);
 
+        // 시작 시각이 지났어도 예약 시간이 끝나기 전이면 시작한다 (18:30 ~ 19:30)
         $lateLesson = $this->createLesson(['scheduled_started_at' => '2026-05-12 18:30:00']);
         $this->startLesson($lateLesson)->assertStatus(200);
     }

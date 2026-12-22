@@ -6,6 +6,10 @@ use App\Enums\TrainerSpecialty;
 use App\Models\TrainerProfile;
 use App\Models\Trainer;
 
+/*
+ * 경력, 전문분야, 소개를 채운 프로필. 트레이너 계정(Trainer::factory())은 빈 프로필을 같이 만들어서,
+ * 이 팩토리는 프로필 없는 트레이너를 새로 만들어 붙인다. 있는 트레이너의 프로필 값을 바꿀 때는 그 트레이너의 trainerProfile 을 고친다
+ */
 class TrainerProfileFactory extends BaseFactory
 {
     protected $model = TrainerProfile::class;
@@ -30,6 +34,7 @@ class TrainerProfileFactory extends BaseFactory
         ];
     }
 
+    // 가입하고 아직 고치지 않은 프로필 (경력, 전문분야, 소개가 비었다)
     public function blank(): static
     {
         return $this->state([

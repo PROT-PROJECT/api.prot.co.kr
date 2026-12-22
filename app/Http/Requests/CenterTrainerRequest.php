@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\CenterTrainerStatus;
 
+// 관리자 트레이너 소속. 트레이너 근무 센터는 Trainer\CenterTrainerRequest 를 쓴다
 class CenterTrainerRequest extends BaseFormRequest
 {
     public function index()
@@ -50,6 +51,7 @@ class CenterTrainerRequest extends BaseFormRequest
         return parent::rules();
     }
 
+    // 트레이너 소속의 joined_on 은 입사일이다 (공용 칸 이름은 명부의 가입일)
     public function attributes(): array
     {
         return ['joined_on' => '입사일'];

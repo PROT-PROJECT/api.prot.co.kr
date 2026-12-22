@@ -35,6 +35,10 @@ use Tests\BaseTestCase;
 use Tests\Concerns\CreatesSubscriptions;
 use Tests\Concerns\CreatesTrainers;
 
+/*
+ * 센터 이용요금의 해지, 해지 취소와 이용 종료 뒤처리 (고객 답 12-14, 설계서 17 이용요금.md).
+ * 해지를 신청하면 결제한 기간의 마지막 날까지 이용하고 다음 결제일부터 청구하지 않으며, 회원과 트레이너에게 바로 안내한다
+ */
 class SubscriptionCancelsTest extends BaseTestCase
 {
     use CreatesSubscriptions, CreatesTrainers;
@@ -63,6 +67,7 @@ class SubscriptionCancelsTest extends BaseTestCase
         $this->artisan('subscriptions:end-canceled')->assertSuccessful();
     }
 
+    // 이용 안내 알림 [제목, 내용, 받은 계정 종류:id]
     private function getUsageNotices(): array
     {
         return Notification::query()->where('type', NotificationType::CENTER_USAGE)->orderBy('id')->get()
@@ -70,6 +75,7 @@ class SubscriptionCancelsTest extends BaseTestCase
             ->all();
     }
 
+    // 회원이 신청할 때 토스페이먼츠로 결제한 대기 신청
     private function createPaidBooking(Center $center, Trainer $trainer, CenterUser $centerUser): PtBooking
     {
         $ptBooking = PtBooking::factory()->create(['center_user_id' => $centerUser->id, 'trainer_id' => $trainer->id]);
@@ -108,6 +114,7 @@ class SubscriptionCancelsTest extends BaseTestCase
         return Payment::query()->where('pt_booking_id', $ptBooking->id)->sole();
     }
 
+    // 토스페이먼츠가 답을 기다리는 최대 시간(30초)이 지나서야 답한다
     private function answerTossLate(Closure $answer): Closure
     {
         return function (HttpRequest $request) use ($answer) {
@@ -116,6 +123,10 @@ class SubscriptionCancelsTest extends BaseTestCase
             return $answer($request);
         };
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 해지 신청과 취소
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 이용_중에_해지하면_결제한_기간의_마지막_날까지_이용하고_다음_날_끝난다()
@@ -129,6 +140,7 @@ class SubscriptionCancelsTest extends BaseTestCase
             ->assertJsonPath('data.next_charge_on', null)
             ->assertJsonPath('data.cancel_requested_at', '2027-01-05 15:00:00');
 
+        // 마지막 날에는 결제일 명령도 종료 명령도 아무것도 하지 않는다
         $this->runEndOn('2027-01-19');
         $this->assertSame([SubscriptionStatus::CANCEL_RESERVED, true], [$subscription->fresh()->status, $subscription->center->fresh()->isUsable()]);
 
@@ -142,9 +154,11 @@ class SubscriptionCancelsTest extends BaseTestCase
 
         $this->runChargesOn('2027-01-20');
         $this->assertSame(0, $this->countTossCharges());
+        // 해지는 신청한 때 안내했고 끝나는 날에는 다시 보내지 않는다. 대표 문자도 없다
         $this->assertSame([], $this->sms->sentMessages);
     }
 
+    // 결제일 아침 10시 전에는 결제한 기간이 어제 끝난 상태다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 결제일_아침에_해지하면_바로_끝나고_10시에_결제하지_않는다()
     {
@@ -174,6 +188,7 @@ class SubscriptionCancelsTest extends BaseTestCase
 
         $this->runChargesOn('2027-01-21');
         $this->assertSame(1, $this->countTossCharges());
+        // 첫 실패 문자 한 통만 간다
         $this->assertCount(1, $this->sms->sentMessages);
     }
 
@@ -213,11 +228,13 @@ class SubscriptionCancelsTest extends BaseTestCase
         $exempt = $this->createSubscription(['is_exempt' => 1]);
         $this->cancel($exempt)->assertStatus(403)->assertJsonPath('message', CenterSubscription::NOTHING_TO_CANCEL_MESSAGE);
 
+        // 종료로 바꾸는 명령이 늦어도 기간이 지난 해지는 취소하지 못한다
         Carbon::setTestNow('2027-01-20 00:01:00');
         $this->undoCancel($reserved)->assertStatus(403)->assertJsonPath('message', CenterSubscription::CANCEL_NOT_UNDOABLE_MESSAGE);
         $this->assertSame(SubscriptionStatus::CANCEL_RESERVED, $reserved->fresh()->status);
     }
 
+    // 해지를 접수한 뒤 결제가 성공으로 확인되어 해지가 사라지는 일을 막는다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 결제_결과를_확인하는_동안에는_해지할_수_없다()
     {
@@ -234,6 +251,10 @@ class SubscriptionCancelsTest extends BaseTestCase
             ->assertJsonPath('data.period_ended_on', '2027-02-19');
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 회원과 트레이너 안내
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 해지_안내는_앱에_가입한_회원과_퇴사하지_않은_트레이너가_받는다()
     {
@@ -242,6 +263,7 @@ class SubscriptionCancelsTest extends BaseTestCase
         $otherCenter = Center::factory()->create();
 
         $user = User::factory()->create(['center_id' => $center->id]);
+        // 이 헬스장에 다녔다가 지금은 다른 헬스장을 고른 회원도 기록이 있어 받는다
         $movedUser = User::factory()->create(['center_id' => $otherCenter->id]);
         $withdrawnUser = User::factory()->create();
         $removedUser = User::factory()->create();
@@ -268,6 +290,7 @@ class SubscriptionCancelsTest extends BaseTestCase
             ['스트롱핏 강남점 이용 종료 안내', $message, "trainer:{$leaveTrainer->id}"],
         ], $this->getUsageNotices());
 
+        // 알림 화면의 전체에 보이고 누를 곳은 없다
         $this->actingAs($user)->json('get', '/api/notifications')->assertStatus(200)
             ->assertJsonPath('data.0.type', NotificationType::CENTER_USAGE)
             ->assertJsonPath('data.0.category', null)
@@ -294,6 +317,10 @@ class SubscriptionCancelsTest extends BaseTestCase
             ['스트롱핏 강남점 이용 종료 안내', $message, "trainer:{$trainer->id}"],
         ], $this->getUsageNotices());
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 안내나 뒤처리 하나가 실패할 때. sync 큐(로컬, 테스트)는 큐 작업의 오류가 결제와 해지를 처리하는 자리로 돌아온다
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 빌링키를_토스에서_삭제하지_못해도_마지막_실패를_모두에게_알리고_예약_신청을_반려한다()
@@ -352,6 +379,7 @@ class SubscriptionCancelsTest extends BaseTestCase
         $ended = ['status' => SubscriptionStatus::ENDED, 'end_reason' => SubscriptionEndReason::CANCELED, 'next_charge_on' => null];
         $usableCenter = Center::factory()->create();
         $broken = $this->createActiveSubscription('2026-11-20', $ended);
+        // 이용이 끝난 센터에 머물러 있어 옮겨야 하는데 저장하지 못하는 트레이너
         $brokenTrainer = $this->createTrainer('김민수', [$broken->center_id => CenterTrainerStatus::ACTIVE, $usableCenter->id => CenterTrainerStatus::ACTIVE]);
         $brokenTrainer->update(['center_id' => $broken->center_id]);
         PtBooking::factory()->create(['center_user_id' => CenterUser::factory()->create(['center_id' => $broken->center_id])->id]);
@@ -364,6 +392,10 @@ class SubscriptionCancelsTest extends BaseTestCase
 
         $this->assertSame(PtBookingStatus::REJECTED, $ptBooking->fresh()->status);
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 이용 종료 뒤처리
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 이용이_끝나면_응답하지_않은_예약_신청을_반려하고_결제를_전액_환불한다()
@@ -398,6 +430,7 @@ class SubscriptionCancelsTest extends BaseTestCase
         $bookings = collect(range(1, 2))->map(fn () => $this->createPaidBooking($center, $trainer, CenterUser::factory()->create(['center_id' => $center->id])));
         $this->tossCancels = [$this->failToss()];
 
+        // 한 신청의 환불 실패가 다른 신청의 환불을 막지 않는다
         $this->runEndOn('2027-01-20');
         $this->assertSame([PtBookingStatus::PENDING, PtBookingStatus::REJECTED], $bookings->map(fn (PtBooking $ptBooking) => $ptBooking->fresh()->status)->all());
         $this->assertSame(PaymentStatus::PAID, $this->getBookingPayment($bookings[0])->status);
@@ -415,6 +448,7 @@ class SubscriptionCancelsTest extends BaseTestCase
         $trainer = $this->createTrainer('김민수', [$center->id => CenterTrainerStatus::ACTIVE]);
         $bookings = collect(range(1, 3))->map(fn () => $this->createPaidBooking($center, $trainer, CenterUser::factory()->create(['center_id' => $center->id])));
         $this->runEndOn('2027-01-20');
+        // 앞의 두 환불은 토스페이먼츠 답을 30초 기다리고, 첫 환불은 실패한다
         $this->tossCancels = [$this->answerTossLate($this->failToss()), $this->answerTossLate(fn () => Http::response(['status' => 'CANCELED']))];
         $getStatuses = fn () => $bookings->map(fn (PtBooking $ptBooking) => $ptBooking->fresh()->status)->all();
         $runLastJob = fn () => Queue::pushed(CloseEndedCenter::class)->last()->handle();
@@ -430,6 +464,7 @@ class SubscriptionCancelsTest extends BaseTestCase
         $runLastJob();
         $this->assertSame([PtBookingStatus::PENDING, PtBookingStatus::REJECTED, PtBookingStatus::REJECTED], $getStatuses());
         $this->assertCount(3, Queue::pushed(CloseEndedCenter::class));
+        // 넘긴 작업은 환불에 실패한 신청을 다시 붙잡지 않는다 (다음 날 명령이 다시 환불한다)
         $failedPaymentKey = $this->getBookingPayment($bookings[0])->toss_payment_key;
         $this->assertCount(1, Http::recorded(fn (HttpRequest $request) => Str::endsWith($request->url(), "/payments/{$failedPaymentKey}/cancel")));
     }
@@ -469,6 +504,7 @@ class SubscriptionCancelsTest extends BaseTestCase
 
         $this->runEndOn('2027-01-20');
 
+        // 옮길 센터가 없으면 그대로 두어 대표가 다시 결제하면 원래 센터로 돌아온다. 이용할 수 있는 다른 센터에서 일하던 트레이너는 건드리지 않는다
         $this->assertSame(
             [$usableCenter->id, $center->id, $workingCenter->id],
             [(int) $movingTrainer->fresh()->center_id, (int) $stayingTrainer->fresh()->center_id, (int) $elsewhereTrainer->fresh()->center_id],
@@ -483,13 +519,16 @@ class SubscriptionCancelsTest extends BaseTestCase
         $newerEndedCenter = $this->createSubscription(['status' => SubscriptionStatus::ENDED])->center;
         $trainer = $this->createTrainer('김민수', [$usableCenter->id => CenterTrainerStatus::ACTIVE, $endedCenter->id => CenterTrainerStatus::ACTIVE]);
 
+        // 이용할 수 있는 지금 센터는 그대로 둔다
         CenterTrainer::reassignCurrentCenter($trainer);
         $this->assertSame($usableCenter->id, $trainer->fresh()->center_id);
 
+        // 지금 센터가 비어 있으면 이용할 수 있는 센터를 고른다 (더 늦게 더한 이용할 수 없는 센터보다 먼저)
         $trainer->update(['center_id' => null]);
         CenterTrainer::reassignCurrentCenter($trainer);
         $this->assertSame($usableCenter->id, $trainer->fresh()->center_id);
 
+        // 이용할 수 있는 소속이 없으면 이용할 수 없는 지금 센터를 그대로 두고, 지금 센터도 없으면 가장 최근에 더한 센터다
         $usableCenter->subscription()->update(['is_exempt' => 0, 'status' => SubscriptionStatus::ENDED]);
         $trainer->update(['center_id' => $endedCenter->id]);
         CenterTrainer::factory()->create(['center_id' => $newerEndedCenter->id, 'trainer_id' => $trainer->id]);
@@ -500,6 +539,10 @@ class SubscriptionCancelsTest extends BaseTestCase
         CenterTrainer::reassignCurrentCenter($trainer);
         $this->assertSame($newerEndedCenter->id, $trainer->fresh()->center_id);
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 프로티가 접수하는 해지 (이메일, 전화)
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 프로티는_결제_없이_이용하는_센터의_해지를_접수해_바로_끝낸다()
@@ -518,6 +561,7 @@ class SubscriptionCancelsTest extends BaseTestCase
             [['스트롱핏 강남점 이용 종료 안내', 'PROT 이용이 종료되었어요. 헬스장과 관련된 정보는 삭제될 예정이에요.', "user:{$centerUser->user_id}"]],
             $this->getUsageNotices(),
         );
+        // 이미 끝난 센터는 다시 접수하지 않는다
         $this->assertSame(CenterSubscription::NOTHING_TO_CANCEL_MESSAGE, app(SubscriptionBilling::class)->cancel($subscription, isByAdmin: true));
     }
 }

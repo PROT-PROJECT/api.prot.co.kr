@@ -6,6 +6,7 @@ use App\Models\CenterFacility;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/** @mixin CenterFacility */
 class CenterFacilityResource extends JsonResource
 {
     public function toArray(Request $request): array

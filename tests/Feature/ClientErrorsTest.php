@@ -34,6 +34,7 @@ class ClientErrorsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 화면_오류_기록은_말일에_지울_때도_3개월이_지나기_전에는_남긴다()
     {
+        // 5월 31일의 3개월 전은 2월 28일이다. 없는 날짜(2월 31일)를 3월로 넘기면 3월 1일 기록이 먼저 지워진다
         $this->travelTo(Carbon::parse('2027-03-01 10:00:00'));
         $this->json('post', '/api/client-errors', ['message' => '남길 기록', 'url' => '/home'])->assertStatus(200);
 

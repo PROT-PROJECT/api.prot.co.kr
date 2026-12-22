@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests;
 
+// 관리자 회원권 관리. 회원권은 대표 회원 등록(11)이 만들어 등록이 없다
 class MembershipRequest extends BaseFormRequest
 {
+    // 종료일(ended_on) 기간과 목록 헤더 클릭 정렬
     public function index()
     {
         if ($this->isAdmin) {
@@ -21,6 +23,7 @@ class MembershipRequest extends BaseFormRequest
         return [];
     }
 
+    // 기간만 고친다. 이름, 가격, 결제는 산 때의 값이라 바꾸지 않는다
     public function update()
     {
         if ($this->isAdmin) {

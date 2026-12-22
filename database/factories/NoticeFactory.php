@@ -8,6 +8,10 @@ use App\Models\Center;
 use App\Models\Notice;
 use Carbon\Carbon;
 
+/*
+ * 기본은 어제 게시한 전체 회원 공지다 (게시중, 기간 없음, 배너와 푸시 꺼짐). 작성자는 센터 대표다.
+ * 제목은 검색어 테스트가 다른 글을 잘못 고르지 않게 하나로 둔다
+ */
 class NoticeFactory extends BaseFactory
 {
     protected $model = Notice::class;
@@ -35,16 +39,19 @@ class NoticeFactory extends BaseFactory
         return $this->state(['type' => NoticeType::EVENT]);
     }
 
+    // 임시저장 (게시 시각 없음)
     public function draft(): static
     {
         return $this->state(['published_at' => null]);
     }
 
+    // 그 시각에 발행할 예약 글
     public function scheduledAt(Carbon $publishedAt): static
     {
         return $this->state(['published_at' => $publishedAt->format('Y-m-d H:i:s')]);
     }
 
+    // 기간 끝이 어제라 종료된 글
     public function ended(): static
     {
         return $this->state(['ended_on' => today()->subDay()->toDateString()]);

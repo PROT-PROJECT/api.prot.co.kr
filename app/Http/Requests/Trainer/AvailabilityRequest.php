@@ -8,8 +8,10 @@ use App\Http\Requests\BaseFormRequest;
 use App\Utils\Regex;
 use Illuminate\Validation\Rule;
 
+// 트레이너 일정 (주간 일정, 가능시간 등록 시트). 회원은 AvailabilityRequest 를 쓴다
 class AvailabilityRequest extends BaseFormRequest
 {
+    // 그 날짜가 든 주(월 ~ 일). 보내지 않으면 이번 주다
     public function index()
     {
         return [
@@ -17,6 +19,10 @@ class AvailabilityRequest extends BaseFormRequest
         ];
     }
 
+    /*
+     * 요일 하나(MON ~ SUN), HH:MM 시작과 끝(끝은 24:00 까지), 예약 단위(시작 시각 간격, 분), 종료일 (정해야할것 07-5).
+     * 첫 날짜는 서버가 정한다. 이번 주만은 종료일을 받지 않고 보내도 버린다. 회원에게 바뀐 시간 알림 스위치는 저장하지 않는 값이다
+     */
     public function store()
     {
         return [

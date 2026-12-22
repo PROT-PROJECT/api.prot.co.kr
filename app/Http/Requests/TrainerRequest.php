@@ -7,10 +7,15 @@ use App\Models\TrainerProfile;
 use App\Traits\ValidatesAdminAccounts;
 use Illuminate\Validation\Rule;
 
+// 회원 트레이너 전체 탐색, 이름 검색, 검색필터, 등록한 트레이너 (06). 관리자 트레이너 계정 관리
 class TrainerRequest extends BaseFormRequest
 {
     use ValidatesAdminAccounts;
 
+    /*
+     * 예약 가능 시간 조건은 시작 시각이 start_hour:00 이상 end_hour:00 미만인 칸이다. 슬라이더가 06 ~ 24 그대로면 보내지 않는다.
+     * 경력 전체, 분야 없음은 값을 보내지 않는다. 분야는 여러 개 고를 수 있고 그중 하나라도 가진 트레이너가 나온다
+     */
     public function index()
     {
         if ($this->isAdmin) {
@@ -31,6 +36,7 @@ class TrainerRequest extends BaseFormRequest
         ];
     }
 
+    // 관리자는 이름만 고친다. 휴대폰과 트레이너 코드는 로그인과 회원 등록에 쓰는 값이라 고치지 않는다
     public function update()
     {
         return $this->adminAccountNameRules();

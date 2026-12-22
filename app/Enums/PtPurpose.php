@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+// PT 예약 신청의 운동 목적. 트레이너 전문분야 칩(06)과 값이 달라 따로 둔다
 final class PtPurpose extends Enum
 {
     const BASIC_FITNESS = 'BASIC_FITNESS';

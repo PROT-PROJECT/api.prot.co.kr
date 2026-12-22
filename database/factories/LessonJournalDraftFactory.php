@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Models\LessonJournal;
 use App\Models\LessonJournalDraft;
 
+// 기본은 오늘 총평만 쓴 임시저장이다
 class LessonJournalDraftFactory extends BaseFactory
 {
     protected $model = LessonJournalDraft::class;

@@ -17,16 +17,24 @@ use Illuminate\Support\Str;
 use Tests\BaseTestCase;
 use Tymon\JWTAuth\Facades\JWTAuth;
 
+/*
+ * 01 가입과 로그인: 회원 가입, 로그인, 탈퇴 계정 복구 (휴대폰 인증)
+ */
 class UserAuthTest extends BaseTestCase
 {
     const CONTACT = '01012345678';
 
+    /*
+     * 휴대폰이 아닌 값. 휴대폰은 숫자 10 ~ 11자리다 (하이픈은 섞여도 된다).
+     * "0" 은 숫자, 하이픈 규칙을 통과한 뒤 extractNumber 가 null 로 바꿔 isVerified(string) 에서 500 이 났다
+     */
     const INVALID_CONTACTS = ['0', '010-1234', '010123456789'];
 
     protected function setUp(): void
     {
         parent::setUp();
 
+        // 가입, 로그인은 로그인하지 않은 사람이 한다
         $this->logout();
 
         $this->form = [
@@ -54,6 +62,7 @@ class UserAuthTest extends BaseTestCase
             ->assertJsonPath('data.user.contact', self::CONTACT)
             ->assertJsonPath('data.user.center', null);
 
+        // 가입에 쓴 인증은 지워진다
         $this->assertFalse(ContactVerification::query()->where('contact', self::CONTACT)->exists());
 
         $token = $response->json('data.token');
@@ -68,6 +77,7 @@ class UserAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원_가입은_휴대폰_인증을_마쳐야_한다()
     {
+        // 인증번호를 받기만 하고 확인하지 않았다
         ContactVerification::factory()->create(['contact' => self::CONTACT]);
 
         $this->json('post', '/api/sign-up', $this->form)
@@ -122,12 +132,14 @@ class UserAuthTest extends BaseTestCase
 
         $this->assertEquals(1, User::query()->where('contact', self::CONTACT)->count());
 
+        // 거절된 요청은 인증을 소비하지 않는다
         $this->assertTrue(ContactVerification::query()->where('contact', self::CONTACT)->exists());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너나_대표의_휴대폰_번호로도_회원_가입할_수_있다()
     {
+        // 트레이너 계정(trainers), 대표 계정(owners)의 번호로도 회원 가입할 수 있다. 같은 번호로 회원 계정과 트레이너, 대표 계정을 따로 가진다
         $owner = Owner::factory()->create(['contact' => '01033334444']);
         $trainer = Trainer::factory()->create(['contact' => '01011112222']);
 
@@ -167,6 +179,7 @@ class UserAuthTest extends BaseTestCase
         $this->assertNotEquals($oldAccount->id, $response->json('data.user.id'));
         $this->assertEquals(1, User::query()->where('contact', self::CONTACT)->count());
 
+        // 예전 계정은 지운 채로 남고 새 계정과 이어지지 않는다
         $this->assertTrue($oldAccount->fresh()->trashed());
     }
 
@@ -175,6 +188,11 @@ class UserAuthTest extends BaseTestCase
     {
         $this->verifyContact(self::CONTACT);
 
+        /*
+         * 두 요청이 모두 같은 휴대폰 계정 확인을 통과하고, 앞 요청이 먼저 인증을 소비해 계정을 만든 순간을 만든다.
+         * 이 요청이 계정 확인 조회를 보낸 직후 앞 요청이 끝난 것으로 둔다. 뒤 요청은 소비할 인증이 없어 계정을 만들지 않는다.
+         * 두 요청이 consume 의 lockForUpdate 에서 줄을 서는 것은 SQLite 에서 재현되지 않아 MySQL 에서 같은 번호로 두 요청을 동시에 보내 확인한다
+         */
         $isOtherRequestDone = false;
         DB::listen(function (QueryExecuted $query) use (&$isOtherRequestDone) {
             if ($isOtherRequestDone || !Str::contains($query->sql, ['"users"', '`users`']) || !in_array(self::CONTACT, $query->bindings, true)) {
@@ -215,6 +233,7 @@ class UserAuthTest extends BaseTestCase
         $token = $response->json('data.token');
         $this->assertEquals(config('jwt.ttl'), $this->getTokenTtlMinutes($token));
 
+        // actingAs 가 아니라 실제 토큰 해석 경로를 타게 한다
         $this->forgetLogin()
             ->json('get', '/api/users/me', [], ['Authorization' => "Bearer {$token}"])
             ->assertStatus(200)
@@ -250,6 +269,7 @@ class UserAuthTest extends BaseTestCase
             ->json('data.token');
         $this->assertEquals(config('jwt.ttl'), $this->getTokenTtlMinutes($renewedToken));
 
+        // 새 토큰은 재발급한 때부터 30일이다. 예전 토큰은 처음 로그인하고 30일이 지났다 (재발급 때 무효화한 것은 아래 60초 테스트가 본다)
         $this->travel(2)->days();
         $this->forgetLogin()->json('get', '/api/users/me', [], ['Authorization' => "Bearer {$renewedToken}"])->assertStatus(200)->assertJsonPath('data.id', $user->id);
         $this->forgetLogin()->json('get', '/api/users/me', [], ['Authorization' => "Bearer {$token}"])->assertStatus(401);
@@ -258,6 +278,7 @@ class UserAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 토큰을_재발급하면_예전_회원_토큰은_60초_뒤부터_쓸_수_없다()
     {
+        // 재발급하는 동안 같이 나간 요청이 401 이 되지 않게 예전 토큰은 60초 동안 더 받는다 (Constants::RENEWED_TOKEN_GRACE_SECONDS, 정해야할것 01-M)
         $user = User::factory()->create();
         $token = JWTAuth::fromUser($user);
 
@@ -269,6 +290,7 @@ class UserAuthTest extends BaseTestCase
         $this->travel(59)->seconds();
         $this->forgetLogin()->json('get', '/api/users/me', [], ['Authorization' => "Bearer {$token}"])->assertStatus(200)->assertJsonPath('data.id', $user->id);
 
+        // 60초가 지나면 예전 토큰은 401 이고, 복사해 둔 예전 토큰으로 다시 재발급할 수도 없다. 새 토큰은 그대로 쓴다
         $this->travel(2)->seconds();
         $this->forgetLogin()->json('get', '/api/users/me', [], ['Authorization' => "Bearer {$token}"])
             ->assertStatus(401)
@@ -278,6 +300,7 @@ class UserAuthTest extends BaseTestCase
             ->assertJsonMissingPath('data.token');
         $this->forgetLogin()->json('get', '/api/users/me', [], ['Authorization' => "Bearer {$renewedToken}"])->assertStatus(200)->assertJsonPath('data.id', $user->id);
 
+        // 60초 유예는 재발급에만 둔다. 로그아웃한 토큰은 바로 끊긴다
         $this->forgetLogin()->json('post', '/api/logout', [], ['Authorization' => "Bearer {$renewedToken}"])->assertStatus(200);
         $this->forgetLogin()->json('get', '/api/users/me', [], ['Authorization' => "Bearer {$renewedToken}"])
             ->assertStatus(401)
@@ -313,6 +336,7 @@ class UserAuthTest extends BaseTestCase
 
         $unregistered = $this->json('post', '/api/sign-in', ['contact' => '01099998888'])->assertStatus(403);
 
+        // 가입한 번호든 아니든 같은 응답이라 가입 여부가 드러나지 않는다
         $this->assertEquals($registered->json(), $unregistered->json());
     }
 
@@ -326,6 +350,7 @@ class UserAuthTest extends BaseTestCase
             ->assertJsonPath('data.result', 'not_registered')
             ->assertJsonMissingPath('data.token');
 
+        // 인증을 소비하지 않아 같은 인증으로 바로 가입한다
         $this->assertTrue(ContactVerification::isVerified(User::class, self::CONTACT));
 
         $this->json('post', '/api/sign-up', $this->form)->assertStatus(200);
@@ -346,12 +371,14 @@ class UserAuthTest extends BaseTestCase
             ->assertJsonPath('data.restorable_until', $deletedAt->copy()->addDays(7)->toDateTimeString())
             ->assertJsonMissingPath('data.token');
 
+        // 이어서 복구에 쓴다
         $this->assertTrue(ContactVerification::isVerified(User::class, self::CONTACT));
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 탈퇴한_계정으로_로그인하면_계정복구_모달_카드에_그릴_닉네임과_가입일과_지금_센터_이름을_돌려준다()
     {
+        // 계정복구 모달 카드는 닉네임을 굵게 쓰고 아래에 가입일과 지금 센터 이름을 쓴다 (Figma 1:15517)
         $center = Center::factory()->create(['name' => '스트롱핏 강남점']);
         $createdAt = now()->subMonths(2)->startOfSecond();
         User::factory()->withdrawn(3)->create([
@@ -363,6 +390,7 @@ class UserAuthTest extends BaseTestCase
         ]);
         $this->verifyContact(self::CONTACT);
 
+        // 인증을 마친 번호의 본인 계정이지만 연락처는 싣지 않는다
         $this->json('post', '/api/sign-in', ['contact' => self::CONTACT])
             ->assertStatus(200)
             ->assertJsonPath('data.result', 'withdrawn')
@@ -415,6 +443,7 @@ class UserAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너_계정만_있는_번호로_회원앱에_로그인하면_가입_정보_없음을_돌려준다()
     {
+        // 트레이너 계정은 users 에 없어 회원앱에서는 가입 정보 없음이다. 같은 인증으로 회원 가입을 이어 한다
         Trainer::factory()->create(['contact' => self::CONTACT]);
         $this->verifyContact(self::CONTACT);
 
@@ -429,6 +458,7 @@ class UserAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표_계정만_있는_번호로_회원앱에_로그인하면_가입_정보_없음을_돌려준다()
     {
+        // 대표 계정은 owners 에 있어 회원앱 로그인(users)에서 찾지 않는다. 인증은 소비하지 않아 같은 인증으로 바로 가입한다
         Owner::factory()->create(['contact' => self::CONTACT]);
         $this->verifyContact(self::CONTACT);
 
@@ -443,6 +473,7 @@ class UserAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표_웹에서_받은_인증으로는_회원앱에_가입하거나_로그인할_수_없다()
     {
+        // 같은 번호여도 대표 웹 인증(owner)은 회원앱 인증(user)과 따로라 회원앱의 인증을 마친 것이 되지 않는다
         User::factory()->create(['contact' => '01033334444']);
 
         foreach (['/api/sign-up' => [...$this->form, 'contact' => self::CONTACT], '/api/sign-in' => ['contact' => '01033334444']] as $uri => $data) {
@@ -482,6 +513,7 @@ class UserAuthTest extends BaseTestCase
         $this->assertEquals('지훈', $user->nickname);
         $this->assertEquals($center->id, $user->center_id);
 
+        // 탈퇴 전 명부 행이 그대로 이어져 있다
         $this->assertEquals($user->id, $centerUser->fresh()->user_id);
 
         $this->assertFalse(ContactVerification::query()->where('contact', self::CONTACT)->exists());
@@ -528,6 +560,7 @@ class UserAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 탈퇴한_트레이너_계정은_회원앱에서_복구할_수_없다()
     {
+        // 트레이너 계정 복구 화면이 없다
         $trainer = Trainer::factory()->withdrawn(3)->create(['contact' => self::CONTACT]);
         $this->verifyContact(self::CONTACT);
 
@@ -543,6 +576,7 @@ class UserAuthTest extends BaseTestCase
     {
         $this->freezeSecond();
 
+        // 복구 기한(restorable_until)이 지금이다. 그 시각부터는 복구할 수 없고 같은 번호로 새로 가입한다
         $withdrawn = User::factory()->create(['contact' => self::CONTACT, 'deleted_at' => now()->subDays(7)]);
         $this->verifyContact(self::CONTACT);
 

@@ -6,6 +6,7 @@ use App\Models\CenterUser;
 use App\Models\CheckIn;
 use Carbon\Carbon;
 
+// 기본은 지금 입장하고 퇴장하지 않은 출석이다. 센터는 명부 행 값을 따르고 입장한 날은 입장 시각의 날짜다
 class CheckInFactory extends BaseFactory
 {
     protected $model = CheckIn::class;
@@ -22,6 +23,7 @@ class CheckInFactory extends BaseFactory
         ];
     }
 
+    // 입장, 퇴장 시각을 정한 출석. 퇴장 시각이 없으면 퇴장 전이다
     public function at(Carbon $checkedInAt, ?Carbon $checkedOutAt = null): static
     {
         return $this->state([
@@ -31,11 +33,13 @@ class CheckInFactory extends BaseFactory
         ]);
     }
 
+    // 입장 6시간 뒤 명령(check-ins:close-open)이 퇴장을 채운 출석. 퇴장 시각은 at() 으로 정한다
     public function autoCheckedOut(): static
     {
         return $this->state(['is_auto_checked_out' => 1]);
     }
 
+    // 며칠 전 19:42 입장, 21:08 퇴장한 출석 (체크인 화면 최근 출석 첫 행)
     public function daysAgo(int $days): static
     {
         $day = today()->subDays($days);

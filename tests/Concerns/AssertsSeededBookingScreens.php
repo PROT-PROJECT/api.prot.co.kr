@@ -16,6 +16,10 @@ use Carbon\Carbon;
 use Database\Seeders\TestSeeder;
 use Illuminate\Support\Facades\DB;
 
+/*
+ * TestSeeder 가 만든 07 PT 예약 화면 값. SeedersTest(시더를 돌리는 날)와 TestSeederDatesTest(요일, 달의 처음과 끝, 새벽, 자정 직후, 밤)가 같이 쓴다.
+ * Figma 날짜 5월 12일(월)의 주를 시더를 돌린 주로 옮겨서, 돌린 요일과 시각에 따라 지난 날, 오늘, 앞으로의 칸이 달라진다
+ */
 trait AssertsSeededBookingScreens
 {
     private function getKimMinsu(): Trainer
@@ -33,6 +37,7 @@ trait AssertsSeededBookingScreens
         return User::query()->findOrFail(CenterUser::query()->where('name', '이지훈')->firstOrFail()->user_id);
     }
 
+    // 가능시간 [요일, 시작, 끝] 목록을 이번 주 날짜 칸으로 펼친다 (날짜, 시작 순)
     private function toWeekCells(array $availabilities, int $weekOffset = 0): array
     {
         return collect($availabilities)
@@ -46,6 +51,7 @@ trait AssertsSeededBookingScreens
             ->all();
     }
 
+    // 같은 트레이너의 CANCELED 가 아닌 수업은 예정 시각이 겹치지 않는다 (센터와 상관없다. 트레이너는 같은 시각에 두 곳에 있을 수 없다)
     protected function assertNoTrainerLessonOverlaps(): void
     {
         $overlaps = DB::table('lessons as lesson')
@@ -59,6 +65,7 @@ trait AssertsSeededBookingScreens
         $this->assertCount(0, $overlaps, $overlaps->toJson(JSON_UNESCAPED_UNICODE));
     }
 
+    // 신청, 응답, 취소 시각은 시더를 돌린 시각보다 앞이고, 대기 신청은 분기 확인용 한 건만 빼고 지금 이후다. 취소한 시각은 다시 열려 있다
     protected function assertSeededBookingTimes(): void
     {
         $now = now()->format('Y-m-d H:i:s');
@@ -75,6 +82,10 @@ trait AssertsSeededBookingScreens
         $this->assertContains($canceledAt->format('H:i'), Availability::getFreeSlots($this->getKimMinsu(), $gangnam, $canceledAt, 60));
     }
 
+    /*
+     * 일정_트레이너: 이번 주 가능 칸(매주, 이번 주만 목요일, 이번 주에 열리는 격주 일요일)과 마감 칸이 정확히 같다.
+     * 마감 칸은 Figma 마감 칸 수업(오늘 것은 빼고), 트레이너 홈 오늘의 일정 행, 이지훈 사흘 뒤 12회차 예정 수업(이번 주 안일 때)뿐이다
+     */
     protected function assertKimMinsuWeekSchedule(): void
     {
         $kimMinsu = $this->getKimMinsu();
@@ -96,6 +107,7 @@ trait AssertsSeededBookingScreens
             ->all();
         $this->assertEquals($expectedLessons, collect($data['lessons'])->map(fn (array $lesson) => [$lesson['scheduled_started_at'], $lesson['center_user']['name']])->all());
 
+        // Figma 마감 칸 수업은 지난 날이면 완료, 오늘 뒤면 예정이다
         foreach (TestSeeder::KIM_MINSU_WEEK_LESSONS as [$day, $time, $userName]) {
             $startedAt = Weekday::getDateInWeek($day, today())->setTimeFromTimeString($time);
 
@@ -105,10 +117,12 @@ trait AssertsSeededBookingScreens
             }
         }
 
+        // 다음 주에는 이번 주만 목요일, 격주 일요일이 열리지 않는다
         $nextWeek = $this->json('get', '/api/trainer/availabilities', ['date' => $monday->copy()->addWeek()->toDateString()])->assertStatus(200)->json('data.availabilities');
         $this->assertEquals($this->toWeekCells(TestSeeder::KIM_MINSU_AVAILABILITIES, 1), $nextWeek);
     }
 
+    // 시간표보기_회원: 이지원 이번 주 가능 칸과 마감 칸 (화요일은 모두 마감, 목 11:00 은 이지훈 무료 체험 수업)
     protected function assertLeeJiwonTimetable(): void
     {
         $leeJiwon = $this->getSeededTrainer('이지원');
@@ -122,6 +136,7 @@ trait AssertsSeededBookingScreens
         $this->assertEquals($this->toWeekCells($closedLessons), $data['closed']);
     }
 
+    // 신청내역 Figma 카드 3장 (승인 이지원 무료 체험, 대기 김민수 PT 1회권, 반려 박서연 PT 상담). 선릉점 명부 행의 신청은 나오지 않는다
     protected function assertLeeJihoonRequestCards(): void
     {
         $rows = collect($this->actingAs($this->getLeeJihoonUser())->json('get', '/api/pt-bookings', ['per_page' => 50])->assertStatus(200)->json('data'));
@@ -140,6 +155,7 @@ trait AssertsSeededBookingScreens
         $this->assertEquals([Center::query()->where('code', 'KS482')->firstOrFail()->id], $rows->pluck('center_id')->unique()->values()->all());
     }
 
+    // 예약(옵션) 김민수: 무료 체험을 받아(이지원) 트레이너 등록 상품이 비고, 다회권 보유 첫 칸은 "기존 PT 잔여 18회 사용"
     protected function assertLeeJihoonBookingOptions(): void
     {
         $data = $this->actingAs($this->getLeeJihoonUser())->json('get', "/api/trainers/{$this->getKimMinsu()->id}/booking-options")->assertStatus(200)->json('data');
@@ -149,6 +165,10 @@ trait AssertsSeededBookingScreens
         $this->assertEquals(['여름맞이 특가 PT 30회권', 18], [$data['pt_tickets'][0]['name'], $data['pt_tickets'][0]['remaining_count']]);
     }
 
+    /*
+     * PT 예약 신청 목록 김민수: 응답 대기는 오늘 신청한 이지훈 두 건(PT 1회권, 여름맞이 특가 PT 30회권) 다음에 분기 확인용 박지영, 응답 완료는 오늘 반려한 이지훈 한 건.
+     * 요청 상세 값 (모레 19:00 - 20:00, PT 1회권 60분, 스트롱핏 강남점, 다이어트, 운동 방법 학습, 요청 사항, 이용중)
+     */
     protected function assertKimMinsuBookingRequests(): void
     {
         $pending = collect($this->actingAs($this->getKimMinsu())->json('get', '/api/trainer/pt-bookings', ['is_responded' => 0])->assertStatus(200)->json('data'));
@@ -162,6 +182,7 @@ trait AssertsSeededBookingScreens
             [today()->addDays(2)->setTime(19, 0)->format('Y-m-d H:i:s'), today()->addDays(2)->setTime(20, 0)->format('Y-m-d H:i:s'), 60, '스트롱핏 강남점', ['DIET', 'EXERCISE_LEARNING'], '오늘 무릎이 조금 아파요. 하체 강도 조절 부탁드립니다.', 1, UserStatus::ACTIVE],
             [$first['scheduled_started_at'], $first['scheduled_ended_at'], $first['lesson_minutes'], $first['center']['name'], $first['purposes'], $first['description'], $first['round'], $first['center_user']['status']]
         );
+        // 다회권 신청 회차: 완료 10회, 오늘 19:00, 사흘 뒤 예정 수업 다음이다
         $this->assertEquals(13, $pending[1]['round']);
 
         $responded = $this->json('get', '/api/trainer/pt-bookings', ['is_responded' => 1])->assertStatus(200)->json('data');
@@ -169,6 +190,7 @@ trait AssertsSeededBookingScreens
         $this->assertEquals(['이지훈', PtBookingStatus::REJECTED, today()->toDateString()], [$responded[0]['center_user']['name'], $responded[0]['status'], Carbon::parse($responded[0]['responded_at'])->toDateString()]);
     }
 
+    // 응답 대기 두 건은 수락되고, 시각이 지난 대기 신청은 수락이 막히고 반려된다 (신청을 바꿔 마지막에 본다)
     protected function assertKimMinsuRespondsToSeededRequests(): void
     {
         $this->actingAs($this->getKimMinsu());

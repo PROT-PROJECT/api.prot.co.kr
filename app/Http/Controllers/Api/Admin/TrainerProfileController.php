@@ -9,6 +9,10 @@ use App\Models\TrainerProfile;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
+/*
+ * 트레이너 프로필 관리. 프로필은 트레이너 가입 때 생기고 트레이너 계정과 한 행이라 등록, 삭제가 없다.
+ * 자격증은 관리자 자격증 API 에서 고친다
+ */
 class TrainerProfileController extends ApiController
 {
     public function index(TrainerProfileRequest $request)
@@ -25,6 +29,7 @@ class TrainerProfileController extends ApiController
                 $query->whereCareerRange($request->career_range);
             });
 
+        // 목록 헤더 클릭 정렬. 허용 컬럼만 받는다 (TrainerProfileRequest 의 order_by)
         $this->sortByRequest($query, $request);
 
         return TrainerProfileResource::collection($query->paginate($request->per_page ?? 10));
@@ -35,6 +40,10 @@ class TrainerProfileController extends ApiController
         return $this->success(TrainerProfileResource::make(self::loadDetail($trainerProfile)));
     }
 
+    /*
+     * 보낸 칸을 저장한다. 사진 칸은 보낸 목록으로 맞춘다 (남길 사진은 {id, name, url}).
+     * 전문분야, 사진 칸은 트레이너 저장과 같이 요청에 없으면 그대로 두고 빈 값이면 비운다 (정해야할것 06-10)
+     */
     public function update(TrainerProfileRequest $request, TrainerProfile $trainerProfile)
     {
         $data = $request->validated();

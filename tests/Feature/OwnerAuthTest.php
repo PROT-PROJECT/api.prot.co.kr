@@ -27,6 +27,10 @@ use Illuminate\Support\Str;
 use Tests\BaseTestCase;
 use Tymon\JWTAuth\Facades\JWTAuth;
 
+/*
+ * 01 가입과 로그인: 대표 센터 가입(사업자 확인), 로그인(헬스장 코드와 비밀번호), 비밀번호 찾기, 로그아웃과 내 정보.
+ * 대표는 owners 표의 계정이고 owner 가드로 로그인한다. 휴대폰 인증은 대표 웹 것(/api/owner/contact-verifications)을 쓴다
+ */
 class OwnerAuthTest extends BaseTestCase
 {
     const CONTACT = '01023456789';
@@ -43,6 +47,7 @@ class OwnerAuthTest extends BaseTestCase
 
         $this->logout();
 
+        // 국세청에 실제로 묻지 않는다. 응답은 테스트마다 Http::fake 로 정한다
         Http::preventStrayRequests();
         config(['services.nts.service_key' => 'test-service-key']);
 
@@ -68,6 +73,7 @@ class OwnerAuthTest extends BaseTestCase
         parent::tearDown();
     }
 
+    // 국세청 상태조회 응답. b_stt_cd 01 계속사업자, 02 휴업자, 03 폐업자, 등록되지 않은 번호는 빈 값이다
     private function fakeBusinessStatus(string $statusCode): void
     {
         $statuses = ['01' => '계속사업자', '02' => '휴업자', '03' => '폐업자', '' => ''];
@@ -101,6 +107,7 @@ class OwnerAuthTest extends BaseTestCase
         return $this->json('post', '/api/owner/sign-in', ['code' => $code, 'password' => $password, ...$data]);
     }
 
+    // 틀린 비밀번호로 $times 번 로그인해 실패 횟수를 쌓는다. 대표 로그인은 틀려도 403 이다 (이메일 로그인의 failLogins 는 422)
     private function failSignIns(string $code, int $times): void
     {
         for ($i = 0; $i < $times; $i++) {
@@ -108,6 +115,7 @@ class OwnerAuthTest extends BaseTestCase
         }
     }
 
+    // 그 대표 계정의 로그인 실패 횟수 (이 테스트의 요청 IP)
     private function getSignInAttempts(Owner $owner): int
     {
         return RateLimiter::attempts(LoginThrottle::key(AuthController::GUARD, $owner, '', '127.0.0.1'));
@@ -124,6 +132,7 @@ class OwnerAuthTest extends BaseTestCase
         ]);
     }
 
+    // 강남점(KS482), 역삼점(YS735)을 가진 대표 박지훈. 지금 센터는 강남점
     private function createOwner(): array
     {
         $owner = Owner::factory()->create(['contact' => self::CONTACT, 'password' => self::PASSWORD]);
@@ -186,6 +195,7 @@ class OwnerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 국세청_확인이_실패하면_다시_시도하라고_알린다()
     {
+        // 오류 응답, 응답이 오지 않음, 상태 없는 응답 순서로 돌려준다. 어느 것도 성공으로 넘기지 않는다
         $responses = [
             fn () => Http::response('Internal Server Error', 500),
             fn () => throw new ConnectionException('cURL error 28: Operation timed out'),
@@ -214,6 +224,7 @@ class OwnerAuthTest extends BaseTestCase
         $this->assertEquals('박지훈', $owner->name);
         $this->assertEquals('owner@naver.com', $owner->email);
         $this->assertTrue(Hash::check(self::PASSWORD, $owner->password));
+        // 대표는 owners 의 계정이고 회원(users), 관리자(admins)가 되지 않는다
         $this->assertFalse(User::withTrashed()->where('contact', self::CONTACT)->exists());
         $this->assertFalse(Admin::query()->where('email', 'owner@naver.com')->exists());
         $this->assertNotNull($owner->terms_agreed_at);
@@ -228,6 +239,7 @@ class OwnerAuthTest extends BaseTestCase
         $this->assertNull($center->contact);
         $this->assertEquals($center->id, $owner->center_id);
 
+        // 코드 발급 완료 화면이 가입 응답의 센터 이름, 코드, 발급일로 그린다
         $response->assertJsonPath('data.owner.id', $owner->id)
             ->assertJsonPath('data.owner.center.name', '스트롱핏 강남점')
             ->assertJsonPath('data.owner.center.code', $center->code)
@@ -277,6 +289,7 @@ class OwnerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표_가입은_계속사업자만_할_수_있다()
     {
+        // 1단계 확인을 믿지 않고 가입 요청에서 다시 확인한다
         $this->fakeBusinessStatus('03');
         $this->verifyContact(self::CONTACT, Owner::class);
 
@@ -294,6 +307,7 @@ class OwnerAuthTest extends BaseTestCase
     {
         $this->fakeBusinessStatus('01');
 
+        // 휴대폰 중복은 대표 표(owners) 안에서 본다
         $owner = Owner::factory()->create(['contact' => '01055556666']);
         $this->verifyContact($owner->contact, Owner::class);
 
@@ -308,6 +322,7 @@ class OwnerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원_트레이너_계정과_같은_번호로도_대표로_가입할_수_있다()
     {
+        // 회원(users), 트레이너(trainers) 계정의 번호여도 대표 표에 없으면 가입한다. 그 계정은 그대로 남는다
         $this->fakeBusinessStatus('01');
         $user = User::factory()->create(['contact' => '01011112222']);
         $trainer = Trainer::factory()->create(['contact' => '01033334444']);
@@ -328,6 +343,7 @@ class OwnerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원앱이나_트레이너앱에서_받은_인증으로는_대표로_가입하거나_비밀번호를_바꿀_수_없다()
     {
+        // 인증은 앱마다 따로라 같은 번호여도 회원앱, 트레이너앱 인증으로 대표 웹의 인증을 마친 것이 되지 않는다
         $this->fakeBusinessStatus('01');
         [$owner] = $this->createOwner();
 
@@ -342,6 +358,7 @@ class OwnerAuthTest extends BaseTestCase
                 ->assertStatus(403)
                 ->assertJsonPath('message', '휴대폰 인증을 완료해 주세요.');
 
+            // 그 앱의 인증은 소비되지 않고 남는다
             $this->assertTrue(ContactVerification::isVerified($accountClass, self::CONTACT));
         }
 
@@ -367,6 +384,7 @@ class OwnerAuthTest extends BaseTestCase
     public function 탈퇴_후_7일이_지나면_같은_번호로_대표로_다시_가입할_수_있다()
     {
         $this->fakeBusinessStatus('01');
+        // 이메일은 탈퇴한 계정 것도 막혀(owners.email unique) 예전 계정과 다른 이메일로 가입한다
         $oldAccount = Owner::factory()->withdrawn(8)->create(['contact' => self::CONTACT, 'email' => 'old-owner@naver.com']);
         $this->verifyContact(self::CONTACT, Owner::class);
 
@@ -382,6 +400,7 @@ class OwnerAuthTest extends BaseTestCase
     {
         $this->fakeBusinessStatus('01');
 
+        // 탈퇴한 계정의 이메일도 owners.email unique 인덱스가 잡는다
         Owner::factory()->withdrawn(100)->create(['email' => 'owner@naver.com', 'contact' => '01099998888']);
         $this->verifyContact(self::CONTACT, Owner::class);
 
@@ -399,6 +418,7 @@ class OwnerAuthTest extends BaseTestCase
         $this->fakeBusinessStatus('01');
         $this->verifyContact(self::CONTACT, Owner::class);
 
+        // 영문 소문자만 있다 (대문자, 소문자, 숫자, 특수문자 중 3가지, 8 ~ 16자)
         $this->signUp(['password' => 'abcdefgh', 'password_confirmation' => 'abcdefgh'])
             ->assertStatus(422)
             ->assertJsonValidationErrors('password');
@@ -434,6 +454,7 @@ class OwnerAuthTest extends BaseTestCase
         $this->fakeBusinessStatus('01');
         Center::factory()->create(['code' => 'KS482'])->delete();
 
+        // 생성 함수가 지워진 센터의 코드를 먼저 낸다
         $codes = ['KS482', 'AB234'];
         StringUtils::createCodesUsing(function () use (&$codes) {
             return array_shift($codes);
@@ -462,6 +483,7 @@ class OwnerAuthTest extends BaseTestCase
             return array_shift($codes);
         });
 
+        // 이 요청이 겹치지 않는 코드를 고른 뒤 저장하기 직전에 다른 센터 가입이 같은 코드를 먼저 저장한 순간을 만든다
         $isTakenByOther = false;
         Center::creating(function (Center $center) use (&$isTakenByOther, $otherOwner) {
             if ($isTakenByOther) {
@@ -483,6 +505,7 @@ class OwnerAuthTest extends BaseTestCase
 
         $this->verifyContact(self::CONTACT, Owner::class);
 
+        // unique 제약에 걸려 500 으로 끝나지 않고 새 코드로 다시 저장한다
         $this->signUp()
             ->assertStatus(200)
             ->assertJsonPath('data.owner.center.code', 'CD567');
@@ -498,6 +521,7 @@ class OwnerAuthTest extends BaseTestCase
     {
         [$owner, $gangnam] = $this->createOwner();
 
+        // 앞서 틀린 횟수는 로그인에 성공하면 지워진다
         $this->signIn('KS482', 'wrong-password')->assertStatus(403);
         $this->assertEquals(1, $this->getSignInAttempts($owner));
 
@@ -577,6 +601,10 @@ class OwnerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 숫자로_보낸_헬스장_코드는_받지_않는다()
     {
+        /*
+         * string 규칙으로 422. MySQL 은 숫자로 시작하지 않는 코드를 모두 0 과 같다고 봐서 막지 않으면 아무 센터나 잡힌다.
+         * 테스트 DB(SQLite)에서는 그 일치가 재현되지 않아 422 응답만 확인한다
+         */
         $this->createOwner();
 
         $this->signIn(0, self::PASSWORD)
@@ -613,6 +641,7 @@ class OwnerAuthTest extends BaseTestCase
 
         $this->failSignIns('KS482', LoginThrottle::MAX_ATTEMPTS);
 
+        // 잠금은 대표 계정으로 센다. 하이픈, 소문자로 바꿔 넣은 코드도 같은 대표라 잠긴 채다
         $this->signIn('ks-482', self::PASSWORD)
             ->assertStatus(403)
             ->assertJsonPath('message', '로그인 시도 횟수를 초과했습니다. 5분 후 다시 시도해주세요.');
@@ -621,6 +650,10 @@ class OwnerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표_로그인_실패는_지점_코드가_달라도_같은_대표_계정으로_센다()
     {
+        /*
+         * 실패 횟수는 입력한 코드가 아니라 대표 계정으로 센다 (LoginThrottle).
+         * 코드로 세면 지점이 여럿인 대표는 지점마다 5회씩 같은 계정의 비밀번호를 더 시도할 수 있다
+         */
         [$owner] = $this->createOwner();
 
         $this->failSignIns('KS482', 3);
@@ -692,8 +725,10 @@ class OwnerAuthTest extends BaseTestCase
     {
         [$owner] = $this->createOwner();
         $issuedToken = JWTAuth::fromUser($owner);
+        // 토큰의 발급 시각(iat)은 초 단위라 비밀번호를 바꾼 시각과 초가 달라야 먼저 발급한 토큰인지 가린다
         $this->travel(1)->seconds();
 
+        // 비밀번호를 잊어 로그인이 잠긴 상태
         $this->failSignIns('KS482', LoginThrottle::MAX_ATTEMPTS);
 
         $this->verifyContact(self::CONTACT, Owner::class);
@@ -703,9 +738,11 @@ class OwnerAuthTest extends BaseTestCase
         $this->assertTrue(Hash::check('NewPass123!', $owner->fresh()->password));
         $this->assertFalse(ContactVerification::query()->where('contact', self::CONTACT)->exists());
 
+        // 로그인 실패 횟수가 지워져 바로 로그인한다. 이전 비밀번호는 안 되고 새 비밀번호로 된다
         $this->signIn('KS482', self::PASSWORD)->assertStatus(403)->assertJsonPath('message', self::SIGN_IN_FAILED_MESSAGE);
         $newToken = $this->signIn('KS482', 'NewPass123!')->assertStatus(200)->json('data.token');
 
+        // 비밀번호를 바꾸기 전에 발급한 토큰은 다른 기기 것이어도 401 이다. 바꾼 뒤 로그인한 토큰은 쓴다 (정해야할것 01-M)
         $this->forgetLogin()
             ->json('get', '/api/owner/owners/me', [], ['Authorization' => "Bearer {$issuedToken}"])
             ->assertStatus(401)
@@ -733,16 +770,19 @@ class OwnerAuthTest extends BaseTestCase
     {
         [$owner] = $this->createOwner();
 
+        // 대표가 아닌 휴대폰
         $this->verifyContact('01099998888', Owner::class);
         $this->resetPassword(['contact' => '01099998888'])
             ->assertStatus(403)
             ->assertJsonPath('message', '헬스장 코드와 대표자 휴대폰이 맞지 않습니다.');
 
+        // 없는 헬스장 코드
         $this->verifyContact(self::CONTACT, Owner::class);
         $this->resetPassword(['code' => 'ZZ999'])
             ->assertStatus(403)
             ->assertJsonPath('message', '헬스장 코드와 대표자 휴대폰이 맞지 않습니다.');
 
+        // 인증을 소비하지 않는다
         $this->assertTrue(ContactVerification::isVerified(Owner::class, '01099998888'));
         $this->assertTrue(ContactVerification::isVerified(Owner::class, self::CONTACT));
         $this->assertTrue(Hash::check(self::PASSWORD, $owner->fresh()->password));
@@ -781,6 +821,7 @@ class OwnerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 휴대폰_번호가_아닌_값으로는_대표로_가입할_수_없다()
     {
+        // 휴대폰은 숫자 10 ~ 11자리다. "0" 은 extractNumber 가 null 로 바꿔 500 이 났다
         foreach (UserAuthTest::INVALID_CONTACTS as $contact) {
             $this->signUp(['contact' => $contact])
                 ->assertStatus(422)
@@ -809,6 +850,7 @@ class OwnerAuthTest extends BaseTestCase
     {
         Log::spy();
 
+        // Guzzle 연결 실패 문구는 끝에 요청 주소(" for https://...?serviceKey=...")를 붙인다. 오류 응답 본문에 주소가 실려 오는 경우도 본다
         $responses = [
             fn (Request $request) => throw new ConnectionException("cURL error 28: Operation timed out after 5001 milliseconds for {$request->url()}"),
             fn (Request $request) => Http::response("Unauthorized request {$request->url()}", 401),
@@ -836,6 +878,7 @@ class OwnerAuthTest extends BaseTestCase
         $this->fakeBusinessStatus('01');
         $this->verifyContact(self::CONTACT, Owner::class);
 
+        // 이 요청이 이메일 확인을 통과한 뒤 저장하기 직전에 다른 가입이 같은 이메일로 먼저 저장한 순간을 만든다
         $isTakenByOther = false;
         Owner::creating(function (Owner $owner) use (&$isTakenByOther) {
             if ($isTakenByOther) {
@@ -854,10 +897,12 @@ class OwnerAuthTest extends BaseTestCase
             ]);
         });
 
+        // owners.email unique 위반으로 500 이 나지 않고 이메일 중복을 알린다
         $this->signUp()
             ->assertStatus(403)
             ->assertJsonPath('message', '이미 사용 중인 이메일입니다.');
 
+        // 트랜잭션을 되돌려 인증을 소비하지 않고 계정과 센터가 생기지 않는다
         $this->assertTrue($isTakenByOther);
         $this->assertTrue(ContactVerification::isVerified(Owner::class, self::CONTACT));
         $this->assertNotSignedUp();
@@ -866,6 +911,7 @@ class OwnerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표_가입은_사업자_확인을_마친_뒤에_이메일_중복을_알린다()
     {
+        // 휴대폰 인증만으로 이메일 가입 여부를 맞춰 보지 못하게 계속사업자가 아니면 이메일을 보기 전에 거절한다
         $this->fakeBusinessStatus('03');
         Owner::factory()->create(['email' => 'owner@naver.com', 'contact' => '01099998888']);
         $this->verifyContact(self::CONTACT, Owner::class);
@@ -885,11 +931,13 @@ class OwnerAuthTest extends BaseTestCase
 
         $this->json('post', '/api/owner/logout', [], $headers)->assertStatus(200);
 
+        // 로그아웃한 토큰은 무효화되어(JWT blacklist) 다시 쓸 수 없다
         $this->forgetLogin()
             ->json('get', '/api/owner/owners/me', [], $headers)
             ->assertStatus(401)
             ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
 
+        // 회원 로그아웃(api 가드)으로는 대표 토큰을 무효화하지 못한다
         $otherHeaders = ['Authorization' => 'Bearer ' . JWTAuth::fromUser(Owner::factory()->create())];
 
         $this->forgetLogin()->json('post', '/api/logout', [], $otherHeaders)->assertStatus(401);
@@ -910,6 +958,7 @@ class OwnerAuthTest extends BaseTestCase
             ->assertJsonPath('data.email', $owner->email)
             ->assertJsonPath('data.center_id', $gangnam->id)
             ->assertJsonPath('data.center.code', 'KS482')
+            // 대표는 회원의 닉네임, 마케팅 수신 동의가 없고 비밀번호는 내려가지 않는다
             ->assertJsonMissingPath('data.nickname')
             ->assertJsonMissingPath('data.marketing_agreed_at')
             ->assertJsonMissingPath('data.password');
@@ -918,6 +967,7 @@ class OwnerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 같은_id의_회원_트레이너_관리자_토큰으로는_대표_API를_쓸_수_없다()
     {
+        // 가드끼리 같은 비밀키를 써도 토큰에 모델이 적혀 있어(lock_subject) id 가 같은 다른 계정으로 읽히지 않는다
         [$owner] = $this->createOwner();
         $trainer = Trainer::factory()->create();
         $this->assertEquals([$owner->id, $owner->id, $owner->id], [$this->user->id, $this->admin->id, $trainer->id]);
@@ -929,6 +979,7 @@ class OwnerAuthTest extends BaseTestCase
                 ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
         }
 
+        // 대표 토큰도 같은 id 의 회원, 트레이너, 관리자로 읽히지 않는다
         $headers = ['Authorization' => 'Bearer ' . JWTAuth::fromUser($owner)];
 
         foreach (['/api/users/me', '/api/trainer/trainers/me', '/api/admin/admins/me'] as $uri) {

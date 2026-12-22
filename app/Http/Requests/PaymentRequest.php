@@ -6,6 +6,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Http\Requests\Owner\PaymentRequest as OwnerPaymentRequest;
 
+// 관리자 결제 목록. 결제는 11 대표 회원 등록이 만들고 관리자는 보기만 한다. 대표는 Owner\PaymentRequest 를 쓴다
 class PaymentRequest extends BaseFormRequest
 {
     public function index()

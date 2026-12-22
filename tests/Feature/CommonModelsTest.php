@@ -25,6 +25,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\BaseTestCase;
 
+/*
+ * 공통 모델(00 구조.md)의 계산과 규칙. API 는 각 묶음이 만들어 여기서는 모델 함수로 확인한다
+ */
 class CommonModelsTest extends BaseTestCase
 {
     private CenterUser $centerUser;
@@ -62,8 +65,10 @@ class CommonModelsTest extends BaseTestCase
     {
         $remaining = PtTicket::factory()->for($this->centerUser)->create(['lesson_count' => 2]);
         Lesson::factory()->for($remaining)->completed()->create();
+        // 취소한 수업은 횟수를 쓰지 않는다
         Lesson::factory()->for($remaining)->canceled()->create();
 
+        // 예정 수업도 횟수를 쓴다 (완료 1 + 예정 1 = 2회)
         $exhausted = PtTicket::factory()->for($this->centerUser)->create(['lesson_count' => 2]);
         Lesson::factory()->for($exhausted)->completed()->create();
         Lesson::factory()->for($exhausted)->create();
@@ -90,6 +95,7 @@ class CommonModelsTest extends BaseTestCase
         $this->assertEquals(12, $ticket->getUsedCount());
         $this->assertEquals(18, $ticket->getRemainingCount());
 
+        // 목록에서 같이 읽은 값도 같다
         $loaded = PtTicket::query()->withUsedCount()->find($ticket->id);
         $this->assertEquals(12, $loaded->getUsedCount());
         $this->assertEquals(18, $loaded->getRemainingCount());
@@ -98,6 +104,7 @@ class CommonModelsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function PT_이용권의_진행_횟수는_늦게_취소한_수업을_센다()
     {
+        // 수업 시작 24시간 안에 취소한 수업은 쓴 것으로 세고, 제때 취소한 수업은 돌려준다 (07 승인 뒤 취소, 정해야할것 07-17)
         $ticket = PtTicket::factory()->for($this->centerUser)->create(['lesson_count' => 10]);
         Lesson::factory()->for($ticket)->completed()->count(2)->create();
         Lesson::factory()->for($ticket)->lateCanceled()->count(3)->create();
@@ -108,6 +115,7 @@ class CommonModelsTest extends BaseTestCase
         $loaded = PtTicket::query()->withUsedCount()->find($ticket->id);
         $this->assertEquals([5, 5], [$loaded->getUsedCount(), $loaded->getRemainingCount()]);
 
+        // 1회권을 늦게 취소하면 남은 횟수가 없어 끝난 이용권이다. 제때 취소한 1회권은 살아 있다
         $lateTicket = PtTicket::factory()->for($this->centerUser)->create(['lesson_count' => 1]);
         Lesson::factory()->for($lateTicket)->lateCanceled()->create();
         $timelyTicket = PtTicket::factory()->for($this->centerUser)->create(['lesson_count' => 1]);
@@ -132,6 +140,7 @@ class CommonModelsTest extends BaseTestCase
         $this->assertEquals([2, 8], [$data['used_count'], $data['remaining_count']]);
         $this->assertCount(1, $lessonQueries);
 
+        // withUsedCount 로 같이 읽으면 응답을 만들 때 수업 수를 세지 않는다
         $loaded = PtTicket::query()->withUsedCount()->find($ticket->id);
         DB::flushQueryLog();
         PtTicketResource::make($loaded)->toArray($request);
@@ -156,6 +165,7 @@ class CommonModelsTest extends BaseTestCase
     {
         Membership::factory()->for($this->centerUser)->expired()->create();
         $alive = Membership::factory()->for($this->centerUser)->create(['started_on' => today()->subMonth()->toDateString(), 'ended_on' => today()->addDays(10)->toDateString()]);
+        // 시작 전 재등록분과 환불한 회원권은 종료일이 더 늦어도 고르지 않는다
         Membership::factory()->for($this->centerUser)->create(['started_on' => today()->addDays(11)->toDateString(), 'ended_on' => today()->addMonths(3)->toDateString()]);
         Membership::factory()->for($this->centerUser)->refunded()->create(['ended_on' => today()->addYear()->toDateString()]);
 
@@ -171,6 +181,7 @@ class CommonModelsTest extends BaseTestCase
         $this->assertEquals($latestEnded->id, $this->centerUser->currentMembership->id);
         $this->assertEquals(0, $this->centerUser->currentMembership->isActive());
 
+        // 시작 전인 회원권만 있으면 없다
         $notStartedOnly = CenterUser::factory()->create();
         Membership::factory()->for($notStartedOnly)->notStarted()->create();
         $this->assertNull($notStartedOnly->currentMembership);
@@ -181,6 +192,7 @@ class CommonModelsTest extends BaseTestCase
     {
         $later = PtTicket::factory()->for($this->centerUser)->create(['expired_on' => today()->addMonths(3)->toDateString()]);
         $earlier = PtTicket::factory()->for($this->centerUser)->create(['expired_on' => today()->addMonth()->toDateString()]);
+        // 만료일이 더 이르지만 횟수를 다 쓴 이용권, 환불한 이용권은 고르지 않는다
         $exhausted = PtTicket::factory()->for($this->centerUser)->create(['lesson_count' => 1, 'expired_on' => today()->addDays(3)->toDateString()]);
         Lesson::factory()->for($exhausted)->completed()->create();
         PtTicket::factory()->for($this->centerUser)->refunded()->create(['expired_on' => today()->addDays(2)->toDateString()]);
@@ -214,6 +226,7 @@ class CommonModelsTest extends BaseTestCase
     public function 헬스장_가입_코드와_트레이너_코드는_헷갈리는_글자가_없는_5자리다()
     {
         for ($i = 0; $i < 200; $i++) {
+            // 0, O, 1, I 를 뺀 영문 대문자와 숫자
             $this->assertMatchesRegularExpression('/^[A-HJ-NP-Z2-9]{5}$/', Center::generateCode());
             $this->assertMatchesRegularExpression('/^[A-HJ-NP-Z2-9]{5}$/', Trainer::generateTrainerCode());
         }
@@ -266,6 +279,7 @@ class CommonModelsTest extends BaseTestCase
         $current = CenterTrainer::factory()->for($trainer, 'trainer')->create(['created_at' => now()->subDays(10)]);
         $older = CenterTrainer::factory()->for($trainer, 'trainer')->create(['created_at' => now()->subDays(9)]);
         $newer = CenterTrainer::factory()->for($trainer, 'trainer')->create(['created_at' => now()->subDays(8)]);
+        // 휴직, 퇴사 소속과 지워진 센터는 고르지 않는다
         CenterTrainer::factory()->for($trainer, 'trainer')->onLeave()->create(['created_at' => now()->subDays(7)]);
         CenterTrainer::factory()->for($trainer, 'trainer')->resigned()->create(['created_at' => now()->subDays(6)]);
         $deletedCenter = CenterTrainer::factory()->for($trainer, 'trainer')->create(['created_at' => now()->subDays(5)]);
@@ -301,6 +315,7 @@ class CommonModelsTest extends BaseTestCase
         $other = CenterTrainer::factory()->for($trainer, 'trainer')->create();
         $trainer->update(['center_id' => $current->center_id]);
 
+        // 다른 센터 소속이 퇴사 처리돼도 지금 센터는 그대로다. 휴직은 지금 센터에서 빠지지 않는다
         $other->update(['status' => CenterTrainerStatus::RESIGNED]);
         CenterTrainer::reassignCurrentCenter($trainer);
 
@@ -316,6 +331,7 @@ class CommonModelsTest extends BaseTestCase
         CenterTrainer::reassignCurrentCenter($trainer);
         $this->assertEquals($first->center_id, $trainer->fresh()->center_id);
 
+        // 지금 센터가 있으면 새로 더한 센터로 바꾸지 않는다
         CenterTrainer::factory()->for($trainer, 'trainer')->create(['created_at' => now()->addMinute()]);
         CenterTrainer::reassignCurrentCenter($trainer->fresh());
         $this->assertEquals($first->center_id, $trainer->fresh()->center_id);
@@ -356,12 +372,14 @@ class CommonModelsTest extends BaseTestCase
         $user->withdraw(WithdrawReason::PRICE);
 
         $this->assertSoftDeleted('users', ['id' => $user->id, 'withdraw_reason' => WithdrawReason::PRICE]);
+        // 재가입 막기와 계정 복구에 쓰는 휴대폰 번호는 남는다
         $this->assertEquals($user->contact, User::withTrashed()->find($user->id)->contact);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 사용자를_배열과_응답으로_바꿀_수_있다()
     {
+        // 없는 Accessor 를 가리키던 $appends(img) 때문에 toArray 가 BadMethodCallException 을 던졌다
         $user = User::factory()->create();
 
         $this->assertEquals($user->id, $user->toArray()['id']);

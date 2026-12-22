@@ -1,6 +1,18 @@
 <?php
 
 return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | Authentication Language Lines
+    |--------------------------------------------------------------------------
+    |
+    | The following language lines are used during authentication for various
+    | messages that we need to display to the user. You are free to modify
+    | these language lines according to your application's requirements.
+    |
+    */
+
     "email" => "이메일 주소를 확인해 주세요.",
     'failed' => '이메일 또는 비밀번호를 잘못 입력했습니다.',
     'password' => 'The provided password is incorrect.',

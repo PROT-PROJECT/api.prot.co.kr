@@ -10,10 +10,12 @@ use App\Models\Inquiry;
 use App\Traits\ValidatesLocation;
 use Illuminate\Validation\Rule;
 
+// 회원 문의/건의, 문의내역과 관리자 문의 (isAdmin 분기). 대표는 Owner\InquiryRequest 를 쓴다
 class InquiryRequest extends BaseFormRequest
 {
     use ValidatesLocation;
 
+    // 문의할 헬스장 목록 (헬스장변경 시트). 위치가 오면 거리를 계산한다 (02 센터 목록과 같은 규칙)
     public function centers()
     {
         return self::locationRules();
@@ -43,6 +45,10 @@ class InquiryRequest extends BaseFormRequest
         ];
     }
 
+    /*
+     * 센터는 헬스장변경 시트에서 고른 센터이고, 그 센터의 이어진 명부 행은 서버가 찾는다 (명부 행, 답변, 답변 시각은 받지 않는다).
+     * 익명 여부는 FormData 로 1, 0 을 보낸다 (true, false 글자는 boolean 규칙을 통과하지 못한다). 사진은 새로 올리는 이미지 파일만 받는다
+     */
     public function store()
     {
         return [
@@ -56,6 +62,7 @@ class InquiryRequest extends BaseFormRequest
         ];
     }
 
+    // 관리자 수정. 답변을 채우거나 비우면 답변 시각이 같이 바뀐다 (Admin\InquiryController::update). 센터, 명부 행, 익명 여부는 받지 않는다 (정해야할것 00-20)
     public function update()
     {
         if ($this->isAdmin) {

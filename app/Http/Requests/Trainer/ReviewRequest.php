@@ -5,6 +5,7 @@ namespace App\Http\Requests\Trainer;
 use App\Http\Requests\BaseFormRequest;
 use App\Models\Review;
 
+// 트레이너 리뷰 관리 (분류 탭, 태그 칩, 답글, 나만 보기)
 class ReviewRequest extends BaseFormRequest
 {
     public function index()
@@ -15,6 +16,7 @@ class ReviewRequest extends BaseFormRequest
         ];
     }
 
+    // 답글 등록과 고치기 (ReviewManageCard REPLY_MAX_LENGTH 500자)
     public function reply()
     {
         return [

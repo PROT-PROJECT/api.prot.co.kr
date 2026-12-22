@@ -4,6 +4,7 @@ namespace App\Http\Requests\Owner;
 
 use App\Http\Requests\BaseFormRequest;
 
+// 대표 설정 헬스장 상품의 PT 상품 추가, 수정 모달. 보조문구, 1회당 시간, 노출 칸이 없어 받지 않는다
 class PtProductRequest extends BaseFormRequest
 {
     public function store()
@@ -16,6 +17,7 @@ class PtProductRequest extends BaseFormRequest
         return self::productRules();
     }
 
+    // 담당 트레이너가 이 헬스장 트레이너인지는 컨트롤러가 확인한다
     public static function productRules(): array
     {
         return [

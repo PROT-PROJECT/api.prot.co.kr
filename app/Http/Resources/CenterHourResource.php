@@ -6,6 +6,7 @@ use App\Models\CenterHour;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/** @mixin CenterHour */
 class CenterHourResource extends JsonResource
 {
     public function toArray(Request $request): array

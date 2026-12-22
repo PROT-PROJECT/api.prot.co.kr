@@ -10,6 +10,12 @@ use Illuminate\Support\Facades\Route;
 use Tests\BaseTestCase;
 use Tymon\JWTAuth\Facades\JWTAuth;
 
+/*
+ * 역할 미들웨어 user, trainer, owner (00 구조.md 사용자와 로그인). 로그인하지 않았으면 401.
+ * 역할마다 계정 표와 가드가 따로다 (회원 users api, 트레이너 trainers trainer, 대표 owners owner).
+ * 각 미들웨어는 그 가드의 토큰만 통과시키고 다른 역할, 관리자 토큰은 로그인하지 않은 것과 같은 401 이다.
+ * 역할 API 는 각 묶음이 만들어 여기서는 테스트 전용 경로에 미들웨어만 건다
+ */
 class RoleMiddlewareTest extends BaseTestCase
 {
     const ROLES = ['user', 'trainer', 'owner'];
@@ -38,6 +44,7 @@ class RoleMiddlewareTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 역할이_다르면_역할_미들웨어가_401을_돌려준다()
     {
+        // 회원과 대표도 표와 가드가 달라 서로의 묶음에서 401 이다. 앱이 401 에 로그인을 풀고 로그인 화면으로 보낸다
         $accounts = [
             'user' => User::factory()->create(),
             'owner' => Owner::factory()->create(),
@@ -61,6 +68,7 @@ class RoleMiddlewareTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너_토큰이_아니면_트레이너_미들웨어가_401을_돌려준다()
     {
+        // 회원, 대표 토큰은 trainer 가드에서 통하지 않는다. 앱이 401 에 로그인을 풀고 로그인 화면으로 보낸다
         foreach ([User::factory()->create(), Owner::factory()->create(), $this->admin] as $account) {
             $this->actingAs($account)
                 ->json('get', '/api/test-role/trainer')
@@ -72,6 +80,7 @@ class RoleMiddlewareTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너_토큰은_회원과_대표_미들웨어가_401을_돌려준다()
     {
+        // id 가 같은 회원이 있어도 트레이너 토큰으로는 그 회원의 API 에 들어가지 않는다 (lock_subject)
         $trainer = Trainer::factory()->create();
         $this->assertEquals($this->user->id, $trainer->id);
         $headers = ['Authorization' => 'Bearer ' . JWTAuth::fromUser($trainer)];
@@ -83,6 +92,7 @@ class RoleMiddlewareTest extends BaseTestCase
                 ->assertJson(['message' => Constants::UNAUTHORIZED_MESSAGE]);
         }
 
+        // 테스트의 로그인(actingAs)으로 trainer 가드에 둔 트레이너도 같다
         $this->actingAs($trainer);
 
         foreach (['user', 'owner'] as $role) {
@@ -93,6 +103,7 @@ class RoleMiddlewareTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표_토큰은_회원과_트레이너_미들웨어가_401을_돌려준다()
     {
+        // id 가 같은 회원, 트레이너가 있어도 대표 토큰으로는 그 계정의 API 에 들어가지 않는다 (lock_subject)
         $owner = Owner::factory()->create();
         $trainer = Trainer::factory()->create();
         $this->assertEquals([$this->user->id, $this->user->id], [$owner->id, $trainer->id]);
@@ -105,6 +116,7 @@ class RoleMiddlewareTest extends BaseTestCase
                 ->assertJson(['message' => Constants::UNAUTHORIZED_MESSAGE]);
         }
 
+        // 같은 id 의 회원, 트레이너, 관리자 토큰도 대표 미들웨어에서 401 이다
         foreach ([$this->user, $trainer, $this->admin] as $account) {
             $this->forgetLogin()
                 ->json('get', '/api/test-role/owner', [], ['Authorization' => 'Bearer ' . JWTAuth::fromUser($account)])
@@ -116,6 +128,7 @@ class RoleMiddlewareTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자_토큰은_역할_미들웨어가_401을_돌려준다()
     {
+        // id 가 같은 회원이 있어도 관리자 토큰으로는 그 회원의 API 에 들어가지 않는다 (lock_subject)
         $this->assertEquals($this->user->id, $this->admin->id);
         $headers = ['Authorization' => 'Bearer ' . JWTAuth::fromUser($this->admin)];
 
@@ -126,6 +139,7 @@ class RoleMiddlewareTest extends BaseTestCase
                 ->assertJson(['message' => Constants::UNAUTHORIZED_MESSAGE]);
         }
 
+        // 테스트의 로그인(actingAs)으로 admin 가드에 둔 관리자도 같다
         $this->actingAs($this->admin, 'admin');
 
         foreach (self::ROLES as $role) {
@@ -187,6 +201,7 @@ class RoleMiddlewareTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 로그인하지_않으면_없는_id_의_경로도_404_가_아니라_401_이다()
     {
+        // 모델 바인딩(SubstituteBindings)보다 로그인 확인이 먼저 돌아야 로그인하지 않은 사람이 id 가 있는지 알 수 없고, 앱이 401 에 로그인을 푼다
         $this->logout();
 
         $uris = [
@@ -204,6 +219,7 @@ class RoleMiddlewareTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 다른_계정_토큰이면_없는_id_의_경로도_404_가_아니라_401_이다()
     {
+        // 역할마다 가드가 따로라 그 가드의 토큰이 아니면 모델 바인딩 전에 401 이다
         $owner = Owner::factory()->create();
         $trainer = Trainer::factory()->create();
 

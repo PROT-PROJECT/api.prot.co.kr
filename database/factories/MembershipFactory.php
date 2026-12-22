@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Models\CenterUser;
 use App\Models\Membership;
 
+// 기본은 오늘 시작한 3개월 회원권이다 (살아 있는 회원권)
 class MembershipFactory extends BaseFactory
 {
     protected $model = Membership::class;
@@ -23,6 +24,7 @@ class MembershipFactory extends BaseFactory
         ];
     }
 
+    // 기간이 끝난 회원권
     public function expired(): static
     {
         return $this->state([
@@ -31,6 +33,7 @@ class MembershipFactory extends BaseFactory
         ]);
     }
 
+    // 시작 전인 회원권 (재등록분)
     public function notStarted(): static
     {
         return $this->state([
@@ -39,6 +42,7 @@ class MembershipFactory extends BaseFactory
         ]);
     }
 
+    // 오늘부터 이 날 수 뒤에 끝나는 회원권 (만료 임박 확인)
     public function endingInDays(int $days): static
     {
         return $this->state([

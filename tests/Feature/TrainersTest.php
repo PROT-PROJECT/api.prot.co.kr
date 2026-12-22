@@ -24,6 +24,10 @@ use Illuminate\Http\UploadedFile;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesTrainers;
 
+/*
+ * 06 트레이너 프로필과 리뷰의 회원 트레이너 전체 탐색, 검색, 검색필터, 등록한 트레이너, 트레이너 프로필과 트레이너 내 프로필.
+ * 2026년 5월 13일(수) 10시를 지금으로 둔다. 회원 이지훈(로그인한 user)은 강남점을 다닌다
+ */
 class TrainersTest extends BaseTestCase
 {
     use CreatesTrainers;
@@ -34,14 +38,19 @@ class TrainersTest extends BaseTestCase
 
     private CenterUser $leeJihoon;
 
+    // 강남점 ACTIVE 와 짐무드 선릉점 ACTIVE, 8년차 재활
     private Trainer $kimMinsu;
 
+    // 강남점 ACTIVE, 5년차 다이어트
     private Trainer $leeJiwon;
 
+    // 강남점 ACTIVE, 4년차 스트레칭/요가, 대표 사진 없음
     private Trainer $dohyun;
 
+    // 강남점 ACTIVE, 가입하고 아직 고치지 않은 프로필
     private Trainer $parkJungho;
 
+    // 강남점 휴직, 강남점 퇴사, 짐무드 선릉점만 ACTIVE, 강남점 ACTIVE 인데 탈퇴한 트레이너
     private Trainer $noSumin;
 
     private Trainer $joHyunwoo;
@@ -94,6 +103,8 @@ class TrainersTest extends BaseTestCase
         return $this->actingAs($this->user)->json('get', "/api/trainers/{$trainer->id}");
     }
 
+
+    // 그 트레이너의 그 시각 예정 수업 (센터와 상관없이 바쁜 시간이다)
     private function createScheduledLesson(Trainer $trainer, string $scheduledStartedAt, ?Center $center = null): Lesson
     {
         $centerUser = $this->createCenterUser(($center ?? $this->gangnam)->id, '정태우');
@@ -110,19 +121,26 @@ class TrainersTest extends BaseTestCase
         return TrainerUser::factory()->byCode()->create(['trainer_id' => $trainer->id, 'center_user_id' => ($centerUser ?? $this->leeJihoon)->id]);
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 트레이너 전체 탐색, 검색, 검색필터, 등록한 트레이너
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_지금_센터에서_활동중인_트레이너_목록을_조회할_수_있다()
     {
+        // 휴직, 퇴사, 다른 센터 트레이너, 탈퇴한 트레이너는 나오지 않는다. 리뷰가 모두 없어 id 순이다
         $response = $this->getTrainers()->assertStatus(200);
 
         $this->assertEquals(['김민수', '이지원', '도현', '박정호'], collect($response->json('data'))->pluck('name')->all());
         $response->assertJsonPath('meta.total', 4);
 
+        // 트레이너에게도 연락처, 트레이너 코드는 내려주지 않는다 (정해야할것 00-19)
         $row = $response->json('data.0');
         $this->assertArrayNotHasKey('contact', $row);
         $this->assertArrayNotHasKey('trainer_code', $row);
         $this->assertArrayNotHasKey('centers', $row);
 
+        // 페이지를 나눈다 (검색필터 "N명 결과 보기" 는 per_page 1 의 meta.total)
         $this->getTrainers(['per_page' => 3, 'page' => 2])->assertStatus(200)->assertJsonPath('data.0.name', '박정호')->assertJsonPath('meta.total', 4);
         $this->getTrainers(['per_page' => 1])->assertStatus(200)->assertJsonCount(1, 'data')->assertJsonPath('meta.total', 4);
     }
@@ -142,8 +160,10 @@ class TrainersTest extends BaseTestCase
     {
         $this->assertEquals(['김민수'], $this->getTrainerNames(['specialties' => [TrainerSpecialty::REHAB]]));
 
+        // 분야를 여러 개 고르면 그중 하나라도 가진 트레이너가 나온다 (분야 칩, 검색필터 전문분야)
         $this->assertEqualsCanonicalizing(['김민수', '도현'], $this->getTrainerNames(['specialties' => [TrainerSpecialty::REHAB, TrainerSpecialty::STRETCHING_YOGA]]));
 
+        // 여러 분야를 가진 트레이너도 그 분야로 나오고, 고른 분야를 여러 개 가져도 한 번만 나온다. 전문분야가 빈 트레이너(박정호)는 어느 분야에도 나오지 않는다
         $this->leeJiwon->trainerProfile->update(['specialties' => [TrainerSpecialty::DIET, TrainerSpecialty::REHAB]]);
         $this->assertEquals(['김민수', '이지원'], $this->getTrainerNames(['specialties' => [TrainerSpecialty::REHAB]]));
         $this->assertEqualsCanonicalizing(['김민수', '이지원'], $this->getTrainerNames(['specialties' => [TrainerSpecialty::DIET, TrainerSpecialty::REHAB]]));
@@ -156,6 +176,7 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_경력_구간으로_트레이너를_거를_수_있다()
     {
+        // 2026년 기준 1년차 2026, 3년차 2024, 7년차 2020 (김민수 8년차 2019, 이지원 5년차, 도현 4년차)
         $this->createTrainer('김다은', [$this->gangnam->id => CenterTrainerStatus::ACTIVE], ['career_started_year' => 2024]);
         $this->createTrainer('김지원', [$this->gangnam->id => CenterTrainerStatus::ACTIVE], ['career_started_year' => 2026]);
         $this->createTrainer('김태성', [$this->gangnam->id => CenterTrainerStatus::ACTIVE], ['career_started_year' => 2020]);
@@ -164,6 +185,7 @@ class TrainersTest extends BaseTestCase
         $this->assertEquals(['이지원', '도현', '김태성'], $this->getTrainerNames(['career_range' => 'four_to_seven']));
         $this->assertEquals(['김민수'], $this->getTrainerNames(['career_range' => 'eight_or_more']));
 
+        // 경력이 빈 트레이너(박정호)는 어느 구간에도 나오지 않는다
         $names = collect(array_keys(TrainerProfile::CAREER_RANGES))->flatMap(fn (string $careerRange) => $this->getTrainerNames(['career_range' => $careerRange]));
         $this->assertNotContains('박정호', $names);
     }
@@ -171,16 +193,21 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_예약_가능_시간으로_트레이너를_거를_수_있다()
     {
+        // 김민수 강남점 수 16:00 ~ 20:00. 오늘 18:00 은 선릉점 수업이 있어 바쁘다 (트레이너는 같은 시각에 두 센터에 있을 수 없다)
         $this->createWeeklyAvailability($this->kimMinsu, $this->gangnam, Weekday::WED, '16:00', '20:00');
         $this->createScheduledLesson($this->kimMinsu, '2026-05-13 18:00:00', $this->seolleung);
+        // 선릉점 가능시간은 강남점 목록에 들지 않는다
         $this->createWeeklyAvailability($this->kimMinsu, $this->seolleung, Weekday::THU, '17:00', '20:00');
+        // 이지원은 오전 칸만 있다. 도현, 박정호는 가능시간이 없다
         $this->createWeeklyAvailability($this->leeJiwon, $this->gangnam, Weekday::THU, '08:00', '12:00');
 
         $rows = collect($this->getTrainers(['start_hour' => 17, 'end_hour' => 21])->assertStatus(200)->json('data'));
 
         $this->assertEquals(['김민수'], $rows->pluck('name')->all());
+        // 17:00 이상 21:00 미만에 시작하는 칸만 있다. 다음 주 수요일(5월 20일)은 7일 밖이다
         $this->assertEquals(['2026-05-13 17:00:00', '2026-05-13 19:00:00'], $rows[0]['next_slots']);
 
+        // 끝 시각 24 는 그날 마지막 칸까지 받는다. 이지원 오전 칸은 6 ~ 12 시 조건에 나온다
         $this->assertEquals(['김민수'], $this->getTrainerNames(['start_hour' => 19, 'end_hour' => 24]));
         $this->assertEquals(['이지원'], $this->getTrainerNames(['start_hour' => 6, 'end_hour' => 12]));
     }
@@ -197,6 +224,7 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_만족_회원_많은순으로_트레이너를_볼_수_있다()
     {
+        // 이지원은 두 회원이 좋아요. 김민수는 같은 회원(이지훈)이 강남점, 선릉점 명부로 여러 번 좋아요라 한 명이고, 아쉬워요와 앱과 이어지지 않은 명부의 좋아요는 세지 않는다
         $parkJiyoung = $this->createCenterUser($this->gangnam->id, '박지영');
         $this->createSatisfactions($this->leeJiwon, $this->leeJihoon, 1, LessonSatisfaction::LIKE);
         $this->createSatisfactions($this->leeJiwon, $parkJiyoung, 1, LessonSatisfaction::LIKE);
@@ -207,6 +235,7 @@ class TrainersTest extends BaseTestCase
         $this->createSatisfactions($this->kimMinsu, CenterUser::factory()->unlinked()->create(['center_id' => $this->gangnam->id]), 2, LessonSatisfaction::LIKE);
         $this->createSatisfactions($this->parkJungho, $this->leeJihoon, 1, LessonSatisfaction::LIKE);
 
+        // 김민수와 박정호는 한 명으로 같아 먼저 가입한 김민수가 앞이다
         $this->assertEquals(['이지원', '김민수', '박정호', '도현'], $this->getTrainerNames());
         $this->assertEquals(['이지원', '김민수', '박정호', '도현'], $this->getTrainerNames(['order_by' => 'satisfied_user_count']));
         $this->getTrainers(['order_by' => 'review_count'])->assertStatus(422)->assertJsonValidationErrors('order_by');
@@ -215,6 +244,8 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_가까운_시간순으로_트레이너를_볼_수_있다()
     {
+        // 도현 오늘 10:30, 이지원 오늘 11:00, 김민수 내일 08:00. 박정호는 예약 가능 칸이 없어 맨 뒤다 (시간 조건이 없으면 칸이 없어도 나온다)
+        // 지금(10:00) 정각에 시작하는 칸은 지난 시각이라 도현 칸은 10:30 에 연다 (HasScheduledTime::isStartPassed)
         $this->createWeeklyAvailability($this->dohyun, $this->gangnam, Weekday::WED, '10:30', '11:30');
         $this->createWeeklyAvailability($this->leeJiwon, $this->gangnam, Weekday::WED, '11:00', '12:00');
         $this->createWeeklyAvailability($this->kimMinsu, $this->gangnam, Weekday::THU, '08:00', '10:00');
@@ -228,16 +259,19 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_등록한_트레이너만_조회할_수_있다()
     {
+        // 김민수(ACTIVE), 노수민(ON_LEAVE)은 나오고 조현우(RESIGNED), 강남점 소속이 없는 정도윤은 나오지 않는다
         $this->link($this->kimMinsu);
         $this->link($this->noSumin);
         $this->link($this->joHyunwoo);
         $this->link($this->jungDoyun);
+        // 다른 회원과만 이어진 트레이너, 선릉점 명부 행과 이어진 트레이너는 나오지 않는다
         $this->link($this->leeJiwon, $this->createCenterUser($this->gangnam->id, '박지영'));
         $seolleungLeeJihoon = CenterUser::factory()->create(['center_id' => $this->seolleung->id, 'user_id' => $this->user->id]);
         $this->link($this->dohyun, $seolleungLeeJihoon);
 
         $this->assertEquals(['김민수', '노수민'], $this->getTrainerNames(['is_mine' => 1]));
 
+        // 검색과 필터를 같이 건다 (등록한 트레이너 화면의 검색 시트, 검색필터 시트)
         $this->assertEquals(['노수민'], $this->getTrainerNames(['is_mine' => 1, 'word' => '노']));
         $this->assertEquals(['김민수'], $this->getTrainerNames(['is_mine' => 1, 'career_range' => 'eight_or_more']));
     }
@@ -245,6 +279,7 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_예약할_수_없는_담당_트레이너의_예약_가능_시각을_볼_수_없다()
     {
+        // 휴직 중인 담당 트레이너 노수민은 등록한 트레이너에 나오지만 예약 옵션이 막혀 있어 예약 가능 시각이 비어 있다 (휴직 전에 등록한 가능시간이 남아 있다)
         $this->link($this->noSumin);
         $this->link($this->kimMinsu);
         $this->createWeeklyAvailability($this->noSumin, $this->gangnam, Weekday::WED, '16:00', '20:00');
@@ -255,6 +290,7 @@ class TrainersTest extends BaseTestCase
         $this->assertEquals([], $rows['노수민']['next_slots']);
         $this->assertEquals(['2026-05-14 17:00:00', '2026-05-14 18:00:00'], $rows['김민수']['next_slots']);
 
+        // 시간 조건을 걸면 빠지고, 가까운 시간순이면 칸이 없는 트레이너처럼 맨 뒤다
         $this->assertEquals(['김민수'], $this->getTrainerNames(['is_mine' => 1, 'start_hour' => 16, 'end_hour' => 21]));
         $this->assertEquals(['김민수', '노수민'], $this->getTrainerNames(['is_mine' => 1, 'order_by' => 'next_slot']));
     }
@@ -262,6 +298,7 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_선택한_헬스장이_없으면_트레이너_목록을_조회할_수_없다()
     {
+        // 지금 센터 명부 행이 없으면 등록한 트레이너를 볼 수 없다. 전체 탐색은 지금 센터만 있으면 된다
         $this->leeJihoon->delete();
         $this->getTrainers(['is_mine' => 1])->assertStatus(403)->assertJsonPath('message', '선택한 헬스장이 없습니다.');
         $this->getTrainers()->assertStatus(200);
@@ -273,6 +310,7 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_회원_트레이너_목록_API를_쓸_수_없다()
     {
+        // 트레이너 토큰은 회원 경로의 api 가드, 대표 경로의 owner 가드에서 통하지 않아 401 이다
         $this->actingAs($this->kimMinsu)->json('get', '/api/trainers')
             ->assertStatus(401);
     }
@@ -282,9 +320,11 @@ class TrainersTest extends BaseTestCase
     {
         $rows = collect($this->getTrainers()->assertStatus(200)->json('data'))->keyBy('name');
 
+        // 2026년에 시작한 해 2019 는 8년차 (카드 "8년차"). 경력이 비면 null
         $this->assertEquals([2019, 8], [$rows['김민수']['trainer_profile']['career_started_year'], $rows['김민수']['trainer_profile']['career_years']]);
         $this->assertNull($rows['박정호']['trainer_profile']['career_years']);
 
+        // 해가 바뀌면 1 는다
         $this->travelTo(Carbon::parse('2027-01-01 09:00:00'));
         $this->getTrainer($this->kimMinsu)->assertStatus(200)->assertJsonPath('data.trainer_profile.career_years', 9);
     }
@@ -301,10 +341,12 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_만족한_회원_수를_조회할_수_있다()
     {
+        // 도현: 이지훈이 두 번, 박지영이 한 번 좋아요, 최우진이 아쉬워요. 만족한 회원 2명
         $parkJiyoung = $this->createCenterUser($this->gangnam->id, '박지영');
         $this->createSatisfactions($this->dohyun, $this->leeJihoon, 2, LessonSatisfaction::LIKE);
         $this->createSatisfactions($this->dohyun, $parkJiyoung, 1, LessonSatisfaction::LIKE);
         $this->createSatisfactions($this->dohyun, $this->createCenterUser($this->gangnam->id, '최우진'), 1, LessonSatisfaction::DISLIKE);
+        // 이지원: 아쉬워요만 있다
         $this->createSatisfactions($this->leeJiwon, $this->leeJihoon, 1, LessonSatisfaction::DISLIKE);
 
         $rows = collect($this->getTrainers()->assertStatus(200)->json('data'))->keyBy('name');
@@ -312,12 +354,14 @@ class TrainersTest extends BaseTestCase
         $this->assertEquals([2, 0, 0], [$rows['도현']['satisfied_user_count'], $rows['이지원']['satisfied_user_count'], $rows['박정호']['satisfied_user_count']]);
         $this->assertArrayNotHasKey('review_count', $rows['도현']);
 
+        // 상세도 같은 값이다
         $this->getTrainer($this->dohyun)->assertStatus(200)->assertJsonPath('data.satisfied_user_count', 2);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_예약_가능_시각을_조회할_수_있다()
     {
+        // 김민수 강남점 수 ~ 금 08:00 ~ 12:00. 오늘 08:00, 09:00 은 지났고 10:00 은 지금 정각이라 지난 시각이다. 내일 08:00 은 다른 회원 대기 신청이 막는다
         foreach ([Weekday::WED, Weekday::THU, Weekday::FRI] as $day) {
             $this->createWeeklyAvailability($this->kimMinsu, $this->gangnam, $day, '08:00', '12:00');
         }
@@ -332,6 +376,7 @@ class TrainersTest extends BaseTestCase
         $this->assertEquals(['2026-05-13 11:00:00', '2026-05-14 09:00:00', '2026-05-14 10:00:00'], $rows['김민수']['next_slots']);
         $this->assertEquals([], $rows['이지원']['next_slots']);
 
+        // 상세에는 예약 가능 시각이 없다 (07 시간표보기가 따로 있다)
         $this->assertArrayNotHasKey('next_slots', $this->getTrainer($this->kimMinsu)->assertStatus(200)->json('data'));
     }
 
@@ -348,6 +393,10 @@ class TrainersTest extends BaseTestCase
         $this->assertNull($rows['도현']['img']);
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 트레이너 프로필
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_트레이너_프로필을_조회할_수_있다()
     {
@@ -359,10 +408,12 @@ class TrainersTest extends BaseTestCase
             ->assertJsonCount(2, 'data.centers')
             ->assertJsonMissingPath('data.contact');
 
+        // 휴직 중이어도 내 명부 행과 이어진 담당 트레이너는 볼 수 있다
         $this->getTrainer($this->noSumin)->assertStatus(403)->assertJsonPath('message', '이 헬스장의 트레이너가 아닙니다.');
         $this->link($this->noSumin);
         $this->getTrainer($this->noSumin)->assertStatus(200)->assertJsonPath('data.name', '노수민');
 
+        // 명부 행이 없어도 지금 센터 활동중 트레이너는 본다 (트레이너 목록과 같은 기준). 이어진 휴직 트레이너는 명부 행으로 찾아서 보이지 않는다
         $this->leeJihoon->delete();
         $this->getTrainer($this->kimMinsu)->assertStatus(200);
         $this->getTrainer($this->noSumin)->assertStatus(403)->assertJsonPath('message', '이 헬스장의 트레이너가 아닙니다.');
@@ -371,14 +422,17 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_다른_센터_트레이너_프로필을_조회할_수_없다()
     {
+        // 다른 센터 트레이너, 이어지지 않은 휴직 트레이너, 이어졌지만 퇴사한 트레이너
         $this->link($this->joHyunwoo);
 
         foreach ([$this->jungDoyun, $this->noSumin, $this->joHyunwoo] as $trainer) {
             $this->getTrainer($trainer)->assertStatus(403)->assertJsonPath('message', '이 헬스장의 트레이너가 아닙니다.');
         }
 
+        // 경로의 id 는 트레이너 표의 id 라 트레이너가 아닌 계정(회원)은 찾지 못한다
         $this->actingAs($this->user)->json('get', '/api/trainers/' . (Trainer::withTrashed()->max('id') + 1))->assertStatus(404);
 
+        // 지금 센터가 없으면 먼저 막는다
         $this->user->update(['center_id' => null]);
         $this->getTrainer($this->kimMinsu)->assertStatus(403)->assertJsonPath('message', '선택한 헬스장이 없습니다.');
     }
@@ -392,6 +446,7 @@ class TrainersTest extends BaseTestCase
 
         $certificates = $this->getTrainer($this->kimMinsu)->assertStatus(200)->json('data.trainer_profile.certificates');
 
+        // 취득연도 내림차순
         $this->assertEquals([['NSCA-CSCS', 'NSCA', 2019, null], ['생활스포츠지도사 2급', '문화체육관광부', 2018, true]], collect($certificates)->map(fn (array $certificate) => [
             $certificate['name'], $certificate['issuer'], $certificate['acquired_year'], $certificate['verified_at'] === null ? null : true,
         ])->all());
@@ -400,12 +455,14 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_소속_센터를_조회할_수_있다()
     {
+        // 김민수가 퇴사한 센터는 나오지 않는다
         $yeoksam = Center::factory()->create(['name' => '스트롱핏 역삼점']);
         CenterTrainer::factory()->resigned()->create(['center_id' => $yeoksam->id, 'trainer_id' => $this->kimMinsu->id]);
         $this->kimMinsu->centerTrainers()->where('center_id', $this->gangnam->id)->update(['joined_on' => '2020-03-02']);
 
         $centers = collect($this->getTrainer($this->kimMinsu)->assertStatus(200)->json('data.centers'))->keyBy('center.name');
 
+        // 회원이 보면 회원의 지금 센터 행만 is_current 1 이다
         $this->assertEquals(['스트롱핏 강남점', '짐무드 선릉점'], $centers->keys()->sort()->values()->all());
         $this->assertEquals([1, '2020-03-02'], [$centers['스트롱핏 강남점']['is_current'], $centers['스트롱핏 강남점']['joined_on']]);
         $this->assertEquals(0, $centers['짐무드 선릉점']['is_current']);
@@ -426,13 +483,19 @@ class TrainersTest extends BaseTestCase
 
         $photos = $this->getTrainer($this->kimMinsu)->assertStatus(200)->json('data.trainer_profile.photo_imgs');
 
+        // 올린 순서 (사진 카드 "1 / 2")
         $this->assertEquals(['first.jpg', 'second.jpg'], collect($photos)->pluck('name')->all());
         $this->getTrainer($this->dohyun)->assertStatus(200)->assertJsonPath('data.trainer_profile.photo_imgs', []);
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 트레이너 내 프로필
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_내_프로필을_조회할_수_있다()
     {
+        // 지금 센터를 선릉점으로 둔 김민수. centers 의 is_current 는 트레이너의 지금 센터 기준이다
         $this->kimMinsu->update(['center_id' => $this->seolleung->id]);
         $this->createSatisfactions($this->kimMinsu, $this->leeJihoon, 2, LessonSatisfaction::LIKE);
 
@@ -444,6 +507,7 @@ class TrainersTest extends BaseTestCase
         $centers = collect($response->json('data.centers'))->keyBy('center.name');
         $this->assertEquals([0, 1], [$centers['스트롱핏 강남점']['is_current'], $centers['짐무드 선릉점']['is_current']]);
 
+        // 근무 센터가 없는 트레이너(가입 직후)도 연다
         $newTrainer = Trainer::factory()->create();
         $this->actingAs($newTrainer)->json('get', '/api/trainer/profile')->assertStatus(200)
             ->assertJsonPath('data.centers', [])
@@ -453,6 +517,7 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_트레이너_프로필_API를_쓸_수_없다()
     {
+        // 회원, 대표 토큰은 trainer 가드에서 통하지 않아 401 이다 (TrainerMiddleware)
         $this->actingAs($this->user)->json('get', '/api/trainer/profile')
             ->assertStatus(401)
             ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);

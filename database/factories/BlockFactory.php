@@ -6,6 +6,7 @@ use App\Models\Block;
 use App\Models\Trainer;
 use App\Models\User;
 
+// 회원이 트레이너를 차단한 행
 class BlockFactory extends BaseFactory
 {
     protected $model = Block::class;

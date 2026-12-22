@@ -9,6 +9,7 @@ class Mail
 {
     private $builder;
 
+    // 발송 실패 로그에 남길 수신자 (PendingMail 에서는 꺼낼 수 없어 따로 들고 있는다)
     private $to;
     private $cc;
     private $bcc;
@@ -50,6 +51,7 @@ class Mail
             $this->builder->send($mailable);
             return Result::success();
         } catch (\Exception $e) {
+            // 어떤 메일이 누구에게 안 나갔는지 로그만 보고 알 수 있어야 다시 보낼 수 있다
             Log::error('메일 전송 실패', [
                 'mail' => class_basename($mailable),
                 'to' => $this->to,

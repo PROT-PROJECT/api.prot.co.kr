@@ -6,6 +6,7 @@ use App\Models\Center;
 use App\Models\CenterUser;
 use App\Models\User;
 
+// 기본은 앱 계정과 이어진 명부 행이다. 이름과 휴대폰은 이어진 계정 값을 따른다
 class CenterUserFactory extends BaseFactory
 {
     protected $model = CenterUser::class;
@@ -23,6 +24,7 @@ class CenterUserFactory extends BaseFactory
         ];
     }
 
+    // 대표가 추가해 앱 계정과 이어지지 않은 행 (대표 웹 연동필요)
     public function unlinked(): static
     {
         return $this->state([

@@ -6,10 +6,17 @@ use App\Enums\AccountStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
+/*
+ * 관리자가 이용을 정지할 수 있는 계정 (회원 User, 트레이너 Trainer. 사용자 지시 12-14, 정해야할것 관리자-6).
+ * 정지하면 쓰던 토큰이 끊기고(UserMiddleware, TrainerMiddleware) 로그인, 계정 복구, 같은 번호의 재가입이 막힌다 (AuthenticatesByContact).
+ * 탈퇴한 계정도 정지할 수 있고, 정지된 계정이 탈퇴해도 정지는 이어진다. 개인정보를 지울 때 재가입을 막을 휴대폰 번호만 남긴다 (ErasesPersonalInfo).
+ * 대표 계정은 정지하면 센터 운영이 멈춰 두지 않는다
+ */
 trait SuspendsAccount
 {
     const SUSPENDED_MESSAGE = '이용이 정지된 계정입니다.';
 
+    // 이 휴대폰의 계정이 정지되었는지. 탈퇴한 계정도 본다 (탈퇴하고 다시 가입해 정지를 피하지 못하게 한다)
     public static function isContactSuspended(string $contact): bool
     {
         return static::withTrashed()->where('contact', $contact)->whereNotNull('suspended_at')->exists();
@@ -25,6 +32,7 @@ trait SuspendsAccount
         $query->whereNull($query->qualifyColumn('suspended_at'));
     }
 
+    // 관리자 계정 목록의 상태 탭 (AccountStatus)
     public function scopeWhereAdminStatus(Builder $query, string $status): void
     {
         match ($status) {
@@ -34,8 +42,13 @@ trait SuspendsAccount
         };
     }
 
+    /*
+     * 이용을 정지하거나 정지를 해제한다. 바꿀 수 없으면 그 문구를 돌려준다.
+     * 정지는 휴대폰 번호로 막으므로(isContactSuspended) 같은 번호의 계정을 모두 바꾼다. 탈퇴하고 다시 가입한 사람의 예전 계정을 정지했는데 새 계정이 활동 중으로 남지 않게 한다
+     */
     public function changeSuspension(bool $isSuspended): ?string
     {
+        // 휴대폰 번호는 정지하지 않은 계정의 개인정보를 지울 때만 비어서, 해제할 정지도 없다
         if ($this->contact === null) {
             return $isSuspended ? '개인정보를 지운 계정은 정지할 수 없습니다.' : null;
         }
@@ -47,12 +60,14 @@ trait SuspendsAccount
         return null;
     }
 
+    // 정지한 기기로 푸시가 가지 않게 기기 토큰도 지운다 (해제한 뒤 다시 로그인하면 앱이 다시 등록한다). 이미 정지한 계정은 처음 정지한 시각을 남긴다
     private function suspend(): void
     {
         $this->update(['suspended_at' => $this->suspended_at ?? now()->format('Y-m-d H:i:s')]);
         $this->pushTokens()->delete();
     }
 
+    // 개인정보를 다 지운 계정은 재가입을 막으려고 남겨 둔 휴대폰 번호도 지운다. 아직 다 지우지 않은 계정은 accounts:erase-withdrawn 이 다음에 지운다
     private function releaseSuspension(): void
     {
         $this->update(['suspended_at' => null, ...($this->personal_info_erased_at !== null ? ['contact' => null] : [])]);

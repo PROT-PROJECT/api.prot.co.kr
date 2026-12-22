@@ -25,6 +25,10 @@ use Tests\BaseTestCase;
 use Tests\Concerns\CreatesSubscriptions;
 use Tests\Concerns\CreatesTrainers;
 
+/*
+ * 관리자 웹의 센터 이용요금: 월 금액과 결제 없이 이용, 해지 접수, 이용요금 결제 목록과 환불 (고객 답 12-14, 설계서 17 이용요금.md).
+ * 2027년 1월 5일(화) 15시가 지금이다
+ */
 class AdminSubscriptionsTest extends BaseTestCase
 {
     use CreatesSubscriptions, CreatesTrainers;
@@ -37,6 +41,7 @@ class AdminSubscriptionsTest extends BaseTestCase
         Carbon::setTestNow('2027-01-05 15:00:00');
     }
 
+    // 관리자 센터 수정. 화면처럼 센터 정보를 모두 보내고 $terms 에 바꿀 이용요금 값을 더한다
     private function updateCenter(CenterSubscription $subscription, array $terms)
     {
         $center = $subscription->center;
@@ -82,10 +87,15 @@ class AdminSubscriptionsTest extends BaseTestCase
         ]);
     }
 
+    // 결제됐는지 확인하고 있는 결제
     private function createConfirmingPayment(CenterSubscription $subscription): SubscriptionPayment
     {
         return $this->createPayment($subscription, ['status' => SubscriptionPaymentStatus::CONFIRMING, 'paid_at' => null, 'toss_payment_key' => null]);
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 월 금액
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 처음_금액을_넣으면_대표가_결제할_수_있고_문자를_한_번_보낸다()
@@ -103,6 +113,7 @@ class AdminSubscriptionsTest extends BaseTestCase
         $messages = [['01011112222', '[PROT] 스트롱핏 강남점의 이용요금이 월 159,000원(부가세 별도)으로 등록되었습니다. 대표 웹 설정의 요금 결제에서 카드를 등록해주세요.']];
         $this->assertSame($messages, $this->sms->sentMessages);
 
+        // 같은 금액을 다시 저장하거나 금액을 보내지 않고 센터 정보만 저장하면 아무것도 바뀌지 않는다
         $this->updateCenter($subscription, ['monthly_price' => 159000, 'is_exempt' => 0])->assertStatus(200);
         $this->updateCenter($subscription, ['name' => '스트롱핏 강남 본점'])->assertStatus(200)->assertJsonPath('data.name', '스트롱핏 강남 본점');
         $this->assertSame($messages, $this->sms->sentMessages);
@@ -128,6 +139,7 @@ class AdminSubscriptionsTest extends BaseTestCase
     {
         $subscription = $this->createActiveSubscription('2026-12-20');
 
+        // 30일 뒤가 2월 4일이라 1월 20일은 지금 금액으로, 2월 20일부터 바꾼 금액으로 결제한다
         $this->updateCenter($subscription, ['monthly_price' => 199000])->assertStatus(200)
             ->assertJsonPath('data.subscription.monthly_price', 159000)
             ->assertJsonPath('data.subscription.scheduled_monthly_price', 199000)
@@ -135,6 +147,7 @@ class AdminSubscriptionsTest extends BaseTestCase
             ->assertJsonPath('data.subscription.scheduled_price_on', '2027-02-20');
         $this->assertSame([['01011112222', '[PROT] 스트롱핏 강남점의 이용요금이 2027년 2월 20일 결제부터 월 199,000원(부가세 별도)으로 변경됩니다.']], $this->sms->sentMessages);
 
+        // 예약한 금액을 다시 저장하면 적용일이 밀리지 않고 문자도 가지 않는다
         $this->runChargesOn('2027-01-20');
         Carbon::setTestNow('2027-01-25 15:00:00');
         $this->updateCenter($subscription, ['monthly_price' => 199000])->assertStatus(200)->assertJsonPath('data.subscription.scheduled_price_on', '2027-02-20');
@@ -171,9 +184,11 @@ class AdminSubscriptionsTest extends BaseTestCase
             $this->updateCenter($subscription, ['is_exempt' => $isExempt])->assertStatus(422)->assertJsonValidationErrors('is_exempt');
         }
 
+        // 결제하고 있는 센터의 금액은 비울 수 없다
         $this->updateCenter($subscription, ['name' => '이름도 변경', 'monthly_price' => null])
             ->assertStatus(403)->assertJsonPath('message', CenterSubscription::PRICE_NOT_EMPTIABLE_MESSAGE);
 
+        // 결제 결과를 확인하는 동안에는 바꾸지 않는다
         $this->createConfirmingPayment($subscription);
         foreach ([['monthly_price' => 199000], ['is_exempt' => 1]] as $terms) {
             $this->updateCenter($subscription, ['name' => '이름도 변경', ...$terms])
@@ -184,6 +199,7 @@ class AdminSubscriptionsTest extends BaseTestCase
         $this->assertSame([159000, null, 0], [$subscription->fresh()->monthly_price, $subscription->fresh()->scheduled_monthly_price, $subscription->fresh()->is_exempt]);
         $this->assertSame([], $this->sms->sentMessages);
 
+        // 이용요금이 그대로면 확인 중이어도 센터 정보는 저장한다
         $this->updateCenter($subscription, ['name' => '이름만 변경', 'monthly_price' => 159000, 'is_exempt' => 0])->assertStatus(200)->assertJsonPath('data.name', '이름만 변경');
     }
 
@@ -200,6 +216,10 @@ class AdminSubscriptionsTest extends BaseTestCase
         $this->updateCenter($subscription, ['monthly_price' => null, 'is_exempt' => 1])->assertStatus(200)->assertJsonPath('data.subscription.is_billing_enabled', 0);
         $this->assertTrue($subscription->center->fresh()->isUsable());
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 결제 없이 이용
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 결제_없이_이용하는_센터에_금액을_넣어도_이용이_끊기지_않고_첫_결제를_마치면_정기결제로_바뀐다()
@@ -238,10 +258,13 @@ class AdminSubscriptionsTest extends BaseTestCase
             [null, null, null, null, null, null, null],
             [$subscription->billing_key, $subscription->card_company, $subscription->card_number, $subscription->billing_day, $subscription->period_started_on, $subscription->period_ended_on, $subscription->next_charge_on],
         );
+        // 예약해둔 금액은 지금 금액이 된다
         $this->assertSame([199000, null, null], [$subscription->monthly_price, $subscription->scheduled_monthly_price, $subscription->scheduled_price_on]);
         $this->assertSame(['billing-key-1'], $this->getDeletedBillingKeys());
+        // 이용이 이어져 회원에게 알릴 것이 없다
         $this->assertSame(0, Notification::query()->count());
 
+        // 그 사이 결제일이 지나도 결제하지 않는다
         $this->runChargesOn('2027-02-20');
         $this->assertSame(0, $this->countTossCharges());
 
@@ -265,7 +288,9 @@ class AdminSubscriptionsTest extends BaseTestCase
 
         $this->updateCenter($subscription, ['is_exempt' => 0])->assertStatus(200)->assertJsonPath('data.is_usable', 0);
 
+        // 트레이너앱 홈은 지금 센터가 이용할 수 없으면 다른 센터로 바꿀 수 없어 옮긴다. 옮길 센터가 없으면 그대로 두어 대표가 결제하면 원래 센터로 일한다
         $this->assertSame([$usableCenter->id, $center->id], [(int) $movingTrainer->fresh()->center_id, (int) $stayingTrainer->fresh()->center_id]);
+        // 대표가 곧 결제할 수 있어 예약 신청은 반려하지 않고 회원과 트레이너에게 알리지도 않는다
         $this->assertSame(PtBookingStatus::PENDING, $ptBooking->fresh()->status);
         $this->assertSame(0, Notification::query()->count());
     }
@@ -303,6 +328,7 @@ class AdminSubscriptionsTest extends BaseTestCase
         $this->assertNotNull($notice->fresh()->pushed_at);
     }
 
+    // 관리자가 화면을 연 뒤 대표가 첫 결제를 마쳤다. 금액만 바꿔 저장해도 시작한 구독이 사라지지 않는다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 보내지_않은_값은_저장하는_때의_값을_그대로_둔다()
     {
@@ -322,6 +348,10 @@ class AdminSubscriptionsTest extends BaseTestCase
             ->assertJsonPath('data.subscription.monthly_price', 159000)
             ->assertJsonPath('data.subscription.scheduled_price_on', '2027-02-05');
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 해지 접수
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자가_접수한_해지는_대표의_해지_신청과_같다()
@@ -357,6 +387,10 @@ class AdminSubscriptionsTest extends BaseTestCase
         }
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 센터 목록과 삭제
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 센터_목록을_구독_상태와_결제_없이_이용으로_거른다()
     {
@@ -369,6 +403,7 @@ class AdminSubscriptionsTest extends BaseTestCase
 
         $this->assertSame(['결제 없이 이용하는 센터', '도입 대기 센터', '이용 중 센터'], $getNames(null));
         $this->assertSame(['이용 중 센터'], $getNames(SubscriptionStatus::ACTIVE));
+        // 결제 없이 이용하는 센터도 상태 값은 PENDING 이지만 도입 대기가 아니다
         $this->assertSame(['도입 대기 센터'], $getNames(SubscriptionStatus::PENDING));
         $this->assertSame(['결제 없이 이용하는 센터'], $getNames(CenterSubscription::EXEMPT_FILTER));
         $this->assertSame([], $getNames(SubscriptionStatus::ENDED));
@@ -397,11 +432,13 @@ class AdminSubscriptionsTest extends BaseTestCase
 
         $this->assertSame([0, 0], [Center::onlyTrashed()->count(), Owner::onlyTrashed()->count()]);
 
+        // 결제 없이 이용하는 센터와 그 대표는 지금처럼 삭제한다
         $this->json('delete', '/api/admin/centers', ['ids' => [$exempt->id]])->assertStatus(200);
         $this->json('delete', '/api/admin/owners', ['ids' => [$exempt->owner_id]])->assertStatus(200);
         $this->assertSame([1, 1], [Center::onlyTrashed()->count(), Owner::onlyTrashed()->count()]);
     }
 
+    // 첫 결제가 거절돼 카드만 남은 센터를 지운다. 지우는 사이 대표가 보낸 결제가 뒤이어 처리돼도 지운 센터는 결제하지 않는다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 결제하지_않은_센터를_삭제하면_등록한_카드를_지우고_더_결제하지_않는다()
     {
@@ -415,6 +452,7 @@ class AdminSubscriptionsTest extends BaseTestCase
         $this->assertSame(CenterSubscription::PRICE_REQUIRED_MESSAGE, app(SubscriptionBilling::class)->chargeNow($subscription->id, ['amount' => 174900, 'billing_day' => 5]));
     }
 
+    // 로그인할 수 없는 대표의 카드로 결제하거나 카드를 남겨두지 않는다. 지점이 여러 개면 모두 지운다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 결제하지_않은_대표를_탈퇴_처리하면_등록한_카드를_지우고_더_결제하지_않는다()
     {
@@ -436,6 +474,10 @@ class AdminSubscriptionsTest extends BaseTestCase
         $this->assertSame(['billing-key-3', 159000], [$other->fresh()->billing_key, $other->fresh()->monthly_price]);
         $this->assertSame(0, $this->countTossCharges());
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 이용요금 결제 목록과 환불
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 이용요금_결제를_상태와_센터와_날짜로_거르고_상세를_조회한다()
@@ -468,6 +510,7 @@ class AdminSubscriptionsTest extends BaseTestCase
             ->assertJsonPath('data.center.name', '짐무드 역삼점')
             ->assertJsonMissingPath('data.toss_payment_key');
 
+        // 지운 센터의 결제도 센터 이름이 보인다
         $otherSubscription->center->delete();
         $this->json('get', "/api/admin/subscription-payments/{$failed->id}")->assertStatus(200)->assertJsonPath('data.center.name', '짐무드 역삼점');
     }

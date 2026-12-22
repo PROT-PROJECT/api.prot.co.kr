@@ -12,6 +12,10 @@ use App\Models\Trainer;
 use App\Models\TrainerUser;
 use Tests\BaseTestCase;
 
+/*
+ * UserStatus (00 구조.md, 11 계산 기준). EXPIRED, EXPIRING, DORMANT(대표), NEW(트레이너), ACTIVE 순으로 먼저 맞는 값이다.
+ * 마지막 방문은 마지막 체크인 날(04 CheckIn checked_in_on)이고, 체크인이 없으면 가입일(joined_on)이다
+ */
 class UserStatusTest extends BaseTestCase
 {
     private Trainer $trainer;
@@ -49,6 +53,7 @@ class UserStatusTest extends BaseTestCase
         Membership::factory()->for($refunded)->refunded()->create();
         PtTicket::factory()->for($refunded)->refunded()->create();
 
+        // 12회를 모두 완료한 12회 이용권 (대표 회원 표 "12/12 완료")
         $exhausted = $this->createCenterUser();
         $ticket = PtTicket::factory()->for($exhausted)->create(['lesson_count' => 12]);
         Lesson::factory()->for($ticket)->completed()->count(12)->create();
@@ -82,6 +87,7 @@ class UserStatusTest extends BaseTestCase
         Membership::factory()->for($renewed)->endingInDays(3)->create();
         Membership::factory()->for($renewed)->notStarted()->create();
 
+        // 환불한 재등록분은 넣지 않는다
         $refundedRenewal = $this->createCenterUser();
         Membership::factory()->for($refundedRenewal)->endingInDays(3)->create();
         Membership::factory()->for($refundedRenewal)->notStarted()->refunded()->create();
@@ -106,6 +112,7 @@ class UserStatusTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표_기준_체크인이_있으면_가입일_대신_마지막_체크인_날로_휴면을_본다()
     {
+        // 100일 전 가입. 마지막 체크인이 14일 전이면 휴면, 13일 전이면 이용중이다
         $checkedInFourteenDaysAgo = $this->createCenterUser(100);
         Membership::factory()->for($checkedInFourteenDaysAgo)->create();
         CheckIn::factory()->for($checkedInFourteenDaysAgo)->daysAgo(30)->create();
@@ -115,6 +122,7 @@ class UserStatusTest extends BaseTestCase
         Membership::factory()->for($checkedInThirteenDaysAgo)->create();
         CheckIn::factory()->for($checkedInThirteenDaysAgo)->daysAgo(13)->create();
 
+        // 오늘 체크인하고 퇴장하지 않았다
         $checkedInToday = $this->createCenterUser(100);
         PtTicket::factory()->for($checkedInToday)->create();
         CheckIn::factory()->for($checkedInToday)->create();
@@ -123,6 +131,7 @@ class UserStatusTest extends BaseTestCase
         $this->assertEquals(UserStatus::ACTIVE, $checkedInThirteenDaysAgo->getUserStatus());
         $this->assertEquals(UserStatus::ACTIVE, $checkedInToday->getUserStatus());
 
+        // 목록 거르기와 같이 읽은 값도 같은 기준이다
         $this->assertEquals([$checkedInFourteenDaysAgo->id], CenterUser::query()->whereUserStatus(UserStatus::DORMANT)->pluck('id')->all());
         $this->assertEquals(
             [$checkedInThirteenDaysAgo->id, $checkedInToday->id],
@@ -149,6 +158,7 @@ class UserStatusTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표_기준에는_신규가_나오지_않는다()
     {
+        // 오늘 가입하고 트레이너와 오늘 이어져 완료 수업이 없어도 대표 기준은 이용중이다
         $centerUser = $this->createCenterUser();
         $ticket = PtTicket::factory()->for($centerUser)->create(['trainer_id' => $this->trainer->id]);
         Lesson::factory()->for($ticket)->create();
@@ -198,12 +208,14 @@ class UserStatusTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너_기준에는_휴면이_나오지_않고_만료와_만료_임박은_대표_기준과_같다()
     {
+        // 14일 넘게 방문하지 않아도 트레이너 기준은 이용중이다
         $dormant = $this->createCenterUser(30);
         Membership::factory()->for($dormant)->create();
         $dormantConnection = $this->connectTrainer($dormant);
 
         $expiring = $this->createCenterUser();
         Membership::factory()->for($expiring)->endingInDays(3)->create();
+        // 신규 조건도 맞지만 만료 임박을 먼저 본다
         $expiringConnection = $this->connectTrainer($expiring, 0);
 
         $expired = $this->createCenterUser();
@@ -239,6 +251,7 @@ class UserStatusTest extends BaseTestCase
             $filtered = CenterUser::query()->whereUserStatus($status)->withUserStatusValues()->get();
 
             $this->assertEquals([$centerUserId], $filtered->pluck('id')->all(), $status);
+            // 같이 읽은 값으로 계산해도, 따로 계산해도 거른 값과 같다
             $this->assertEquals($status, $filtered->first()->getUserStatus());
             $this->assertEquals($status, CenterUser::find($centerUserId)->getUserStatus());
         }

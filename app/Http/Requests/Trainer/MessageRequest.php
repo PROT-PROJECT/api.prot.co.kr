@@ -7,6 +7,7 @@ use App\Http\Requests\BaseFormRequest;
 use App\Http\Requests\MessageRequest as UserMessageRequest;
 use Illuminate\Validation\Rule;
 
+// 트레이너 메시지 목록과 보내기. 글, 카메라 사진, 첨부 파일을 받는다 (정해야할것 12-F)
 class MessageRequest extends BaseFormRequest
 {
     public function index()

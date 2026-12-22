@@ -14,6 +14,10 @@ use App\Models\User;
 use Carbon\Carbon;
 use Database\Seeders\TestSeeder;
 
+/*
+ * TestSeeder 가 만든 05 상담 신청 화면 값. SeedersTest(시더를 돌리는 날)와 TestSeederDatesTest(요일, 달의 처음과 끝, 새벽, 자정 직후, 밤)가 같이 쓴다.
+ * 캘린더 Figma 칸을 시더를 돌린 주의 월요일, 목요일로 옮겨서 돌린 요일에 따라 그 방문이 지났거나 앞으로다
+ */
 trait AssertsSeededConsultationScreens
 {
     private function getConsultationOwner(): Owner
@@ -31,6 +35,7 @@ trait AssertsSeededConsultationScreens
         return User::query()->findOrFail(CenterUser::query()->where('name', $name)->firstOrFail()->user_id);
     }
 
+    // 대표 분류 탭 건수 (전체 12, 미응답 2, 회원권등록 4, PT 등록 8)
     protected function assertGangnamConsultationCounts(): void
     {
         $data = $this->actingAs($this->getConsultationOwner())->json('get', '/api/owner/consultations/counts')->assertStatus(200)->json('data');
@@ -42,6 +47,7 @@ trait AssertsSeededConsultationScreens
         ], $data);
     }
 
+    // 대시보드 상담 카드 5행 (목록 첫 5행과 같다). 신청 시각은 30분 전, 2시간 전, 3시간 전, 어제, 어제다
     protected function assertConsultationDashboardRows(): void
     {
         $response = $this->actingAs($this->getConsultationOwner())->json('get', '/api/owner/consultations', ['per_page' => 5])->assertStatus(200);
@@ -52,6 +58,7 @@ trait AssertsSeededConsultationScreens
             collect(TestSeeder::CONSULTATION_DASHBOARD_ROWS)->map(fn (array $row) => [$row[0], $row[1], $row[2], $row[3]])->all(),
             $rows->map(fn (array $row) => [$row['center_user']['name'], $row['description'], $row['purpose'], $row['status']])->all()
         );
+        // created_at 은 UTC ISO 글자로 내려간다
         $createdAts = $rows->map(fn (array $row) => Carbon::parse($row['created_at'])->timezone(config('app.timezone')));
         $this->assertEquals(
             collect(TestSeeder::getConsultationDashboardCreatedAts())->map(fn (Carbon $createdAt) => $createdAt->format('Y-m-d H:i:s'))->all(),
@@ -64,6 +71,10 @@ trait AssertsSeededConsultationScreens
         );
     }
 
+    /*
+     * 캘린더 이번 주: Figma 칸(정태우 회원권등록 월요일 08:00, 11:00, 14:00, 목요일 10:00 수락)이 있고, 시간 칸을 차지하는 미응답, 수락만 방문 순서로 나온다.
+     * 그 밖의 칸은 이번 주에 든 대시보드 카드 행의 방문이다 (돌린 요일에 따라 다르다)
+     */
     protected function assertConsultationCalendarThisWeek(): void
     {
         $monday = Weekday::getMonday(today());
@@ -84,6 +95,10 @@ trait AssertsSeededConsultationScreens
         );
     }
 
+    /*
+     * 신청, 처리 시각은 시더를 돌린 시각보다 앞이고 신청은 방문보다 앞, 방문은 신청 7일 안이다. 처리는 신청 뒤이고 수락은 방문 전이다.
+     * 강남점 미응답 상담은 수락해 볼 수 있게 지금 이후이고, 시간 칸을 차지하는 미응답, 수락 상담은 같은 센터 같은 시에 겹치지 않는다
+     */
     protected function assertSeededConsultationTimes(): void
     {
         $now = now()->format('Y-m-d H:i:s');
@@ -119,6 +134,10 @@ trait AssertsSeededConsultationScreens
         $this->assertEquals($occupiedSlots->count(), $occupiedSlots->unique()->count());
     }
 
+    /*
+     * 상담이 없는 회원 이지훈은 회원앱에서 바로 신청할 수 있다. 내일 미응답 상담(김민지 11:00, 이도윤 14:00)의 시는 빠지고 반려된 최유진 상담의 시는 다시 고를 수 있다.
+     * 내일이 공휴일이면 상담 휴무(공휴일 줄 처음 값)라 시가 없다
+     */
     protected function assertLeeJihoonConsultationTimes(): void
     {
         $leeJihoon = $this->getConsultationUser('이지훈');
@@ -138,6 +157,7 @@ trait AssertsSeededConsultationScreens
             $this->assertContains(TestSeeder::REJECTED_CONSULTATION_TIME, $tomorrowHours);
         }
 
+        // 신청은 데이터를 바꿔 마지막에 한다
         $firstOpenDay = $days->first(fn (array $day) => $day['hours'] !== []);
         $this->json('post', '/api/consultations', [
             'purpose' => ConsultationPurpose::MEMBERSHIP,
@@ -146,6 +166,10 @@ trait AssertsSeededConsultationScreens
         ])->assertStatus(200)->assertJsonPath('data.status', ConsultationStatus::PENDING);
     }
 
+    /*
+     * 대표 박지훈이 강남점 미응답 상담을 수락, 반려한다. 헬스장 바꾸기로 역삼점을 고르면 방문 시간이 지난 미응답 상담 2건이 보이고,
+     * 탈퇴한 회원의 상담도 이름과 탈퇴 시각이 보인다. 지난 상담은 수락이 막히고 반려는 된다
+     */
     protected function assertOwnerRespondsToSeededConsultations(): void
     {
         $this->actingAs($this->getConsultationOwner());

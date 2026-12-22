@@ -8,8 +8,14 @@ use App\Models\Block;
 use App\Models\Trainer;
 use Illuminate\Database\UniqueConstraintViolationException;
 
+/*
+ * 회원 채팅 설정의 차단 목록, 대화 머리줄의 차단과 차단 해제 (12). 차단은 회원이 트레이너에게만 한다.
+ * 차단한 동안 그 트레이너와의 대화에는 두 쪽 모두 보낼 수 없고, 대화는 목록에 남는다 (정해야할것 12-D)
+ */
 class BlockController extends ApiController
 {
+    /** 차단한 트레이너 목록. "트레이너 2명" 은 meta.total 이다. 더보기가 없어 프론트는 무한스크롤로 받는다
+     */
     public function index(BlockRequest $request)
     {
         $blocks = Block::query()
@@ -34,6 +40,7 @@ class BlockController extends ApiController
             return $this->failed(Block::ALREADY_BLOCKED_MESSAGE);
         }
 
+        // 위 확인 뒤 같은 차단이 동시에 들어오면 unique (user_id, trainer_id) 가 하나만 남긴다
         try {
             $block = Block::query()->create(['user_id' => auth()->id(), 'trainer_id' => $trainer->id]);
         } catch (UniqueConstraintViolationException) {
@@ -43,6 +50,7 @@ class BlockController extends ApiController
         return $this->success(BlockResource::make($block->load('trainer')));
     }
 
+    // 차단 해제. 켜고 끄는 사용자별 상태라 행을 지운다
     public function destroy(Block $block)
     {
         if ($block->user_id !== auth()->id()) {

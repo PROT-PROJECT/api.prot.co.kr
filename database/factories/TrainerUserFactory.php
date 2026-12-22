@@ -20,6 +20,7 @@ class TrainerUserFactory extends BaseFactory
         ];
     }
 
+    // 회원이 트레이너 코드를 넣어 이어진 연결
     public function byCode(): static
     {
         return $this->state(['source' => TrainerUserSource::CODE]);

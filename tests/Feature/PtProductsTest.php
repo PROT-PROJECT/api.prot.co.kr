@@ -16,6 +16,9 @@ use App\Utils\Constants;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesTrainers;
 
+/*
+ * 10 PT 상품과 결제: 트레이너 PT 상품관리, 대표 설정 헬스장 상품의 PT 상품 카드와 추가, 수정 모달, 관리자 PT 상품 API
+ */
 class PtProductsTest extends BaseTestCase
 {
     use CreatesTrainers;
@@ -36,6 +39,7 @@ class PtProductsTest extends BaseTestCase
     {
         parent::setUp();
 
+        // 대표 박지훈의 강남점(지금 센터)과 역삼점, 다른 대표의 짐무드 선릉점
         $this->owner = Owner::factory()->create(['name' => '박지훈']);
         $this->gangnam = Center::factory()->create(['owner_id' => $this->owner->id, 'name' => '스트롱핏 강남점']);
         $this->yeoksam = Center::factory()->create(['owner_id' => $this->owner->id, 'name' => '스트롱핏 역삼점']);
@@ -45,15 +49,19 @@ class PtProductsTest extends BaseTestCase
         $this->seolleung = Center::factory()->create(['owner_id' => $otherOwner->id, 'name' => '짐무드 선릉점']);
         $otherOwner->update(['center_id' => $this->seolleung->id]);
 
+        // 김민수는 강남점과 짐무드 선릉점에서 일하고 지금 센터는 강남점이다
         $this->kimMinsu = $this->createTrainer('김민수', [$this->gangnam->id => CenterTrainerStatus::ACTIVE, $this->seolleung->id => CenterTrainerStatus::ACTIVE]);
         $this->parkJungho = $this->createTrainer('박정호', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
     }
+
+    // 소속(센터 id => 상태)을 같이 만든다. 지금 센터는 첫 소속 센터다
 
     private function createProduct(Trainer $trainer, Center $center, array $attributes = []): PtProduct
     {
         return PtProduct::factory()->create(['center_id' => $center->id, 'trainer_id' => $trainer->id, ...$attributes]);
     }
 
+    // 상품 수정 모달 값 (PT 15회 / 여름맞이 몸만들기 / 15회 / 60분 / 800,000 / 6개월)
     private function trainerForm(array $overrides = []): array
     {
         return [
@@ -89,17 +97,23 @@ class PtProductsTest extends BaseTestCase
         return $this->actingAs($this->owner)->json('get', '/api/owner/pt-products');
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 트레이너
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_지금_센터의_자기_PT_상품_목록을_조회할_수_있다()
     {
         $first = $this->createProduct($this->kimMinsu, $this->gangnam, ['name' => '1회 PT권']);
         $hidden = $this->createProduct($this->kimMinsu, $this->gangnam, ['name' => 'PT 15회', 'is_visible' => 0]);
         $this->createProduct($this->kimMinsu, $this->gangnam, ['name' => '지운 상품'])->delete();
+        // 다른 트레이너 상품, 같은 트레이너의 다른 센터 상품
         $this->createProduct($this->parkJungho, $this->gangnam, ['name' => '박정호 PT']);
         $this->createProduct($this->kimMinsu, $this->seolleung, ['name' => '선릉점 PT']);
 
         $response = $this->getTrainerProducts()->assertStatus(200);
 
+        // 추가한 순서이고 숨긴 상품도 온다. 페이지가 없다
         $this->assertEquals([$first->id, $hidden->id], collect($response->json('data'))->pluck('id')->all());
         $this->assertEquals([1, 0], collect($response->json('data'))->pluck('is_visible')->all());
         $response->assertJsonMissingPath('meta');
@@ -131,6 +145,7 @@ class PtProductsTest extends BaseTestCase
         $this->assertEquals(PtProduct::query()->where('id', '!=', $product->id)->max('order') + 1, $product->order);
         $this->assertEquals($product->order, $response->json('data.order'));
 
+        // 새 상품이 목록 맨 아래에 온다
         $this->assertEquals('PT 15회', collect($this->getTrainerProducts()->json('data'))->last()['name']);
     }
 
@@ -138,6 +153,7 @@ class PtProductsTest extends BaseTestCase
     public function 트레이너는_소속_센터가_없으면_PT_상품을_등록할_수_없다()
     {
         $noCenterTrainer = Trainer::factory()->create(['center_id' => null]);
+        // 퇴사 처리된 센터를 지금 센터로 둔 트레이너
         $resignedTrainer = $this->createTrainer('퇴사 트레이너', [$this->gangnam->id => CenterTrainerStatus::RESIGNED]);
 
         foreach ([$noCenterTrainer, $resignedTrainer] as $trainer) {
@@ -162,6 +178,7 @@ class PtProductsTest extends BaseTestCase
         $productId = $response->json('data.id');
         $this->assertEquals(PtProductType::TRIAL, PtProduct::query()->findOrFail($productId)->type);
 
+        // 같은 상품을 유료로 고치면 일반 상품이 된다
         $this->json('patch', "/api/trainer/pt-products/{$productId}", $this->trainerForm(['name' => '1회 PT권', 'lesson_count' => 1, 'price' => 60000]))
             ->assertStatus(200)
             ->assertJsonPath('data.type', PtProductType::NORMAL);
@@ -192,6 +209,7 @@ class PtProductsTest extends BaseTestCase
 
         $this->assertEquals(0, PtProduct::query()->count());
 
+        // 판매 가격은 숫자 10자리, 횟수와 기간은 3자리까지 받는다
         $this->actingAs($this->kimMinsu)
             ->json('post', '/api/trainer/pt-products', $this->trainerForm(['lesson_count' => 999, 'lesson_minutes' => 999, 'valid_months' => 999, 'price' => 9999999999]))
             ->assertStatus(200)
@@ -228,6 +246,7 @@ class PtProductsTest extends BaseTestCase
             'price' => 800000,
             'valid_months' => 6,
             'type' => PtProductType::NORMAL,
+            // 노출과 순서는 그대로다
             'is_visible' => 0,
             'order' => 5,
         ]);
@@ -290,6 +309,7 @@ class PtProductsTest extends BaseTestCase
             ->assertJsonPath('data.is_visible', 0);
         $this->assertEquals(0, $product->fresh()->is_visible);
 
+        // 두 번 보내도 보낸 값 그대로다
         $this->json('patch', "/api/trainer/pt-products/{$product->id}/visibility", ['is_visible' => 0])->assertStatus(200);
         $this->assertEquals(0, $product->fresh()->is_visible);
 
@@ -330,6 +350,7 @@ class PtProductsTest extends BaseTestCase
         $this->assertSoftDeleted('pt_products', ['id' => $product->id]);
         $this->assertNotContains($product->id, collect($this->getTrainerProducts()->json('data'))->pluck('id')->all());
 
+        // 만든 이용권은 남고 지운 상품도 관계로 읽힌다
         $ticket->refresh();
         $this->assertNull($ticket->deleted_at);
         $this->assertEquals($product->id, $ticket->ptProduct->id);
@@ -348,17 +369,23 @@ class PtProductsTest extends BaseTestCase
         $this->assertNotSoftDeleted('pt_products', ['id' => $product->id]);
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 대표
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_센터의_PT_상품_목록을_조회할_수_있다()
     {
         $kimProduct = $this->createProduct($this->kimMinsu, $this->gangnam, ['name' => '1회 PT권']);
         $parkProduct = $this->createProduct($this->parkJungho, $this->gangnam, ['name' => '박정호 PT', 'is_visible' => 0]);
         $this->createProduct($this->kimMinsu, $this->gangnam, ['name' => '지운 상품'])->delete();
+        // 대표의 다른 지점, 다른 대표 센터 상품
         $this->createProduct($this->kimMinsu, $this->seolleung, ['name' => '선릉점 PT']);
         PtProduct::factory()->create(['center_id' => $this->yeoksam->id, 'name' => '역삼점 PT']);
 
         $response = $this->getOwnerProducts()->assertStatus(200);
 
+        // 트레이너 구분 없이 추가한 순서이고 숨긴 상품도 온다. 페이지가 없다
         $this->assertEquals([$kimProduct->id, $parkProduct->id], collect($response->json('data'))->pluck('id')->all());
         $response->assertJsonPath('data.0.trainer.name', '김민수')
             ->assertJsonPath('data.1.trainer.name', '박정호')
@@ -392,6 +419,7 @@ class PtProductsTest extends BaseTestCase
             'is_visible' => 1,
         ]);
 
+        // 0원이면 무료 체험이다. 휴직 중인 트레이너도 고를 수 있다
         $onLeaveTrainer = $this->createTrainer('노수민', [$this->gangnam->id => CenterTrainerStatus::ON_LEAVE]);
         $this->json('post', '/api/owner/pt-products', $this->ownerForm(['name' => 'PT 무료 체험', 'lesson_count' => 1, 'price' => 0, 'trainer_id' => $onLeaveTrainer->id]))
             ->assertStatus(200)
@@ -433,6 +461,7 @@ class PtProductsTest extends BaseTestCase
             ->assertJsonPath('message', '이용이 정지된 트레이너는 담당으로 선택할 수 없습니다.');
         $this->assertEquals($this->kimMinsu->id, PtProduct::query()->sole()->trainer_id);
 
+        // 지금 담당이 정지돼도 다른 칸은 고칠 수 있다
         $this->kimMinsu->changeSuspension(true);
         $this->json('patch', "/api/owner/pt-products/{$product->id}", $this->ownerForm(['trainer_id' => $this->kimMinsu->id, 'name' => 'PT 새 이름']))->assertStatus(200);
         $this->assertEquals('PT 새 이름', $product->fresh()->name);
@@ -463,6 +492,7 @@ class PtProductsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_PT_상품을_수정할_수_있다()
     {
+        // 트레이너가 만든 상품
         $product = $this->createProduct($this->kimMinsu, $this->gangnam, [
             'name' => '1회 PT권',
             'subtitle' => '신규회원 한정!',
@@ -489,11 +519,13 @@ class PtProductsTest extends BaseTestCase
             'price' => 2000000,
             'valid_months' => 12,
             'type' => PtProductType::NORMAL,
+            // 대표 모달에 없는 칸은 그대로다
             'subtitle' => '신규회원 한정!',
             'lesson_minutes' => 50,
             'is_visible' => 0,
         ]);
 
+        // 0원으로 고치면 무료 체험이 된다
         $this->json('patch', "/api/owner/pt-products/{$product->id}", $this->ownerForm(['price' => 0]))
             ->assertStatus(200)
             ->assertJsonPath('data.type', PtProductType::TRIAL);
@@ -527,6 +559,7 @@ class PtProductsTest extends BaseTestCase
             ->assertJsonPath('message', '이 헬스장 트레이너만 고를 수 있습니다.');
         $this->assertEquals([$this->kimMinsu->id, '1회 PT권'], [$product->fresh()->trainer_id, $product->fresh()->name]);
 
+        // 담당 트레이너가 퇴사한 상품도 담당을 그대로 두면 다른 칸은 고칠 수 있다
         $resignedTrainer = $this->createTrainer('퇴사 트레이너', [$this->gangnam->id => CenterTrainerStatus::RESIGNED]);
         $resignedProduct = $this->createProduct($resignedTrainer, $this->gangnam, ['name' => 'PT 10회']);
 
@@ -535,6 +568,10 @@ class PtProductsTest extends BaseTestCase
             ->assertJsonPath('data.name', 'PT 10회 특가')
             ->assertJsonPath('data.trainer.id', $resignedTrainer->id);
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 관리자
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자는_PT_상품_목록을_조건으로_조회할_수_있다()
@@ -546,12 +583,14 @@ class PtProductsTest extends BaseTestCase
 
         $this->actingAs($this->admin, 'admin');
 
+        // 정렬을 보내지 않으면 최근에 만든 것부터
         $this->json('get', '/api/admin/pt-products')
             ->assertStatus(200)
             ->assertJsonCount(4, 'data')
             ->assertJsonPath('meta.per_page', 10)
             ->assertJsonPath('data.0.id', $seolleung->id)
             ->assertJsonPath('data.0.trainer.name', '김민수')
+            // 여러 센터에 소속된 트레이너의 같은 이름 상품을 구분할 수 있게 센터를 싣는다
             ->assertJsonPath('data.0.center.id', $this->seolleung->id);
 
         $idsOf = fn (array $query) => collect($this->json('get', '/api/admin/pt-products', $query)->assertStatus(200)->json('data'))->pluck('id')->sort()->values()->all();
@@ -566,6 +605,7 @@ class PtProductsTest extends BaseTestCase
         $this->assertEquals([$trial->id, $single->id], collect($priceOrder->json('data'))->pluck('id')->all());
         $priceOrder->assertJsonPath('meta.per_page', 2);
 
+        // 정렬은 id, order, price 만, 종류는 PtProductType 값만 받는다
         $this->json('get', '/api/admin/pt-products', ['order_by' => 'name'])->assertStatus(422)->assertJsonValidationErrors('order_by');
         $this->json('get', '/api/admin/pt-products', ['type' => 'FREE'])->assertStatus(422)->assertJsonValidationErrors('type');
     }
@@ -598,6 +638,7 @@ class PtProductsTest extends BaseTestCase
                 'price' => 0,
                 'valid_months' => 1,
                 'is_visible' => 0,
+                // 센터, 담당 트레이너, 종류는 받지 않는다
                 'center_id' => $this->seolleung->id,
                 'trainer_id' => $this->parkJungho->id,
                 'type' => PtProductType::NORMAL,
@@ -642,6 +683,7 @@ class PtProductsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자가_PT_상품_순서를_바꾸면_같은_센터_상품과_자리를_바꾼다()
     {
+        // 강남점 상품 사이에 순서 값으로 끼는 다른 센터 상품
         $first = $this->createProduct($this->kimMinsu, $this->gangnam, ['name' => '1회 PT권', 'order' => 1]);
         $otherCenter = $this->createProduct($this->kimMinsu, $this->seolleung, ['name' => '선릉점 PT', 'order' => 2]);
         $second = $this->createProduct($this->kimMinsu, $this->gangnam, ['name' => 'PT 15회', 'order' => 3]);
@@ -650,6 +692,7 @@ class PtProductsTest extends BaseTestCase
             ->json('patch', '/api/admin/sequence', ['model_url' => "/api/admin/pt-products/{$second->id}", 'direction' => 'up'])
             ->assertStatus(200);
 
+        // 강남점 상품끼리 자리를 바꿔 트레이너, 대표 목록 순서가 바뀐다. 다른 센터 상품은 그대로다
         $this->assertEquals([3, 1, 2], [$first->fresh()->order, $second->fresh()->order, $otherCenter->fresh()->order]);
         $this->assertEquals([$second->id, $first->id], collect($this->getOwnerProducts()->json('data'))->pluck('id')->all());
     }
@@ -661,6 +704,7 @@ class PtProductsTest extends BaseTestCase
 
         $this->actingAs($this->admin, 'admin');
 
+        // 가격을 바꾸면 종류(무료 체험)를 같이 정해야 해서 관리자 PT 상품 수정 API 로만 바꾼다
         foreach ([['price' => 0], ['type' => PtProductType::TRIAL], ['price' => 0, 'type' => PtProductType::TRIAL]] as $fields) {
             $this->json('patch', '/api/admin/update', ['model_url' => "/api/admin/pt-products/{$product->id}", ...$fields])
                 ->assertStatus(403)
@@ -669,13 +713,19 @@ class PtProductsTest extends BaseTestCase
 
         $this->assertEquals([60000, PtProductType::NORMAL], [$product->fresh()->price, $product->fresh()->type]);
 
+        // 목록 배지 토글(노출)은 그대로 쓴다
         $this->json('patch', '/api/admin/update', ['model_url' => "/api/admin/pt-products/{$product->id}", 'is_visible' => 0])->assertStatus(200);
         $this->assertEquals(0, $product->fresh()->is_visible);
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 역할
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_트레이너_API_를_쓸_수_없다()
     {
+        // 회원, 대표 토큰은 trainer 가드에서 통하지 않아 401 이다 (TrainerMiddleware)
         $this->user->update(['center_id' => $this->gangnam->id]);
 
         $this->json('get', '/api/trainer/pt-products')->assertStatus(401)->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
@@ -697,6 +747,10 @@ class PtProductsTest extends BaseTestCase
 
         $this->assertNotSoftDeleted('pt_products', ['id' => $product->id]);
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 데이터
+    // ─────────────────────────────────────────────────────────────
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_PT_상품_값을_조회할_수_있다()
@@ -740,6 +794,7 @@ class PtProductsTest extends BaseTestCase
 
         $response = $this->getOwnerProducts()->assertStatus(200);
 
+        // 원 아래는 버린다 (800,000 / 15 = 53,333.33)
         $this->assertEquals([53333, 60000, 0], collect($response->json('data'))->pluck('price_per_lesson')->all());
     }
 
@@ -755,6 +810,7 @@ class PtProductsTest extends BaseTestCase
             ->assertStatus(200)
             ->assertJsonPath('data.0.trainer.id', $this->kimMinsu->id)
             ->assertJsonPath('data.0.trainer.name', '김민수')
+            // 탈퇴한 트레이너의 상품도 담당 트레이너가 보인다
             ->assertJsonPath('data.1.trainer.id', $withdrawnTrainer->id)
             ->assertJsonPath('data.1.trainer.name', '탈퇴 트레이너');
 

@@ -18,6 +18,10 @@ use Carbon\Carbon;
 use Database\Seeders\TestSeeder;
 use Illuminate\Support\Collection;
 
+/*
+ * TestSeeder 가 만든 13 소식 화면 값. SeedersTest(시더를 돌리는 날)와 TestSeederDatesTest(달의 처음과 끝, 새벽, 자정 직후, 새해 첫 날)가 같이 쓴다.
+ * 게시일, 기간, 조회 날짜가 시더를 돌린 날짜와 시각 기준이라 이번 달, 지난 달 조회수와 오늘 게시한 글이 날짜, 시각에 따라 깨지는 것을 같은 단언으로 확인한다
+ */
 trait AssertsSeededNoticeScreens
 {
     private function getSeededNoticeCenter(): Center
@@ -40,6 +44,10 @@ trait AssertsSeededNoticeScreens
         return Trainer::query()->where('trainer_code', 'MS941')->firstOrFail();
     }
 
+    /*
+     * 대표 공지 이벤트01 표: 최신순 첫 7행이 화면 행 그대로다 (분류, 제목, 노출 대상, 게시일, 상태, 조회수, 상단 고정 압정, 기간 줄, 작성자).
+     * 게시일은 Figma 2026.05.20 을 오늘로 옮긴 날이고, 임시저장 행은 게시일 대신 작성일(22일 전)이다
+     */
     protected function assertGangnamNoticeBoard(): void
     {
         $today = today();
@@ -62,8 +70,10 @@ trait AssertsSeededNoticeScreens
             [...collect($publishedDays)->map(fn (Carbon $day) => $day->toDateString())->all(), null],
             $rows->map(fn (array $row) => $row['published_at'] === null ? null : Carbon::parse($row['published_at'])->toDateString())->all()
         );
+        // created_at 은 UTC ISO 글자로 내려가 지금 시간대 날짜로 본다
         $this->assertEquals($today->copy()->subDays(22)->toDateString(), Carbon::parse($rows[6]['created_at'])->setTimezone(config('app.timezone'))->toDateString());
 
+        // 상단 고정 압정은 첫 행, 기간 줄은 둘 다 있는 여름맞이 PT (05.18 - 06.30), 친구 추천 이벤트 (06.01 - 06.30) 행이다
         $this->assertEquals([1, 0, 0, 0, 0, 0, 0], $rows->pluck('is_banner')->all());
         $this->assertEquals(
             [null, [$today->copy()->subDays(2)->toDateString(), $today->copy()->addDays(41)->toDateString()], null, [$today->copy()->addDays(12)->toDateString(), $today->copy()->addDays(41)->toDateString()], null, null, null],
@@ -72,6 +82,10 @@ trait AssertsSeededNoticeScreens
         $this->assertEquals(array_fill(0, 7, '박지훈'), $rows->pluck('owner.name')->all());
     }
 
+    /*
+     * 대표 숫자 카드와 분류 탭 건수. Figma 값(47건, 31건, 3건, 8,420)은 표 행과 맞지 않아 맞추지 않는다.
+     * 이번 달과 지난 달 조회가 모두 있다 (시더를 그 달 어느 날에 돌려도)
+     */
     protected function assertGangnamNoticeSummary(): void
     {
         $owner = $this->getSeededNoticeOwner();
@@ -86,6 +100,10 @@ trait AssertsSeededNoticeScreens
         $this->assertGreaterThan(0, $summary['last_month_view_count']);
     }
 
+    /*
+     * 회원 이지훈 소식: 게시중이고 노출 대상이 맞는 강남점 글이다. 화면 예시(5월 휴무 안내, 락커룸 정기 청소 일정 12개, 여름맞이 특별 할인!, 친구 추천 시 10,000P 적립 9개)와
+     * 대표 목록 행 가운데 이지훈이 볼 수 있는 글(전체 회원, 살아 있는 PT 이용권이 있어 PT 회원만)이 나온다. 트레이너 대상, 예약, 종료, 임시저장 글과 역삼점 글은 없다
+     */
     protected function assertLeeJihoonNews(): void
     {
         $this->actingAs($this->getSeededNoticeUser());
@@ -101,6 +119,7 @@ trait AssertsSeededNoticeScreens
             $this->assertArrayNotHasKey($title, $titleCounts);
         }
 
+        // 게시글화면: 5월 휴무 안내는 19일 전(5월 1일) 게시이고 본문 세 문단과 첨부 이미지 한 장이 있다
         $mayHoliday = Notice::query()->where('center_id', $this->getSeededNoticeCenter()->id)->where('title', '5월 휴무 안내 (어린이날)')->sole();
         $post = $this->json('get', "/api/notices/{$mayHoliday->id}")->assertStatus(200)->json('data');
 
@@ -108,6 +127,7 @@ trait AssertsSeededNoticeScreens
         $this->assertEquals(TestSeeder::MAY_HOLIDAY_DESCRIPTION, $post['description']);
         $this->assertCount(1, $post['imgs']);
 
+        // 이벤트 탭 배너: 5월 가정의 달 이벤트는 11일 뒤까지다 ("~ 5월 31일까지")
         $banners = $this->json('get', '/api/notices', ['is_banner' => 1, 'type' => NoticeType::EVENT])->assertStatus(200)->json('data');
         $this->assertEquals(
             [['5월 가정의 달, PT 패키지 최대 20% 할인!', today()->addDays(11)->toDateString()]],
@@ -115,6 +135,10 @@ trait AssertsSeededNoticeScreens
         );
     }
 
+    /*
+     * 트레이너 김민수 헬스장 소식: 강남점 글 가운데 노출 대상에 트레이너가 있는 게시중 글이다 (화면 예시와 주차장 안내).
+     * 전체 회원, PT 회원만 고른 대표 목록 행은 없다
+     */
     protected function assertKimMinsuNews(): void
     {
         $this->actingAs($this->getSeededNoticeTrainer());
@@ -129,6 +153,10 @@ trait AssertsSeededNoticeScreens
         }
     }
 
+    /*
+     * 15 알림 시더의 공지 알림은 13 공지 시더의 강남점 글을 가리키고, 받은 사람이 그 게시글을 열 수 있다 (푸시를 누르면 그 게시글로 간다).
+     * 알림을 보낸 글은 푸시를 켰고 보낸 시각이 있다
+     */
     protected function assertSeededNoticeNotifications(): void
     {
         $gangnamId = $this->getSeededNoticeCenter()->id;
@@ -153,6 +181,10 @@ trait AssertsSeededNoticeScreens
         }
     }
 
+    /*
+     * 글과 조회 기록은 시더를 돌린 시각보다 앞이다. 게시 시각이 지금 뒤인 글은 예약 글 하나다.
+     * 조회는 그 글을 게시한 날부터 오늘(종료된 글은 끝 날)까지다
+     */
     protected function assertSeededNoticeTimes(): void
     {
         $now = now()->format('Y-m-d H:i:s');
@@ -175,6 +207,10 @@ trait AssertsSeededNoticeScreens
         }
     }
 
+    /*
+     * 예약 작업(notices:push)을 돌려도 시더의 게시중 글은 다시 알리지 않는다 (푸시를 켠 게시중 글은 보낸 시각이 있다).
+     * 푸시를 켠 예약 글(친구 추천 이벤트)은 아직 발행 전이다. 작업이 알림을 만들 수 있어 마지막에 본다
+     */
     protected function assertSeededNoticesNotPushedAgain(): void
     {
         $this->fakeFcm();
@@ -186,6 +222,7 @@ trait AssertsSeededNoticeScreens
         $this->assertEquals(0, Notice::query()->where('is_push', 1)->whereNull('pushed_at')->published()->count());
     }
 
+    // 소식 목록 전체의 제목별 글 수 (제목 => 수)
     private function getSeededNewsTitleCounts(string $uri): array
     {
         $titles = collect($this->json('get', $uri, ['per_page' => 100])->assertStatus(200)->json('data'))->pluck('title');

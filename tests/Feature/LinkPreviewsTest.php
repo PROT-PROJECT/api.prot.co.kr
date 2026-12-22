@@ -10,16 +10,22 @@ use Illuminate\Support\Facades\Http;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesLessons;
 
+/*
+ * 수업일지 추가 PT 일지 링크 시트의 링크 미리보기 (GET /api/trainer/link-previews, LinkPreview).
+ * DNS 는 묻지 않고 호스트마다 정한 IP 를 돌려주는 HostResolver 로 바꿔 끼운다. 외부 요청은 Http::fake 로 받는다
+ */
 class LinkPreviewsTest extends BaseTestCase
 {
     use CreatesLessons;
 
+    // 호스트 => IP 목록. 없는 호스트는 찾지 못한 것(빈 배열)이다
     private array $hostIps = [
         'www.youtube.com' => ['142.250.196.110'],
         'www.amc.seoul.kr' => ['211.115.66.3'],
         'blog.example.co.kr' => ['93.184.216.34'],
         'intranet.example.com' => ['10.0.0.5'],
         'mixed.example.com' => ['93.184.216.34', '127.0.0.1'],
+        // IPv4 를 품은 IPv6 AAAA 레코드 (127.0.0.1)
         'mapped.example.com' => ['::ffff:7f00:1'],
         'nat64.example.com' => ['64:ff9b::7f00:1'],
     ];
@@ -34,6 +40,7 @@ class LinkPreviewsTest extends BaseTestCase
             {
             }
 
+            // 실제 HostResolver 처럼 IP 로 적은 호스트는 그 IP 다
             public function resolve(string $host): array
             {
                 return filter_var($host, FILTER_VALIDATE_IP) !== false ? [$host] : $this->hostIps[$host] ?? [];
@@ -119,19 +126,24 @@ class LinkPreviewsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 내부망_주소는_읽지_않고_도메인만_돌려준다()
     {
+        // 요청이 나가면 제목이 붙는 응답을 주고, 아무 요청도 나가지 않았는지 본다
         Http::fake(['*' => Http::response('<title>내부 페이지</title>', 200, ['Content-Type' => 'text/html'])]);
         $urls = [
             'http://intranet.example.com/admin',
+            // IP 하나라도 내부 주소면 열지 않는다
             'https://mixed.example.com/page',
             'http://127.0.0.1/server-status',
             'http://0.0.0.0/server-status',
             'http://[::1]/server-status',
             'http://169.254.169.254/latest/meta-data',
             'http://100.64.0.1/admin',
+            // IPv4 를 품은 IPv6 는 그 IPv4 로 연결될 수 있다
             'http://[::ffff:127.0.0.1]/server-status',
             'http://mapped.example.com/admin',
             'http://nat64.example.com/admin',
+            // 기본 포트가 아니면 열지 않는다
             'https://blog.example.co.kr:8443/squat',
+            // 찾지 못한 호스트
             'https://unknown.example.com/page',
         ];
 
@@ -184,6 +196,7 @@ class LinkPreviewsTest extends BaseTestCase
         $this->getPreview('https://blog.example.co.kr/squat')->assertJsonPath('data.title', '스쿼트 자세 바로잡기');
         $this->getPreview('https://blog.example.co.kr/busy')->assertJsonPath('data.title', null);
 
+        // 제목을 읽은 주소는 한 번, 빈 미리보기 주소는 10분이 지나 두 번 읽었다
         Http::assertSentCount(3);
     }
 
@@ -210,12 +223,15 @@ class LinkPreviewsTest extends BaseTestCase
         $lesson = $this->createEndedLesson();
         $getMemberPreview = fn ($user = null) => $this->actingAs($user ?? $this->user)->json('get', "/api/lessons/{$lesson->id}/link-preview");
 
+        // 저장만 하고 보내기 전 (지난 수업 기록)
         $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/lessons/{$lesson->id}/journal", ['review' => '오늘 수고하셨어요.', 'link_url' => 'https://blog.example.co.kr/squat', 'send' => 0])->assertStatus(200);
         $getMemberPreview()->assertStatus(403)->assertJsonPath('message', LessonJournal::NOT_WRITTEN_MESSAGE);
 
+        // 다른 회원의 수업
         $this->actingAs($this->kimMinsu)->json('post', "/api/trainer/lessons/{$lesson->id}/journal/send")->assertStatus(200);
         $getMemberPreview($this->other)->assertStatus(403)->assertJsonPath('message', Lesson::NOT_MY_LESSON_MESSAGE);
 
+        // 링크를 뗀 수업일지
         $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/lessons/{$lesson->id}/journal", ['review' => '오늘 수고하셨어요.', 'link_url' => ''])->assertStatus(200);
         $getMemberPreview()->assertStatus(403)->assertJsonPath('message', LessonJournal::NO_LINK_MESSAGE);
 
@@ -244,14 +260,17 @@ class LinkPreviewsTest extends BaseTestCase
         $lesson = $this->createEndedLesson();
         $getOwnerPreview = fn ($owner = null) => $this->actingAs($owner ?? $this->gangnam->owner)->json('get', "/api/owner/lessons/{$lesson->id}/link-preview");
 
+        // 저장만 하고 보내기 전 (지난 수업 기록)
         $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/lessons/{$lesson->id}/journal", ['review' => '오늘 수고하셨어요.', 'link_url' => 'https://blog.example.co.kr/squat', 'send' => 0])->assertStatus(200);
         $getOwnerPreview()->assertStatus(403)->assertJsonPath('message', LessonJournal::NOT_WRITTEN_MESSAGE);
 
+        // 다른 센터 대표 (짐무드 선릉점이 지금 센터)
         $this->actingAs($this->kimMinsu)->json('post', "/api/trainer/lessons/{$lesson->id}/journal/send")->assertStatus(200);
         $seolleungOwner = $this->seolleung->owner;
         $seolleungOwner->update(['center_id' => $this->seolleung->id]);
         $getOwnerPreview($seolleungOwner)->assertStatus(403)->assertJsonPath('message', '자기 센터 수업만 볼 수 있습니다.');
 
+        // 링크를 뗀 수업일지
         $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/lessons/{$lesson->id}/journal", ['review' => '오늘 수고하셨어요.', 'link_url' => ''])->assertStatus(200);
         $getOwnerPreview()->assertStatus(403)->assertJsonPath('message', LessonJournal::NO_LINK_MESSAGE);
 
@@ -263,6 +282,7 @@ class LinkPreviewsTest extends BaseTestCase
     {
         Http::fake();
 
+        // 로그인하지 않으면 쓸 수 없다 (actingAs 뒤에는 로그인이 남아 먼저 본다)
         $this->json('get', '/api/trainer/link-previews', ['url' => 'https://blog.example.co.kr/squat'])->assertStatus(401);
 
         foreach ([null, 'javascript:alert(1)', 'ftp://files.example.com/a.mp4', 'blog.example.co.kr/squat'] as $url) {

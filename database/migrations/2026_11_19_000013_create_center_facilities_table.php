@@ -14,6 +14,7 @@ return new class extends Migration {
             $table->unsignedBigInteger('order')->nullable();
             $table->timestamps();
 
+            // 편의시설 추가 모달 "이미 추가된 시설이에요"
             $table->unique(['center_id', 'name']);
         });
     }

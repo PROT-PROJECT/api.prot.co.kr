@@ -17,6 +17,10 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use RuntimeException;
 
+/*
+ * 센터 이용요금 테스트의 구독과 토스페이먼츠 자동결제 흉내 (SubscriptionPaymentsTest, OwnerSubscriptionsTest, SubscriptionCancelsTest, UnusableCentersTest, AdminSubscriptionsTest).
+ * 토스 답은 $tossCharges(결제), $tossIssues(카드 등록), $tossCancels(환불), $tossDeletes(빌링키 삭제)에 넣은 순서대로 하나씩 쓰고, 비어 있으면 성공이다
+ */
 trait CreatesSubscriptions
 {
     protected array $tossCharges = [];
@@ -27,12 +31,15 @@ trait CreatesSubscriptions
 
     protected array $tossDeletes = [];
 
+    // 토스가 받은 결제 요청. 답을 잃은 요청은 Http::recorded 에 남지 않아 따로 적는다
     protected array $requestedCharges = [];
 
+    // 토스에서 결제된 주문 (주문번호 => 토스 Payment 객체). 주문번호로 조회하면 이 결제를 돌려주고 없으면 404 다
     protected array $tossPayments = [];
 
     protected Sms $sms;
 
+    // 자동결제 키를 넣고 토스 API 와 문자를 흉내 낸다
     protected function fakeBilling(): void
     {
         config(['services.toss_billing.secret_key' => 'test_sk_prot']);
@@ -91,6 +98,7 @@ trait CreatesSubscriptions
             : Http::response(['code' => 'NOT_FOUND_PAYMENT', 'message' => '존재하지 않는 결제 정보 입니다.'], 404);
     }
 
+    // 토스에서 이 결제 요청이 승인됐다
     protected function payToss(HttpRequest $request): array
     {
         return $this->tossPayments[$request['orderId']] = [
@@ -104,11 +112,13 @@ trait CreatesSubscriptions
         ];
     }
 
+    // 카드사가 거절했다
     protected function rejectCard(): Closure
     {
         return fn () => Http::response(['code' => 'REJECT_CARD_PAYMENT', 'message' => '한도초과 혹은 잔액부족으로 결제에 실패했습니다.'], 403);
     }
 
+    // 토스의 답을 받지 못했다. $isPaid 면 토스에서는 승인됐다
     protected function loseTossAnswer(bool $isPaid): Closure
     {
         return function (HttpRequest $request) use ($isPaid) {
@@ -120,11 +130,13 @@ trait CreatesSubscriptions
         };
     }
 
+    // 토스 쪽 장애로 처리하지 못했다
     protected function failToss(): Closure
     {
         return fn () => Http::response(['code' => 'FAILED_INTERNAL_SYSTEM_PROCESSING', 'message' => '내부 시스템 처리 작업이 실패했습니다.'], 500);
     }
 
+    // 기기 푸시를 보내지 못한다. 테스트는 sync 큐라(phpunit.xml) 푸시 작업의 오류가 알림을 넣은 자리로 돌아온다
     protected function failPushes(): void
     {
         $this->app->instance(Fcm::class, new class extends Fcm {
@@ -135,6 +147,7 @@ trait CreatesSubscriptions
         });
     }
 
+    // 월 159,000원인 센터의 구독. 처음에는 카드를 등록하기 전(도입 대기)이다
     protected function createSubscription(array $attributes = [], array $centerAttributes = []): CenterSubscription
     {
         $center = Center::factory()->create([
@@ -151,6 +164,7 @@ trait CreatesSubscriptions
         return $subscription;
     }
 
+    // 이 날 첫 결제를 마친 센터의 구독
     protected function createActiveSubscription(string $paidOn, array $attributes = [], array $centerAttributes = []): CenterSubscription
     {
         $nextBillingOn = CenterSubscription::getBillingDateAfter(Carbon::parse($paidOn), Carbon::parse($paidOn)->day);
@@ -169,12 +183,14 @@ trait CreatesSubscriptions
         ], $centerAttributes);
     }
 
+    // 이 날 10시의 정기결제 명령
     protected function runChargesOn(string $date): void
     {
         Carbon::setTestNow("{$date} 10:00:00");
         $this->artisan('subscriptions:charge')->assertSuccessful();
     }
 
+    // 이용 기간과 다음 결제 시도일
     protected function assertPeriod(CenterSubscription $subscription, string $startedOn, string $endedOn, string $nextChargeOn): void
     {
         $freshSubscription = $subscription->fresh();
@@ -190,6 +206,7 @@ trait CreatesSubscriptions
         return count($this->requestedCharges);
     }
 
+    // 토스에서 삭제한 빌링키
     protected function getDeletedBillingKeys(): array
     {
         return Http::recorded(fn (HttpRequest $request) => $request->method() === 'DELETE')

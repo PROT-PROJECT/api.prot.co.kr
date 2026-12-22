@@ -6,6 +6,7 @@ use App\Enums\RoutineSetType;
 use App\Models\RoutineExercise;
 use App\Models\RoutineSet;
 
+// 기본은 본세트 80kg 8회 (세트 설정 화면 SET 3)
 class RoutineSetFactory extends BaseFactory
 {
     protected $model = RoutineSet::class;

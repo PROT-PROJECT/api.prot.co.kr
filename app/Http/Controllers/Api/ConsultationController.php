@@ -11,8 +11,14 @@ use App\Models\Consultation;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
+/*
+ * 회원 상담신청 (날짜 칸과 시간 버튼, 문의하기). 회원은 지금 센터 명부 행으로 신청하고 요청에서 센터를 받지 않는다.
+ * 회원이 자기 신청을 보거나 취소하는 화면이 없어 결과는 수락, 반려 알림으로만 받는다 (정해야할것 05-4)
+ */
 class ConsultationController extends ApiController
 {
+    /** 오늘부터 7일, 날짜마다 신청할 수 있는 시. 시가 없는 날은 프론트가 마감으로 그린다. 시간 새로고침도 이 API 를 다시 부른다
+     */
     public function availableTimes()
     {
         $centerUser = $this->getCurrentCenterUserOrFail();
@@ -29,6 +35,8 @@ class ConsultationController extends ApiController
         return $this->success($days->all());
     }
 
+    /** 상담 신청. 대표에게는 알림을 만들지 않는다 (대표 웹은 목록의 미응답 점과 대시보드 미응답 칩으로 본다)
+     */
     public function store(ConsultationRequest $request)
     {
         $centerUser = $this->getCurrentCenterUserOrFail();
@@ -36,6 +44,12 @@ class ConsultationController extends ApiController
         $visitedAt = Carbon::parse("{$request->visit_date} {$request->visit_time}");
 
         $result = DB::transaction(function () use ($request, $centerUser, $center, $visitedAt) {
+            /*
+             * 잠그는 순서는 명부 행, 센터다 (체크인, PT 예약 신청, 운동 시작과 같다). 센터를 먼저 잡으면 상담을 넣을 때 외래 키 검사가 명부 행을 잡아
+             * 같은 회원의 체크인 등과 반대 순서가 되고 MySQL 이 교착으로 한쪽을 되돌린다.
+             * 명부 행은 한 회원이 두 시를 동시에 신청하는 것을, 센터 행은 두 회원이 같은 시를 동시에 신청하는 것을 줄 세운다.
+             * 두 잠금이 트랜잭션의 첫 조회라 잠금을 기다린 뒤의 확인이 앞 요청이 만든 상담을 본다
+             */
             CenterUser::query()->whereKey($centerUser->id)->lockForUpdate()->first();
             Center::query()->whereKey($center->id)->lockForUpdate()->first();
 
@@ -55,6 +69,7 @@ class ConsultationController extends ApiController
                 return '이미 신청된 시간입니다. 다른 시간을 골라 주세요.';
             }
 
+            // 방문이 지났거나 반려된 상담만 있으면 새로 신청한다 (정해야할것 05-3)
             if ($centerUser->consultations()->occupyingSlot()->upcoming()->exists()) {
                 return '이미 신청한 상담이 있습니다.';
             }

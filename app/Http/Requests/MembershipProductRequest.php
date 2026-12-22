@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Http\Requests\Owner\MembershipProductRequest as OwnerMembershipProductRequest;
 
+// 관리자 회원권 상품. 대표 설정 헬스장 상품은 Owner\MembershipProductRequest 를 쓴다
 class MembershipProductRequest extends BaseFormRequest
 {
     public function index()
@@ -22,6 +23,7 @@ class MembershipProductRequest extends BaseFormRequest
         return [];
     }
 
+    // 센터는 바꾸지 않는다
     public function update()
     {
         if ($this->isAdmin) {

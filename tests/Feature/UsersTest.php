@@ -14,12 +14,18 @@ use Illuminate\Http\Request;
 use Tests\BaseTestCase;
 use Tymon\JWTAuth\Facades\JWTAuth;
 
+/*
+ * 로그아웃, 내 정보, 회원 닉네임, 관리자 회원, 트레이너, 대표 관리 (01 가입과 로그인). 관리자 로그인(이메일)은 AdminsTest 에 있다.
+ * 트레이너, 대표의 로그아웃과 내 정보는 그 경로(/api/trainer/logout, /api/trainer/trainers/me, /api/owner/logout, /api/owner/owners/me)라
+ * TrainerAuthTest, OwnerAuthTest 에도 있다
+ */
 class UsersTest extends BaseTestCase
 {
     protected function setUp(): void
     {
         parent::setUp();
 
+        // 로그인 흐름 검증이라 비로그인 상태에서 시작한다
         $this->logout();
     }
 
@@ -32,6 +38,7 @@ class UsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 로그인한_사람은_로그아웃할_수_있다()
     {
+        // 회원은 /api/logout, 트레이너는 /api/trainer/logout, 대표는 /api/owner/logout 이다
         $accounts = [
             ['/api/logout', '/api/users/me', User::factory()->create()],
             ['/api/trainer/logout', '/api/trainer/trainers/me', Trainer::factory()->create()],
@@ -43,6 +50,7 @@ class UsersTest extends BaseTestCase
 
             $this->json('post', $logoutUri, [], $headers)->assertStatus(200);
 
+            // 로그아웃한 토큰은 무효화되어(JWT blacklist) 다시 쓸 수 없다
             $this->forgetLogin()
                 ->json('get', $meUri, [], $headers)
                 ->assertStatus(401);
@@ -54,6 +62,7 @@ class UsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 로그인하지_않으면_로그아웃할_수_없다()
     {
+        // 회원 미들웨어(user)가 트레이너, 대표, 관리자 묶음과 같은 문구로 돌려준다
         $this->json('post', '/api/logout')
             ->assertStatus(401)
             ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
@@ -76,6 +85,10 @@ class UsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_역할을_조회할_수_있다()
     {
+        /*
+         * 역할은 계정 표와 가드로 나뉘어 role 칸이 없다. users 에는 회원만 있다.
+         * 내 정보는 역할마다 경로가 다르고 그 역할의 계정만 나온다 (회원 /api/users/me, 트레이너 /api/trainer/trainers/me, 대표 /api/owner/owners/me)
+         */
         $accounts = [
             '/api/users/me' => User::factory()->create(),
             '/api/trainer/trainers/me' => Trainer::factory()->create(),
@@ -100,6 +113,7 @@ class UsersTest extends BaseTestCase
     {
         $user = User::factory()->create(['name' => '이지훈', 'nickname' => null]);
 
+        // 닉네임을 정하지 않은 회원
         $this->actingAs($user)
             ->json('get', '/api/users/me')
             ->assertJsonPath('data.name', '이지훈')
@@ -141,6 +155,7 @@ class UsersTest extends BaseTestCase
             ->assertJsonPath('data.center_id', $center->id)
             ->assertJsonPath('data.center.id', $center->id);
 
+        // 센터를 고르지 않은 회원
         $this->actingAs(User::factory()->create(['center_id' => null]))
             ->json('get', '/api/users/me')
             ->assertJsonPath('data.center_id', null)
@@ -164,6 +179,7 @@ class UsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_대표와_id가_같은_회원은_그_대표_센터의_가입_코드를_조회할_수_없다()
     {
+        // 회원(users)과 대표(owners)는 id 가 겹친다. 그 센터를 다니는 회원이 대표와 id 가 같아도 대표가 아니다 (CenterResource)
         $owner = Owner::factory()->create();
         $center = Center::factory()->create(['owner_id' => $owner->id]);
         $this->user->update(['center_id' => $center->id]);
@@ -201,6 +217,7 @@ class UsersTest extends BaseTestCase
             ->assertJsonPath('data.center.code', $center->code)
             ->assertJsonPath('data.center.business_number', $center->business_number);
 
+        // 코드 발급 완료 화면의 발급일
         $this->assertNotNull($response->json('data.center.created_at'));
     }
 
@@ -213,11 +230,13 @@ class UsersTest extends BaseTestCase
             ->json('get', '/api/trainer/trainers/me')
             ->assertJsonPath('data.trainer_code', $trainer->trainer_code);
 
+        // 회원 계정에는 트레이너 코드가 없다
         $this->actingAs(User::factory()->create())
             ->json('get', '/api/users/me')
             ->assertStatus(200)
             ->assertJsonMissingPath('data.trainer_code');
 
+        // 다른 행에 딸려 가는 트레이너는 본인이 아니면 코드가 없다. 같은 id 의 회원도 본인이 아니다 (TrainerResource)
         $this->assertEquals($trainer->id, $this->user->id);
         $this->actingAs($this->user);
         $this->assertArrayNotHasKey('trainer_code', TrainerResource::make($trainer)->resolve(Request::create('/api/trainers/' . $trainer->id)));
@@ -255,6 +274,7 @@ class UsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_회원_닉네임_API를_쓸_수_없다()
     {
+        // 트레이너 토큰은 회원 API 의 api 가드에서 통하지 않아 401 이다. 같은 id 의 회원 닉네임도 바뀌지 않는다
         $trainer = Trainer::factory()->create();
         $sameIdUser = User::query()->findOrFail($trainer->id);
 
@@ -264,6 +284,7 @@ class UsersTest extends BaseTestCase
 
         $this->assertNotEquals('민수', $sameIdUser->fresh()->nickname);
 
+        // 대표 토큰도 owner 가드라 401 이다
         $this->actingAs(Owner::factory()->create())
             ->json('patch', '/api/users/me', ['nickname' => '지훈'])
             ->assertStatus(401)
@@ -273,6 +294,7 @@ class UsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원이_처음_정하는_닉네임은_바꾼_시각을_남기지_않는다()
     {
+        // 가입 직후 닉네임작성은 닉네임 수정이 아니라 바꾼 시각을 남기지 않는다. 그 뒤 바꾸면 바꾼 시각을 남긴다
         $this->travelTo(Carbon::parse('2026-05-13 10:00:00'));
         $user = User::factory()->create(['nickname' => null]);
 
@@ -288,6 +310,7 @@ class UsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_닉네임을_바꾼_뒤_바로_다시_바꿀_수_있다()
     {
+        // 닉네임 수정 주기 제한은 없다 (닉네임작성 '언제든 바꿀 수 있어요', 확정된 것 정책-2, 사용자 지시 12-05)
         $this->travelTo(Carbon::parse('2026-05-13 10:00:01'));
         $user = User::factory()->create(['nickname' => '헬린이', 'nickname_changed_at' => '2026-05-13 10:00:00']);
 
@@ -318,6 +341,7 @@ class UsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에_닉네임을_다시_바꿀_수_있는_시각을_내려주지_않는다()
     {
+        // 수정 주기 제한을 없애 다음에 바꿀 수 있는 시각(nickname_changeable_at)을 쓰는 화면이 없다
         $user = User::factory()->create(['nickname' => '헬린이', 'nickname_changed_at' => now()->format('Y-m-d H:i:s')]);
 
         $this->assertArrayNotHasKey('nickname_changeable_at', $this->actingAs($user)->json('get', '/api/users/me')->assertStatus(200)->json('data'));
@@ -339,6 +363,7 @@ class UsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자는_사용자_목록을_역할로_걸러_조회할_수_있다()
     {
+        // 역할마다 계정 표와 목록이 따로다. 회원은 /api/admin/users, 대표는 /api/admin/owners, 트레이너는 /api/admin/trainers 다
         $secondOwner = Owner::factory()->create(['name' => '나대표']);
         $firstOwner = Owner::factory()->create(['name' => '가대표']);
         $user = User::factory()->create(['name' => '다회원', 'nickname' => '검색대상닉네임', 'contact' => '01055663344']);
@@ -348,14 +373,17 @@ class UsersTest extends BaseTestCase
         $items = $this->json('get', '/api/admin/owners')->assertStatus(200)->json('data');
         $this->assertEqualsCanonicalizing([$firstOwner->id, $secondOwner->id], collect($items)->pluck('id')->all());
 
+        // 회원 목록에는 대표가 없다 (setUp 의 회원 둘과 위 회원)
         $items = $this->json('get', '/api/admin/users')->assertStatus(200)->json('data');
         $this->assertEqualsCanonicalizing([$this->user->id, $this->other->id, $user->id], collect($items)->pluck('id')->all());
 
+        // 허용된 컬럼으로 정렬한다
         $items = $this->json('get', '/api/admin/owners', ['order_by' => 'name', 'order_direction' => 'asc'])->json('data');
         $this->assertEquals([$firstOwner->id, $secondOwner->id], collect($items)->pluck('id')->all());
         $this->json('get', '/api/admin/users', ['order_by' => 'password'])->assertStatus(422);
         $this->json('get', '/api/admin/owners', ['order_by' => 'password'])->assertStatus(422);
 
+        // 검색어는 닉네임과 휴대폰에서도 찾는다 (휴대폰은 하이픈을 섞어도 된다)
         foreach (['검색대상', '010-5566-3344'] as $word) {
             $items = $this->json('get', '/api/admin/users', ['word' => $word])->json('data');
             $this->assertEquals([$user->id], collect($items)->pluck('id')->all(), $word);
@@ -381,6 +409,7 @@ class UsersTest extends BaseTestCase
 
         $this->actingAs($this->admin, 'admin');
 
+        // 회원은 관리자 회원 상세다. 관리자에게는 휴대폰과 마케팅 동의 시각을 넣는다
         $this->json('get', "/api/admin/users/{$user->id}")
             ->assertStatus(200)
             ->assertJsonPath('data.id', $user->id)
@@ -388,6 +417,7 @@ class UsersTest extends BaseTestCase
             ->assertJsonPath('data.marketing_agreed_at', '2026-11-01 10:00:00')
             ->assertJsonPath('data.center.id', $center->id);
 
+        // 관리자에게는 트레이너 코드와 센터 가입 코드를 모두 넣는다. 트레이너는 관리자 트레이너 상세다
         $this->json('get', "/api/admin/trainers/{$trainer->id}")
             ->assertStatus(200)
             ->assertJsonPath('data.id', $trainer->id)
@@ -406,6 +436,7 @@ class UsersTest extends BaseTestCase
     {
         $user = User::factory()->create(['name' => '이지훈', 'nickname' => '지훈', 'contact' => '01012345678']);
 
+        // 휴대폰은 로그인 식별자라 보내도 바뀌지 않는다
         $this->actingAs($this->admin, 'admin')
             ->json('patch', "/api/admin/users/{$user->id}", [
                 'name' => '이지훈2',
@@ -438,6 +469,7 @@ class UsersTest extends BaseTestCase
         $withdrawnUsers->each(fn (User $user) => $this->assertSoftDeleted($user));
         $this->assertNotSoftDeleted($keptUser);
 
+        // 지운 계정은 회원 로그인에서 7일 안이면 탈퇴한 계정으로 나온다
         $contact = $withdrawnUsers->first()->contact;
         $this->logout()->verifyContact($contact);
 
@@ -449,6 +481,7 @@ class UsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자가_아니면_사용자_목록을_조회할_수_없다()
     {
+        // 관리자 토큰(admin 가드)이 아니면 401 이다. 프론트가 401 에 관리자 로그인 화면으로 보낸다 (AdminMiddleware)
         foreach ([User::factory()->create(), Owner::factory()->create(), Trainer::factory()->create()] as $account) {
             foreach (['/api/admin/users', '/api/admin/trainers', '/api/admin/owners'] as $uri) {
                 $this->actingAs($account)
@@ -469,6 +502,7 @@ class UsersTest extends BaseTestCase
 
         $this->actingAs($this->admin, 'admin');
 
+        // 회원 계정은 트레이너 목록에 없다
         $items = $this->json('get', '/api/admin/trainers')->assertStatus(200)->json('data');
         $this->assertEqualsCanonicalizing([$firstTrainer->id, $secondTrainer->id], collect($items)->pluck('id')->all());
 
@@ -476,6 +510,7 @@ class UsersTest extends BaseTestCase
         $this->assertEquals([$firstTrainer->id, $secondTrainer->id], collect($items)->pluck('id')->all());
         $this->json('get', '/api/admin/trainers', ['order_by' => 'contact'])->assertStatus(422);
 
+        // 검색어는 이름, 휴대폰(하이픈을 섞어도 된다), 트레이너 코드에서 찾는다
         foreach (['가트레이너', '010-5566-3344', 'MS941'] as $word) {
             $items = $this->json('get', '/api/admin/trainers', ['word' => $word])->json('data');
             $this->assertEquals([$firstTrainer->id], collect($items)->pluck('id')->all(), $word);
@@ -492,6 +527,7 @@ class UsersTest extends BaseTestCase
     {
         $trainer = Trainer::factory()->create(['name' => '김민수', 'contact' => '01012345678', 'trainer_code' => 'MS941']);
 
+        // 휴대폰과 트레이너 코드는 로그인과 회원 등록에 쓰는 값이라 보내도 바뀌지 않는다
         $this->actingAs($this->admin, 'admin')
             ->json('patch', "/api/admin/trainers/{$trainer->id}", ['name' => '김민수2', 'contact' => '01099998888', 'trainer_code' => 'AB234'])
             ->assertStatus(200)
@@ -508,6 +544,7 @@ class UsersTest extends BaseTestCase
     {
         $withdrawnTrainers = Trainer::factory()->count(2)->create();
         $keptTrainer = Trainer::factory()->create();
+        // 같은 id 의 회원은 지워지지 않는다
         $sameIdUser = User::query()->findOrFail($withdrawnTrainers->first()->id);
 
         $this->actingAs($this->admin, 'admin')
@@ -529,6 +566,7 @@ class UsersTest extends BaseTestCase
 
         $this->actingAs($this->admin, 'admin');
 
+        // 검색어는 이름, 휴대폰(하이픈을 섞어도 된다), 이메일에서 찾는다. 회원 계정은 대표 목록에 없다
         foreach (['가대표', '010-5566-3344', 'first-owner'] as $word) {
             $items = $this->json('get', '/api/admin/owners', ['word' => $word])->assertStatus(200)->json('data');
             $this->assertEquals([$firstOwner->id], collect($items)->pluck('id')->all(), $word);
@@ -546,6 +584,7 @@ class UsersTest extends BaseTestCase
     {
         $owner = Owner::factory()->create(['name' => '박지훈', 'contact' => '01023456789', 'email' => 'owner@naver.com']);
 
+        // 휴대폰과 이메일은 대표자가 가입 때 인증하거나 넣은 값이라 보내도 바뀌지 않는다
         $this->actingAs($this->admin, 'admin')
             ->json('patch', "/api/admin/owners/{$owner->id}", ['name' => '박지훈2', 'contact' => '01099998888', 'email' => 'other@naver.com'])
             ->assertStatus(200)
@@ -562,6 +601,7 @@ class UsersTest extends BaseTestCase
     {
         $withdrawnOwners = Owner::factory()->count(2)->create();
         $keptOwner = Owner::factory()->create();
+        // 같은 id 의 회원은 지워지지 않는다
         $sameIdUser = User::query()->findOrFail($withdrawnOwners->first()->id);
         Center::factory()->create(['owner_id' => $withdrawnOwners->first()->id, 'code' => 'KS482']);
         $withdrawnOwners->first()->update(['password' => 'Strong1234!']);
@@ -574,6 +614,7 @@ class UsersTest extends BaseTestCase
         $this->assertNotSoftDeleted($keptOwner);
         $this->assertNotSoftDeleted($sameIdUser);
 
+        // 탈퇴한 대표는 헬스장 코드로 로그인할 수 없다
         $this->logout()
             ->json('post', '/api/owner/sign-in', ['code' => 'KS482', 'password' => 'Strong1234!'])
             ->assertStatus(403)

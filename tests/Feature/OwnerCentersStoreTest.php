@@ -8,6 +8,10 @@ use App\Models\Owner;
 use Illuminate\Support\Facades\Http;
 use Tests\BaseTestCase;
 
+/*
+ * 대표 웹 헬스장 바꾸기 메뉴의 지점 추가 (정해야할것 대표-2, 00-3).
+ * 대표 박지훈이 강남점으로 로그인한 채 역삼점을 더한다. 가입처럼 사업자 상태를 국세청에 확인하고 헬스장 코드를 발급하며 지금 센터를 새 지점으로 바꾼다
+ */
 class OwnerCentersStoreTest extends BaseTestCase
 {
     const BUSINESS_NUMBER = '2208812345';
@@ -20,6 +24,7 @@ class OwnerCentersStoreTest extends BaseTestCase
     {
         parent::setUp();
 
+        // 국세청에 실제로 묻지 않는다. 응답은 테스트마다 Http::fake 로 정한다
         Http::preventStrayRequests();
         config(['services.nts.service_key' => 'test-service-key']);
 
@@ -36,6 +41,7 @@ class OwnerCentersStoreTest extends BaseTestCase
         ];
     }
 
+    // 국세청 상태조회 응답. b_stt_cd 01 계속사업자, 02 휴업자, 03 폐업자, 등록되지 않은 번호는 빈 값이다 (OwnerAuthTest 와 같다)
     private function fakeBusinessStatus(string $statusCode): void
     {
         $statuses = ['01' => '계속사업자', '02' => '휴업자', '03' => '폐업자', '' => ''];
@@ -94,12 +100,14 @@ class OwnerCentersStoreTest extends BaseTestCase
             ->assertJsonPath('data.center.code', $center->code);
 
         $this->assertEquals($center->id, $this->owner->fresh()->center_id);
+        // 강남점은 그대로 박지훈의 지점이다
         $this->assertEquals($this->owner->id, $this->gangnam->fresh()->owner_id);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 화면이_예전_지점을_보내도_응답은_새_지점이다()
     {
+        // 대표 웹은 요청마다 지금 보고 있는 지점(강남점)을 헤더로 보낸다. 응답이 강남점이면 화면이 새 지점으로 바뀌지 않는다
         $this->fakeBusinessStatus('01');
 
         $response = $this->actingAs($this->owner)
@@ -141,6 +149,7 @@ class OwnerCentersStoreTest extends BaseTestCase
         ];
     }
 
+    // Http::fake 는 먼저 넣은 응답이 이겨서 상태마다 따로 돌린다
     #[\PHPUnit\Framework\Attributes\Test]
     #[\PHPUnit\Framework\Attributes\DataProvider('rejectedBusinessStatuses')]
     public function 휴업_폐업_미등록_번호는_거절되고_지금_센터가_그대로다(string $statusCode, string $message)
@@ -169,6 +178,7 @@ class OwnerCentersStoreTest extends BaseTestCase
             ['center_name' => ''],
             ['address' => ''],
             ['business_number' => '12345'],
+            // 숫자로 보낸 번호는 string 규칙에 걸린다
             ['business_number' => 2208812345],
             ['center_name' => str_repeat('가', 51)],
         ];

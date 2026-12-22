@@ -8,6 +8,7 @@ use App\Models\Availability;
 use App\Models\Center;
 use App\Models\Trainer;
 
+// 기본은 오늘 또는 오늘 뒤 첫 월요일부터 8주 동안 매주 월요일 08:00 ~ 10:00, 예약 단위 60분이다 (첫 날짜는 등록 API 처럼 정한다)
 class AvailabilityFactory extends BaseFactory
 {
     protected $model = Availability::class;
@@ -29,6 +30,7 @@ class AvailabilityFactory extends BaseFactory
         ];
     }
 
+    // 그 요일 그 시간
     public function at(string $day, string $startTime, string $endTime): static
     {
         return $this->state([

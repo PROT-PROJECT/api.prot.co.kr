@@ -4,6 +4,7 @@ namespace App\Http\Requests\Owner;
 
 use App\Http\Requests\BaseFormRequest;
 
+// 대표 메시지 패널을 열 때 회원(center_user_id) 또는 트레이너(trainer_id) 하나로 대화를 연다
 class ConversationRequest extends BaseFormRequest
 {
     public function store()

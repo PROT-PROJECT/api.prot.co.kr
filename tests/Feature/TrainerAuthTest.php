@@ -18,6 +18,10 @@ use Illuminate\Support\Facades\DB;
 use Tests\BaseTestCase;
 use Tymon\JWTAuth\Facades\JWTAuth;
 
+/*
+ * 01 가입과 로그인: 트레이너 가입, 로그인, 로그아웃, 내 정보 (휴대폰 인증, 화면 없음. 정해야할것 00-2).
+ * 트레이너는 trainers 표와 trainer 가드를 쓴다. 휴대폰 중복과 인증은 트레이너 표 안에서 본다 (같은 번호의 회원 계정과 따로다)
+ */
 class TrainerAuthTest extends BaseTestCase
 {
     const CONTACT = '01012345678';
@@ -68,6 +72,7 @@ class TrainerAuthTest extends BaseTestCase
 
         $response = $this->json('post', '/api/trainer/sign-up', $this->form)->assertStatus(200);
 
+        // 트레이너는 회원 표(users)가 아닌 trainers 에 생긴다
         $trainer = Trainer::query()->where('contact', self::CONTACT)->firstOrFail();
         $this->assertFalse(User::query()->where('contact', self::CONTACT)->exists());
         $this->assertEquals('김민수', $trainer->name);
@@ -77,9 +82,11 @@ class TrainerAuthTest extends BaseTestCase
         $this->assertNull($trainer->password);
         $this->assertNotNull($trainer->terms_agreed_at);
 
+        // 빈 프로필이 같이 생긴다 (06. 경력, 소개는 프로필 편집에서 채운다)
         $trainerProfile = TrainerProfile::query()->where('trainer_id', $trainer->id)->sole();
         $this->assertEquals([null, null, null], [$trainerProfile->career_started_year, $trainerProfile->specialties, $trainerProfile->introduction]);
 
+        // 트레이너 본인 응답이라 트레이너 코드가 있다. 응답 키는 trainer 다. 소속 센터는 02 의 헬스장 추가로 더한다
         $response->assertJsonMissingPath('data.user')
             ->assertJsonPath('data.trainer.id', $trainer->id)
             ->assertJsonPath('data.trainer.trainer_code', $trainer->trainer_code)
@@ -103,6 +110,7 @@ class TrainerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 이미_가입된_휴대폰_번호로는_트레이너로_가입할_수_없다()
     {
+        // 트레이너 표 안에서는 휴대폰 하나에 계정 하나다
         Trainer::factory()->create(['contact' => self::CONTACT]);
         $this->verifyContact(self::CONTACT, Trainer::class);
 
@@ -117,6 +125,7 @@ class TrainerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원_계정과_같은_번호로도_트레이너로_가입할_수_있다()
     {
+        // 회원 계정(users)과 트레이너 계정(trainers)은 휴대폰 중복을 따로 본다
         $user = User::factory()->create(['contact' => self::CONTACT]);
         $this->verifyContact(self::CONTACT, Trainer::class);
 
@@ -125,6 +134,7 @@ class TrainerAuthTest extends BaseTestCase
         $trainer = Trainer::query()->where('contact', self::CONTACT)->sole();
         $this->assertNotSoftDeleted($user);
 
+        // 두 계정은 서로의 앱에 그대로 로그인한다
         $this->forgetLogin()->verifyContact(self::CONTACT, Trainer::class);
         $this->json('post', '/api/trainer/sign-in', ['contact' => self::CONTACT])->assertStatus(200)->assertJsonPath('data.trainer.id', $trainer->id);
 
@@ -161,6 +171,7 @@ class TrainerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원앱에서_받은_인증으로는_트레이너로_가입하거나_로그인할_수_없다()
     {
+        // 같은 번호의 회원앱 인증이 남아 있어도 트레이너앱 인증이 없으면 막는다 (ContactVerification account_type)
         $this->verifyContact(self::CONTACT);
 
         $this->json('post', '/api/trainer/sign-up', $this->form)
@@ -176,6 +187,7 @@ class TrainerAuthTest extends BaseTestCase
             ->assertJsonPath('message', '휴대폰 인증을 완료해 주세요.')
             ->assertJsonMissingPath('data.token');
 
+        // 회원앱 인증은 소비되지 않고 남는다
         $this->assertTrue(ContactVerification::isVerified(User::class, self::CONTACT));
     }
 
@@ -198,6 +210,7 @@ class TrainerAuthTest extends BaseTestCase
     {
         Trainer::factory()->create(['trainer_code' => 'MS941'])->delete();
 
+        // 생성 함수가 지워진 트레이너의 코드를 먼저 낸다
         $codes = ['MS941', 'CD567'];
         StringUtils::createCodesUsing(function () use (&$codes) {
             return array_shift($codes);
@@ -222,6 +235,7 @@ class TrainerAuthTest extends BaseTestCase
             return array_shift($codes);
         });
 
+        // 이 요청이 겹치지 않는 코드를 고른 뒤 저장하기 직전에 다른 가입이 같은 코드를 먼저 저장한 순간을 만든다
         $isTakenByOther = false;
         Trainer::creating(function (Trainer $trainer) use (&$isTakenByOther) {
             if ($isTakenByOther) {
@@ -242,6 +256,7 @@ class TrainerAuthTest extends BaseTestCase
 
         $this->verifyContact(self::CONTACT, Trainer::class);
 
+        // unique 제약에 걸려 500 으로 끝나지 않고 새 코드로 다시 저장한다
         $this->json('post', '/api/trainer/sign-up', $this->form)
             ->assertStatus(200)
             ->assertJsonPath('data.trainer.trainer_code', 'CD567');
@@ -269,6 +284,7 @@ class TrainerAuthTest extends BaseTestCase
         $token = $response->json('data.token');
         $this->assertEquals(config('jwt.ttl'), $this->getTokenTtlMinutes($token));
 
+        // 트레이너 토큰은 trainer 가드 토큰이라 트레이너 내 정보에서 통하고 회원 내 정보(api 가드)에서는 통하지 않는다
         $this->forgetLogin()
             ->json('get', '/api/trainer/trainers/me', [], ['Authorization' => "Bearer {$token}"])
             ->assertStatus(200)
@@ -300,6 +316,7 @@ class TrainerAuthTest extends BaseTestCase
             ->assertJsonPath('data.result', 'not_registered')
             ->assertJsonMissingPath('data.token');
 
+        // 탈퇴한 트레이너 계정은 찾지 않는다 (트레이너 계정 복구 화면이 없다)
         Trainer::factory()->withdrawn(3)->create(['contact' => self::CONTACT]);
 
         $this->json('post', '/api/trainer/sign-in', ['contact' => self::CONTACT])
@@ -312,6 +329,7 @@ class TrainerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원_계정만_있는_번호로_트레이너앱에_로그인하면_가입_정보_없음을_돌려준다()
     {
+        // 회원 계정은 트레이너 표에 없어 회원앱으로 보내지 않고 트레이너 가입으로 이어지게 한다 (같은 번호로 트레이너 가입을 할 수 있다)
         User::factory()->create(['contact' => self::CONTACT]);
         $this->verifyContact(self::CONTACT, Trainer::class);
 
@@ -343,11 +361,13 @@ class TrainerAuthTest extends BaseTestCase
 
         $this->json('post', '/api/trainer/logout', [], $headers)->assertStatus(200);
 
+        // 로그아웃한 토큰은 무효화되어(JWT blacklist) 다시 쓸 수 없다
         $this->forgetLogin()
             ->json('get', '/api/trainer/trainers/me', [], $headers)
             ->assertStatus(401)
             ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
 
+        // 회원 로그아웃(api 가드)으로는 트레이너 토큰을 무효화하지 못한다
         $otherHeaders = ['Authorization' => 'Bearer ' . JWTAuth::fromUser(Trainer::factory()->create())];
 
         $this->forgetLogin()->json('post', '/api/logout', [], $otherHeaders)->assertStatus(401);
@@ -367,6 +387,7 @@ class TrainerAuthTest extends BaseTestCase
             ->json('data.token');
         $this->assertEquals(config('jwt.ttl'), $this->getTokenTtlMinutes($renewedToken));
 
+        // 새 토큰은 재발급한 때부터 30일이다. 예전 토큰은 처음 로그인하고 30일이 지났다 (재발급 때 무효화한 것은 아래 60초 테스트가 본다)
         $this->travel(2)->days();
         $this->forgetLogin()->json('get', '/api/trainer/trainers/me', [], ['Authorization' => "Bearer {$renewedToken}"])->assertStatus(200)->assertJsonPath('data.id', $trainer->id);
         $this->forgetLogin()->json('get', '/api/trainer/trainers/me', [], ['Authorization' => "Bearer {$token}"])->assertStatus(401);
@@ -375,6 +396,7 @@ class TrainerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 토큰을_재발급하면_예전_트레이너_토큰은_60초_뒤부터_쓸_수_없다()
     {
+        // 재발급하는 동안 같이 나간 요청이 401 이 되지 않게 예전 토큰은 60초 동안 더 받는다 (Constants::RENEWED_TOKEN_GRACE_SECONDS, 정해야할것 01-M)
         $trainer = Trainer::factory()->create();
         $token = JWTAuth::fromUser($trainer);
 
@@ -386,6 +408,7 @@ class TrainerAuthTest extends BaseTestCase
         $this->travel(59)->seconds();
         $this->forgetLogin()->json('get', '/api/trainer/trainers/me', [], ['Authorization' => "Bearer {$token}"])->assertStatus(200)->assertJsonPath('data.id', $trainer->id);
 
+        // 60초가 지나면 예전 토큰은 401 이고, 복사해 둔 예전 토큰으로 다시 재발급할 수도 없다. 새 토큰은 그대로 쓴다
         $this->travel(2)->seconds();
         $this->forgetLogin()->json('get', '/api/trainer/trainers/me', [], ['Authorization' => "Bearer {$token}"])
             ->assertStatus(401)
@@ -395,6 +418,7 @@ class TrainerAuthTest extends BaseTestCase
             ->assertJsonMissingPath('data.token');
         $this->forgetLogin()->json('get', '/api/trainer/trainers/me', [], ['Authorization' => "Bearer {$renewedToken}"])->assertStatus(200)->assertJsonPath('data.id', $trainer->id);
 
+        // 60초 유예는 재발급에만 둔다. 로그아웃한 토큰은 바로 끊긴다
         $this->forgetLogin()->json('post', '/api/trainer/logout', [], ['Authorization' => "Bearer {$renewedToken}"])->assertStatus(200);
         $this->forgetLogin()->json('get', '/api/trainer/trainers/me', [], ['Authorization' => "Bearer {$renewedToken}"])
             ->assertStatus(401)
@@ -426,15 +450,18 @@ class TrainerAuthTest extends BaseTestCase
         $trainer = Trainer::factory()->create(['contact' => self::CONTACT, 'center_id' => $center->id]);
         $centerTrainer = CenterTrainer::factory()->create(['center_id' => $center->id, 'trainer_id' => $trainer->id, 'status' => CenterTrainerStatus::ACTIVE]);
         $pushToken = PushToken::factory()->for($trainer, 'account')->create();
+        // 탈퇴에 쓴 토큰과 다른 기기에 남은 토큰
         $withdrawToken = JWTAuth::fromUser($trainer);
         $otherDeviceToken = JWTAuth::fromUser($trainer);
 
         $this->forgetLogin()->json('delete', '/api/trainer/trainers', [], ['Authorization' => 'Bearer ' . $withdrawToken])->assertStatus(200);
 
+        // 관리자 탈퇴 처리와 같이 soft delete 만 한다. 기기 토큰은 지워 푸시가 가지 않고, 소속은 그대로 남는다 (정해야할것 16-10)
         $this->assertSoftDeleted($trainer);
         $this->assertModelMissing($pushToken);
         $this->assertEquals(CenterTrainerStatus::ACTIVE, $centerTrainer->fresh()->status);
 
+        // 탈퇴에 쓴 토큰은 blacklist 로, 다른 기기 토큰은 지운 계정이라 막힌다
         foreach ([$withdrawToken, $otherDeviceToken] as $token) {
             $this->forgetLogin()
                 ->json('get', '/api/trainer/trainers/me', [], ['Authorization' => 'Bearer ' . $token])
@@ -442,6 +469,7 @@ class TrainerAuthTest extends BaseTestCase
                 ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
         }
 
+        // 트레이너는 계정 복구가 없어 같은 번호로 로그인하면 가입 정보 없음이고, 7일 안에는 다시 가입할 수 없다
         $this->forgetLogin()->verifyContact(self::CONTACT, Trainer::class);
         $this->json('post', '/api/trainer/sign-in', ['contact' => self::CONTACT])
             ->assertStatus(200)
@@ -454,6 +482,7 @@ class TrainerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원_토큰으로는_트레이너_탈퇴_API를_쓸_수_없다()
     {
+        // 트레이너 토큰만 trainer 가드에서 통한다. 같은 id 의 회원 토큰으로 불러도 그 id 의 트레이너 계정이 지워지지 않는다 (토큰에 모델이 적혀 있다, lock_subject)
         $trainer = Trainer::factory()->create();
         $this->assertEquals($trainer->id, $this->user->id);
 
@@ -482,6 +511,7 @@ class TrainerAuthTest extends BaseTestCase
             ->assertJsonPath('data.trainer_code', $trainer->trainer_code)
             ->assertJsonPath('data.marketing_agreed_at', '2026-11-01 10:00:00')
             ->assertJsonPath('data.center.id', $center->id)
+            // 트레이너는 회원의 닉네임이 없다. 역할 칸은 어느 계정에도 없다
             ->assertJsonMissingPath('data.role')
             ->assertJsonMissingPath('data.nickname');
     }
@@ -489,6 +519,7 @@ class TrainerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 같은_id의_회원_토큰으로는_트레이너_API를_쓸_수_없다()
     {
+        // 두 가드가 같은 비밀키를 써도 토큰에 모델이 적혀 있어(lock_subject) id 가 같은 다른 계정으로 읽히지 않는다
         $trainer = Trainer::factory()->create();
         $this->assertEquals([$trainer->id, $trainer->id], [$this->user->id, $this->admin->id]);
 
@@ -499,6 +530,7 @@ class TrainerAuthTest extends BaseTestCase
                 ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
         }
 
+        // 트레이너 토큰도 같은 id 의 회원으로 읽히지 않는다
         $this->forgetLogin()
             ->json('get', '/api/users/me', [], ['Authorization' => 'Bearer ' . JWTAuth::fromUser($trainer)])
             ->assertStatus(401);
@@ -507,6 +539,7 @@ class TrainerAuthTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 휴대폰_번호가_아닌_값으로는_트레이너로_가입할_수_없다()
     {
+        // 휴대폰은 숫자 10 ~ 11자리다. "0" 은 extractNumber 가 null 로 바꿔 500 이 났다
         foreach (UserAuthTest::INVALID_CONTACTS as $contact) {
             $this->json('post', '/api/trainer/sign-up', [...$this->form, 'contact' => $contact])
                 ->assertStatus(422)

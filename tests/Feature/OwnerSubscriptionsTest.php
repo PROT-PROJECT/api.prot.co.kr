@@ -18,6 +18,10 @@ use Illuminate\Support\Facades\Http;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesSubscriptions;
 
+/*
+ * 대표 웹 설정의 요금 결제 (카드 등록과 첫 결제, 카드 변경, 밀린 요금 결제, 결제 내역. 고객 답 12-14, 설계서 17 이용요금.md).
+ * 매월 결제와 재시도는 SubscriptionPaymentsTest, 해지는 SubscriptionCancelsTest 가 본다
+ */
 class OwnerSubscriptionsTest extends BaseTestCase
 {
     use CreatesSubscriptions;
@@ -35,6 +39,7 @@ class OwnerSubscriptionsTest extends BaseTestCase
         return $this->actingAs($subscription->center->owner)->json('get', '/api/owner/subscription');
     }
 
+    // 대표가 매월 174,900원을 매월 오늘 날짜에 결제하는 것에 동의했다
     private function agreeToday(): array
     {
         return ['agreed_amount' => 174900, 'agreed_billing_day' => today()->day];
@@ -81,6 +86,7 @@ class OwnerSubscriptionsTest extends BaseTestCase
             ->assertJsonPath('data.card_number', '43301234****123*')
             ->assertJsonPath('data.new_billing_day', null);
 
+        // 빌링키는 어느 응답에도 없다
         $this->assertStringNotContainsString('billing-key-of-auth-key-1', $response->getContent());
         $this->assertStringNotContainsString('billing-key-of-auth-key-1', $this->show($subscription)->getContent());
 
@@ -132,6 +138,7 @@ class OwnerSubscriptionsTest extends BaseTestCase
         $this->assertSame('2026-11-19 09:00:00', $pastDueSubscription->fresh()->terms_agreed_at);
     }
 
+    // 첫 결제가 거절된 뒤 며칠이 지나면 결제일이 바뀌고 그 사이 금액도 바뀔 수 있다. 앞에서 한 동의로 결제하지 않는다 (이용약관 제8조 3항)
     #[\PHPUnit\Framework\Attributes\Test]
     public function 매달_결제하기_전에는_결제할_때마다_그때의_금액과_결제일에_동의받는다()
     {
@@ -149,6 +156,7 @@ class OwnerSubscriptionsTest extends BaseTestCase
             $this->pay($subscription, $oldTerms)->assertStatus(403)->assertJsonPath('message', CenterSubscription::TERMS_CHANGED_MESSAGE);
             $this->registerCard($subscription, ['auth_key' => 'auth-key-2'], $oldTerms)->assertStatus(403)->assertJsonPath('message', CenterSubscription::TERMS_CHANGED_MESSAGE);
         }
+        // 거절된 첫 결제 한 번 뒤로는 토스에 결제를 요청하지 않았고 카드도 그대로다
         $this->assertSame([1, 'billing-key-of-auth-key-1', '2026-12-20 15:00:00'], [$this->countTossCharges(), $subscription->fresh()->billing_key, $subscription->fresh()->terms_agreed_at]);
 
         $this->pay($subscription, ['agreed_amount' => 220000, 'agreed_billing_day' => 25])->assertStatus(200)->assertJsonPath('data.billing_day', 25);
@@ -165,11 +173,13 @@ class OwnerSubscriptionsTest extends BaseTestCase
 
         $this->registerCard($subscription, ['customer_key' => $other->customer_key])->assertStatus(403)->assertJsonPath('message', '내 헬스장의 카드만 등록할 수 있습니다.');
         $this->registerCard($subscription, ['customer_key' => $deleted->customer_key])->assertStatus(403);
+        // MySQL 은 숫자 0 을 글자로 시작하는 모든 값과 같다고 본다
         $this->registerCard($subscription, ['customer_key' => 0])->assertStatus(422)->assertJsonValidationErrors('customer_key');
         $this->registerCard($subscription, ['auth_key' => 0])->assertStatus(422)->assertJsonValidationErrors('auth_key');
         Http::assertNothingSent();
     }
 
+    // 카드 등록창이 떠 있는 사이 다른 탭에서 지점을 바꿔도 등록을 시작한 지점에 등록된다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 지금_센터가_다른_지점이어도_등록을_시작한_센터에_카드가_등록된다()
     {
@@ -195,6 +205,7 @@ class OwnerSubscriptionsTest extends BaseTestCase
             ->assertJsonPath('data.is_usable', 0)
             ->assertJsonPath('data.card_number', '43301234****123*')
             ->assertJsonPath('data.failure_message', '한도초과 혹은 잔액부족으로 결제에 실패했습니다.');
+        // 대표가 화면에서 바로 본 실패라 문자를 보내지 않는다
         $this->assertSame([], $this->sms->sentMessages);
 
         $this->pay($subscription)->assertStatus(200)
@@ -244,11 +255,13 @@ class OwnerSubscriptionsTest extends BaseTestCase
         $subscription->refresh();
         $this->assertSame([SubscriptionStatus::PAST_DUE, 2, '2026-12-21'], [$subscription->status, (int) $subscription->retry_count, $subscription->next_charge_on]);
 
+        // 결제일은 밀리지 않는다
         $this->pay($subscription)->assertStatus(200)->assertJsonPath('data.status', SubscriptionStatus::ACTIVE);
         $this->assertPeriod($subscription, '2026-12-19', '2027-01-18', '2027-01-19');
         $this->assertSame(0, (int) $subscription->fresh()->retry_count);
     }
 
+    // sync 큐(로컬, 테스트)는 빌링키 삭제 작업의 오류가 카드 등록 요청으로 돌아온다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 예전_빌링키를_토스에서_삭제하지_못해도_카드를_바꾸고_밀린_요금을_결제한다()
     {
@@ -301,6 +314,7 @@ class OwnerSubscriptionsTest extends BaseTestCase
             ->assertJsonPath('data.period_started_on', '2026-12-20');
     }
 
+    // 첫 결제는 결제한 날부터 시작한다. 자정을 넘겨 확인해도 결제를 요청한 날의 기간을 그대로 쓴다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 첫_결제를_자정_넘어_확인해도_이용_기간은_결제를_요청한_날부터다()
     {
@@ -316,6 +330,7 @@ class OwnerSubscriptionsTest extends BaseTestCase
         $this->assertSame(20, (int) $subscription->fresh()->billing_day);
     }
 
+    // 카드를 발급하는 사이 10시 정기결제가 시작되면 결제에 쓰는 카드를 바꾸지 않는다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 카드를_발급하는_사이_결제가_시작되면_새_빌링키를_지우고_거절한다()
     {
@@ -345,6 +360,7 @@ class OwnerSubscriptionsTest extends BaseTestCase
         $subscription = $this->createSubscription(['is_exempt' => 1]);
         $this->tossCharges = [$this->rejectCard()];
 
+        // 결제하지 못해도 이용은 끊기지 않는다
         $this->registerCard($subscription)->assertStatus(403);
         $this->show($subscription)->assertJsonPath('data.is_exempt', 1)->assertJsonPath('data.is_usable', 1);
 
@@ -380,6 +396,7 @@ class OwnerSubscriptionsTest extends BaseTestCase
         $this->assertPeriod($subscription, '2026-12-20', '2027-01-19', '2027-01-20');
     }
 
+    // 이용 종료로 바꾸는 명령은 0시 5분에 돈다. 그 전에 화면을 열었거나 명령이 돌지 않았어도 다시 결제할 수 있다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 해지한_기간이_지난_센터는_명령이_돌기_전에도_화면을_열면_이용이_끝나고_다시_결제할_수_있다()
     {
@@ -411,6 +428,7 @@ class OwnerSubscriptionsTest extends BaseTestCase
             ->assertJsonPath('data.scheduled_price_on', '2027-02-01');
     }
 
+    // 해지 확인 모달이 안내를 받을 사람 수와 반려될 예약 신청 수를 보여준다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 해지_안내를_받을_회원과_트레이너_수와_응답하지_않은_예약_신청_수를_보여준다()
     {
@@ -422,6 +440,7 @@ class OwnerSubscriptionsTest extends BaseTestCase
         CenterTrainer::factory()->onLeave()->create(['center_id' => $center->id]);
         CenterTrainer::factory()->resigned()->create(['center_id' => $center->id]);
         PtBooking::factory()->create(['center_user_id' => $centerUser->id]);
+        // 예약 시각이 지난 신청도 반려 대상이다
         PtBooking::factory()->startingAt(Carbon::parse('2026-12-19 10:00:00'))->create(['center_user_id' => $centerUser->id]);
         PtBooking::factory()->accepted()->create(['center_user_id' => $centerUser->id]);
 

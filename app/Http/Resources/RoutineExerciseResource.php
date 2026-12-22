@@ -6,6 +6,7 @@ use App\Models\RoutineExercise;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/** @mixin RoutineExercise */
 class RoutineExerciseResource extends JsonResource
 {
     public function toArray(Request $request): array

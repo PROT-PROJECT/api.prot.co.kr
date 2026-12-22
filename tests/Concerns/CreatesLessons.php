@@ -15,6 +15,11 @@ use App\Models\Trainer;
 use App\Models\TrainerUser;
 use Carbon\Carbon;
 
+/*
+ * 08 수업과 수업일지 테스트(LessonsTest, LessonJournalsTest)가 같이 쓰는 센터, 사람, 운동, 루틴, 수업 만들기.
+ * 2026년 5월 12일(화) 18:50 을 지금으로 둔다 (오늘 19:00 수업 10분 전, 수업시작확정 모달 "10분 전").
+ * 김민수는 강남점과 짐무드 선릉점에 활동중이고 지금 센터는 강남점이다. 로그인한 회원(user)은 강남점 이지훈이고 박지영(other)과 함께 김민수 담당이다
+ */
 trait CreatesLessons
 {
     use CreatesRoutines, CreatesTrainers;
@@ -27,12 +32,16 @@ trait CreatesLessons
 
     protected Trainer $parkJungho;
 
+    // 로그인한 회원 이지훈의 강남점 명부 행
     protected CenterUser $leeJihoon;
 
+    // 같은 센터 다른 회원 ($this->other)
     protected CenterUser $parkJiyoung;
 
+    // 운동 키 => Exercise (squat, legPress, legCurl, lunge, extension, calfRaise, romanian)
     protected array $exercises = [];
 
+    // 김민수가 이지훈에게 쓴 하체 집중 루틴 (운동 6개, 세트 설정 화면 4세트씩)
     protected Routine $routine;
 
     protected function setUpLessonPeople(): void
@@ -73,6 +82,7 @@ trait CreatesLessons
         $this->routine = $this->createFocusedRoutine($this->leeJihoon);
     }
 
+    // 김민수가 그 회원에게 쓴 하체 집중 루틴 (운동 6개 x 세트 설정 화면 4세트)
     protected function createFocusedRoutine(CenterUser $centerUser, array $attributes = [], ?Trainer $trainer = null): Routine
     {
         $routineExercises = collect(['squat', 'legPress', 'legCurl', 'lunge', 'extension', 'calfRaise'])
@@ -82,6 +92,10 @@ trait CreatesLessons
         return $this->createRoutineWithSets($trainer ?? $this->kimMinsu, $centerUser, ['title' => '하체 집중 루틴', 'body_part' => BodyPart::LOWER, ...$attributes], $routineExercises);
     }
 
+    /*
+     * 그 회원(기본 이지훈)의 그 트레이너(기본 김민수) 이용권으로 만든 수업. 기본은 오늘 19:00 ~ 20:00 예정 11회차다.
+     * 예정 시각만 바꾸려면 scheduled_started_at 을 주면 끝나는 시각은 1시간 뒤다
+     */
     protected function createLesson(array $attributes = [], ?CenterUser $centerUser = null, ?Trainer $trainer = null): Lesson
     {
         $ptTicket = PtTicket::factory()->for($centerUser ?? $this->leeJihoon)->create([
@@ -99,11 +113,13 @@ trait CreatesLessons
         ]);
     }
 
+    // 수업 시작 (수업 루틴 선택의 수업 시작). 기본은 김민수가 하체 집중 루틴으로 시작한다
     protected function startLesson(Lesson $lesson, ?Routine $routine = null, ?Trainer $trainer = null)
     {
         return $this->actingAs($trainer ?? $this->kimMinsu)->json('patch', "/api/trainer/lessons/{$lesson->id}/start", ['routine_id' => ($routine ?? $this->routine)->id]);
     }
 
+    // 하체 집중 루틴으로 시작한 진행 중 수업 (API 로 시작한다)
     protected function createStartedLesson(array $attributes = [], ?CenterUser $centerUser = null): Lesson
     {
         $lesson = $this->createLesson($attributes, $centerUser);
@@ -114,6 +130,7 @@ trait CreatesLessons
         return $lesson->refresh();
     }
 
+    // 세트 완료 (기본은 루틴 목표값 그대로)
     protected function completeSet(Lesson $lesson, int $routineSetId, array $overrides = [], ?Trainer $trainer = null)
     {
         return $this->actingAs($trainer ?? $this->kimMinsu)->json('post', "/api/trainer/lessons/{$lesson->id}/sets", [
@@ -129,6 +146,7 @@ trait CreatesLessons
         return $this->actingAs($trainer ?? $this->kimMinsu)->json('patch', "/api/trainer/lessons/{$lesson->id}/end");
     }
 
+    // 시작해 58분 뒤에 끝낸 수업 (19:00 시작, 19:58 종료). 지금은 종료 시각이다
     protected function createEndedLesson(array $attributes = [], ?CenterUser $centerUser = null): Lesson
     {
         $this->travelTo(today()->setTime(19, 0));
@@ -140,6 +158,7 @@ trait CreatesLessons
         return $lesson->refresh();
     }
 
+    // 루틴 운동 order, 세트 order 순으로 놓은 루틴 세트 id
     protected function getRoutineSetIds(?Routine $routine = null)
     {
         return ($routine ?? $this->routine)->fresh()->getOrderedRoutineSets()->pluck('id');

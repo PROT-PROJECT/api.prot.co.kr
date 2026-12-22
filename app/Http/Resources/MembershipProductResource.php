@@ -6,6 +6,7 @@ use App\Models\MembershipProduct;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/** @mixin MembershipProduct */
 class MembershipProductResource extends JsonResource
 {
     public function toArray(Request $request): array

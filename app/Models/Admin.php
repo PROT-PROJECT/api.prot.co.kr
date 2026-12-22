@@ -11,6 +11,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Tymon\JWTAuth\Contracts\JWTSubject;
 
+/*
+ * 관리자 계정. 회원(User)과 테이블(admins), 가드(admin), 로그인 API(/api/admin/login)를 따로 쓴다.
+ * 관리자 API(/api/admin/...)는 admin 미들웨어(AdminMiddleware)가 이 가드의 토큰으로만 통과시킨다
+ */
 class Admin extends Authenticatable implements JWTSubject
 {
     use HasFactory, HashesPassword, SoftDeletes;
