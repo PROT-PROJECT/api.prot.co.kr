@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\Admin;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/* @mixin Admin */
 class AdminResource extends JsonResource
 {
 

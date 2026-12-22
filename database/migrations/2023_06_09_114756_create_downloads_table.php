@@ -6,6 +6,11 @@ use Illuminate\Support\Facades\Schema;
 
 class CreateDownloadsTable extends Migration
 {
+    /**
+     * Run the migrations.
+     *
+     * @return void
+     */
     public function up()
     {
         Schema::create('downloads', function (Blueprint $table) {
@@ -14,6 +19,11 @@ class CreateDownloadsTable extends Migration
         });
     }
 
+    /**
+     * Reverse the migrations.
+     *
+     * @return void
+     */
     public function down()
     {
         Schema::dropIfExists('downloads');

@@ -12,6 +12,7 @@ return new class extends Migration {
             $table->foreignId('center_id')->constrained('centers')->cascadeOnDelete();
             $table->foreignId('trainer_id')->constrained('trainers')->cascadeOnDelete();
             $table->string('status');
+            // 입사일 (소속을 더한 날)
             $table->date('joined_on');
             $table->timestamps();
 

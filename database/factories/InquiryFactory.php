@@ -7,6 +7,7 @@ use App\Models\CenterUser;
 use App\Models\Inquiry;
 use Carbon\Carbon;
 
+// 기본은 익명이 아닌 FACILITY 미응답 문의다. 센터는 명부 행 값을 따른다
 class InquiryFactory extends BaseFactory
 {
     protected $model = Inquiry::class;
@@ -30,6 +31,7 @@ class InquiryFactory extends BaseFactory
         return $this->state(['is_anonymous' => 1]);
     }
 
+    // 대표가 답변한 문의. 답변 시각을 주지 않으면 지금이다
     public function answered(?Carbon $answeredAt = null): static
     {
         return $this->state(fn () => [

@@ -16,6 +16,10 @@ use Illuminate\Support\Facades\Http;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesSubscriptions;
 
+/*
+ * 센터 이용요금의 매월 결제, 결제 실패 뒤 재시도, 결과를 모르는 결제 확인 (고객 답 12-14, 설계서 17 이용요금.md).
+ * 최초 실패 다음 날부터 3일 동안 하루 한 번 다시 결제하고, 성공하면 남은 재시도를 멈추며, 마지막까지 실패하면 이용이 끝난다
+ */
 class SubscriptionPaymentsTest extends BaseTestCase
 {
     use CreatesSubscriptions;
@@ -56,6 +60,7 @@ class SubscriptionPaymentsTest extends BaseTestCase
             && $request['amount'] === 174900
             && $request['customerKey'] === $subscription->customer_key
             && $request['orderId'] === $payment->order_id);
+        // 결제됐다는 문자는 보내지 않는다
         $this->assertSame([], $this->sms->sentMessages);
     }
 
@@ -103,9 +108,11 @@ class SubscriptionPaymentsTest extends BaseTestCase
         $this->assertSame([SubscriptionStatus::ACTIVE, 0], [$subscription->status, (int) $subscription->retry_count]);
         $this->assertPeriod($subscription, '2027-01-20', '2027-02-19', '2027-02-20');
 
+        // 성공한 뒤에는 남은 재시도가 없다
         $this->runChargesOn('2027-01-23');
         $this->assertSame(3, $this->countTossCharges());
 
+        // 첫 실패만 알린다
         $this->assertCount(1, $this->sms->sentMessages);
     }
 
@@ -140,6 +147,7 @@ class SubscriptionPaymentsTest extends BaseTestCase
             ['01011112222', '[PROT] 스트롱핏 강남점의 이용요금이 결제되지 않아 구독 갱신이 중단되었습니다. 대표 웹에서 카드를 다시 등록하시면 이어서 이용하실 수 있습니다.'],
         ], $this->sms->sentMessages);
 
+        // 이용이 끝난 센터는 더 결제하지 않는다
         $this->runChargesOn('2027-01-24');
         $this->assertSame([4, 4], [$this->countTossCharges(), $subscription->payments()->count()]);
     }
@@ -163,6 +171,7 @@ class SubscriptionPaymentsTest extends BaseTestCase
         $this->assertSame([SubscriptionStatus::ACTIVE, 10, null, null], [$subscription->status, (int) $subscription->billing_day, $subscription->ended_at, $subscription->end_reason]);
     }
 
+    // 결제됐는지 모르면 실패로 세지 않는다. 결제된 요금을 다시 결제하거나 돈을 낸 센터의 이용을 끝내지 않게 한다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 토스의_답을_받지_못한_결제는_2분_뒤_주문번호로_조회해_결제됐으면_성공으로_끝낸다()
     {
@@ -174,9 +183,11 @@ class SubscriptionPaymentsTest extends BaseTestCase
         $this->assertSame([SubscriptionPaymentStatus::CONFIRMING, SubscriptionStatus::ACTIVE, '2027-01-20'], [$this->getLastPayment($subscription)->status, $subscription->fresh()->status, $subscription->fresh()->next_charge_on]);
         $this->assertSame([], $this->sms->sentMessages);
 
+        // 확인하는 동안 다시 결제하지 않는다
         $this->runChargesOn('2027-01-20');
         $this->assertSame(1, $this->countTossCharges());
 
+        // 토스가 아직 처리하고 있을 수 있어 2분이 지난 결제만 조회한다
         Carbon::setTestNow('2027-01-20 10:01:59');
         $this->confirmPayments();
         $this->assertSame(SubscriptionPaymentStatus::CONFIRMING, $this->getLastPayment($subscription)->status);
@@ -225,6 +236,7 @@ class SubscriptionPaymentsTest extends BaseTestCase
         }
     }
 
+    // 승인을 기다리는 결제는 토스가 만료할 때까지 기다리고, 토스에 연결하지 못하면 다음에 다시 조회한다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 토스가_아직_처리하고_있는_결제는_한_시간까지_기다린다()
     {
@@ -245,6 +257,7 @@ class SubscriptionPaymentsTest extends BaseTestCase
         $this->assertSame([SubscriptionPaymentStatus::FAILED, '2027-01-21'], [$this->getLastPayment($subscription)->status, $subscription->fresh()->next_charge_on]);
     }
 
+    // 키를 잘못 넣었을 때 모든 센터가 결제 실패로 처리되고 이용이 끝나는 일을 막는다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 상점_키나_계약_오류는_실패로_세지_않고_문자도_보내지_않으며_다음_날_다시_결제한다()
     {
@@ -269,6 +282,7 @@ class SubscriptionPaymentsTest extends BaseTestCase
         $this->assertPeriod($subscription, '2027-01-20', '2027-02-19', '2027-02-20');
     }
 
+    // 재시도하는 중의 설정 오류는 횟수를 쓰지 않는다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 재시도_중의_설정_오류는_남은_재시도_횟수를_줄이지_않는다()
     {
@@ -310,6 +324,7 @@ class SubscriptionPaymentsTest extends BaseTestCase
     {
         $broken = $this->createActiveSubscription('2026-12-20');
         $next = $this->createActiveSubscription('2026-12-20');
+        // 암호를 풀 수 없는 빌링키
         DB::table('center_subscriptions')->where('id', $broken->id)->update(['billing_key' => 'broken']);
 
         Carbon::setTestNow('2027-01-20 10:00:00');

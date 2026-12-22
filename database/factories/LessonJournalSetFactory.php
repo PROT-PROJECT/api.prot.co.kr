@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Models\LessonJournalExercise;
 use App\Models\LessonJournalSet;
 
+// 기본은 루틴 세트를 가리키지 않는 80kg 8회 기록이다 (세트 설정 화면 SET 3)
 class LessonJournalSetFactory extends BaseFactory
 {
     protected $model = LessonJournalSet::class;

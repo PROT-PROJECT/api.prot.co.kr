@@ -11,12 +11,18 @@ use App\Models\Trainer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
+/*
+ * 대표 웹 트레이너 관리: 숫자 카드와 상태 탭 인원, 트레이너 표, 정보 수정 모달(이름, 상태), 삭제.
+ * 소속은 트레이너가 코드나 검색으로 더해 등록이 없다 (02). 퇴사, 삭제 뒤에는 트레이너의 지금 센터를 다시 정한다 (정해야할것 11-K)
+ */
 class CenterTrainerController extends ApiController
 {
     const NOT_MY_CENTER_TRAINER_MESSAGE = '자기 센터 트레이너만 관리할 수 있습니다.';
 
     const ERASED_TRAINER_NAME_MESSAGE = '탈퇴하고 7일이 지난 트레이너의 이름은 바꿀 수 없습니다.';
 
+    /** 전체 트레이너 카드와 상태 탭 인원. 소속 상태와 상관없이 지금 센터의 소속 행을 센다
+     */
     public function summary()
     {
         $center = $this->getCurrentCenterOrFail();
@@ -30,6 +36,9 @@ class CenterTrainerController extends ApiController
         ]);
     }
 
+    /** 트레이너 표. 상태 탭, 이름 검색, 입사일 최근순. 회원 모달의 담당 트레이너 목록도 status ACTIVE 로 부른다.
+     * 관리자가 탈퇴 처리한 트레이너는 소속 행이 남아 trainer.deleted_at 으로 구분한다
+     */
     public function index(CenterTrainerRequest $request)
     {
         $center = $this->getCurrentCenterOrFail();
@@ -48,6 +57,9 @@ class CenterTrainerController extends ApiController
         return CenterTrainerResource::collection($centerTrainers);
     }
 
+    /** 정보 수정 모달: 트레이너 계정 이름과 이 센터 소속 상태. 이름은 다른 센터와 트레이너앱에서도 바뀐다 (정해야할것 11-J, 11-R).
+     * 퇴사로 바꾸면 그 트레이너의 지금 센터를 다시 정한다
+     */
     public function update(CenterTrainerRequest $request, CenterTrainer $centerTrainer)
     {
         if (!$this->isMyCenterTrainer($centerTrainer)) {
@@ -55,6 +67,10 @@ class CenterTrainerController extends ApiController
         }
 
         $result = DB::transaction(function () use ($request, $centerTrainer) {
+            /*
+             * 트레이너 근무 센터 추가, 삭제와 관리자 소속 수정, 예약 신청과 수락(트레이너 행을 잡고 신청, 수업을 만든다), 대표 PT 이용권 등록과 줄을 서게 계정 행을 잡는다.
+             * 잡은 뒤 다시 읽은 소속과 수업, 신청으로 확인하고 다시 읽은 계정으로 지금 센터를 정한다
+             */
             $trainer = Trainer::withTrashed()->lockForUpdate()->findOrFail($centerTrainer->trainer_id);
             $centerTrainer = CenterTrainer::query()->find($centerTrainer->id);
 
@@ -62,6 +78,7 @@ class CenterTrainerController extends ApiController
                 return self::NOT_MY_CENTER_TRAINER_MESSAGE;
             }
 
+            // 개인정보를 지운 계정에 이름을 다시 저장하지 않는다. 지우기 전에 열어둔 수정 모달은 예전 이름을 그대로 보낸다 (ErasesPersonalInfo)
             if ($trainer->isPersonalInfoErased() && $request->name !== $trainer->name) {
                 return self::ERASED_TRAINER_NAME_MESSAGE;
             }
@@ -87,6 +104,8 @@ class CenterTrainerController extends ApiController
         return $this->success(CenterTrainerResource::make($this->findBoardRow($result->id)));
     }
 
+    /** 트레이너를 센터에서 삭제 (소속 행 삭제). 트레이너 계정, 지난 수업, 결제는 그대로다. 지금 센터가 이 센터였으면 다시 정한다
+     */
     public function destroy(CenterTrainer $centerTrainer)
     {
         if (!$this->isMyCenterTrainer($centerTrainer)) {
@@ -94,6 +113,7 @@ class CenterTrainerController extends ApiController
         }
 
         $rejectedMessage = DB::transaction(function () use ($centerTrainer) {
+            // 대표 PT 이용권 등록(트레이너 행을 공유 잠금으로 잡고 이용권을 만든다)과 예약 수락이 끝난 뒤의 이용권, 수업으로 확인하게 계정 행을 잡는다
             $trainer = Trainer::withTrashed()->lockForUpdate()->findOrFail($centerTrainer->trainer_id);
             $centerTrainer = CenterTrainer::query()->find($centerTrainer->id);
 
@@ -122,11 +142,14 @@ class CenterTrainerController extends ApiController
         return $this->success();
     }
 
+    // 같은 대표의 다른 지점 소속도 지금 센터가 아니면 고치거나 지울 수 없다
     private function isMyCenterTrainer(CenterTrainer $centerTrainer): bool
     {
         return $centerTrainer->center_id === $this->getCurrentCenterOrFail()->id;
     }
 
+
+    // 트레이너 표 한 행과 같은 값으로 다시 읽는다 (정보 수정 응답)
     private function findBoardRow(int $centerTrainerId): CenterTrainer
     {
         return CenterTrainer::query()->with('trainer')->withBoardValues()->findOrFail($centerTrainerId);

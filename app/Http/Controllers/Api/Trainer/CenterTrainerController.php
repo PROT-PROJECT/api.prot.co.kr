@@ -12,10 +12,13 @@ use App\Models\Trainer;
 use App\Utils\StringUtils;
 use Illuminate\Support\Facades\DB;
 
+// 트레이너 근무 센터 (헬스장 관리, 헬스장 추가 코드와 검색, 소속센터 시트). 헬스장 가입 코드가 맞으면 대표 승인 없이 바로 ACTIVE 로 소속된다 (정해야할것 02-I)
 class CenterTrainerController extends ApiController
 {
     const NOT_MY_CENTER_MESSAGE = '내 근무 센터만 삭제할 수 있습니다.';
 
+    /** 근무 센터 목록. 퇴사 처리된 소속과 지워진 센터는 빼고 최근에 더한 것부터 모두 내려준다. 이용이 끝난 센터도 넣고 구분해서 보여준다 (center.is_usable)
+     */
     public function index()
     {
         $centerTrainers = CenterTrainer::query()
@@ -30,6 +33,9 @@ class CenterTrainerController extends ApiController
         return CenterTrainerResource::collection($centerTrainers);
     }
 
+    /** 헬스장 가입 코드로 근무 센터 추가. 검색으로 고른 센터(center_id)가 같이 오면 코드가 그 센터 코드일 때만 더한다
+     * 지금 센터가 비어 있으면 그 센터가 지금 센터가 된다
+     */
     public function store(CenterTrainerRequest $request)
     {
         $center = Center::query()->where('code', StringUtils::normalizeCode($request->code))->first();
@@ -47,8 +53,10 @@ class CenterTrainerController extends ApiController
         }
 
         $result = DB::transaction(function () use ($center) {
+            // 같은 트레이너의 동시 요청이 줄을 서게 계정 행을 잡는다. 뒤 요청은 앞 요청이 만든 소속을 보고 막힌다
             $trainer = Trainer::query()->lockForUpdate()->findOrFail(auth()->id());
 
+            // 관리자 센터 삭제와 줄을 서게 센터 행도 잡는다. 그 사이 지워졌으면 더하지 않는다
             if (!Center::query()->whereKey($center->id)->lockForUpdate()->exists()) {
                 return '헬스장을 찾을 수 없습니다.';
             }
@@ -58,6 +66,7 @@ class CenterTrainerController extends ApiController
                 ->where('trainer_id', $trainer->id)
                 ->first();
 
+            // 대표가 정한 퇴사를 트레이너가 되돌리지 못하게 다시 추가를 막는다 (정해야할것 02-E)
             if ($existingCenterTrainer?->status === CenterTrainerStatus::RESIGNED) {
                 return '퇴사 처리된 헬스장입니다. 대표님께 문의해주세요.';
             }
@@ -85,6 +94,8 @@ class CenterTrainerController extends ApiController
         return $this->success(CenterTrainerResource::make($result->load('center.subscription')));
     }
 
+    /** 근무 센터 삭제 (행 삭제). 그 센터의 PT 상품, 이용권, 회원 연결은 그대로 둔다
+     */
     public function destroy(CenterTrainer $centerTrainer)
     {
         if ($centerTrainer->trainer_id !== auth()->id()) {
@@ -92,19 +103,23 @@ class CenterTrainerController extends ApiController
         }
 
         $rejectedMessage = DB::transaction(function () use ($centerTrainer) {
+            // 같은 트레이너의 추가, 삭제와 관리자, 대표의 소속 변경이 줄을 서게 계정 행을 잡고, 잡은 뒤 다시 읽은 값으로 확인하고 지금 센터를 정한다
             $trainer = Trainer::query()->lockForUpdate()->findOrFail(auth()->id());
             $centerTrainer = CenterTrainer::query()->findOrFail($centerTrainer->id);
 
+            // 퇴사 처리된 소속을 지우고 다시 추가해서 퇴사를 풀지 못하게 한다 (정해야할것 02-E)
             if ($centerTrainer->status === CenterTrainerStatus::RESIGNED) {
                 return self::NOT_MY_CENTER_MESSAGE;
             }
 
+            // 이용요금 결제가 끝난 센터는 트레이너가 수업을 끝내거나 신청에 응답할 수 없어 남아 있어도 지운다. 대기 신청은 서버가 반려한다 (CloseEndedCenter)
             $isCenterUsable = $centerTrainer->center->isUsable();
 
             if ($isCenterUsable && $centerTrainer->hasUnfinishedLesson()) {
                 return '예정된 수업이 있는 헬스장은 삭제할 수 없습니다.';
             }
 
+            // 예약 시각이 지나지 않은 대기 신청도 막는다. 지우면 그 신청이 회원 신청내역에 대기로 남은 채 그 시간도 계속 막힌다. 반려하거나 수락한 뒤 지운다
             if ($isCenterUsable && $centerTrainer->hasAwaitingBooking()) {
                 return '대기 중인 예약 신청이 있는 헬스장은 삭제할 수 없습니다.';
             }

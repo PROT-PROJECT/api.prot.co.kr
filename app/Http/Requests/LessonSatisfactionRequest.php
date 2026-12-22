@@ -7,6 +7,7 @@ use App\Enums\SatisfactionKeyword;
 use App\Models\Review;
 use Closure;
 
+// 회원 수업 만족도 응답 (회원앱 수업 만족도 화면의 [좋아요], [아쉬워요])
 class LessonSatisfactionRequest extends BaseFormRequest
 {
     const DISLIKE_KEYWORDS_MESSAGE = '아쉬워요에는 키워드를 선택할 수 없습니다.';

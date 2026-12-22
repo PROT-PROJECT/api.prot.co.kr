@@ -6,8 +6,10 @@ use App\Models\Availability;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/** @mixin Availability */
 class AvailabilityResource extends JsonResource
 {
+    // 주간 일정 API 두 개는 이 행이 아니라 날짜별로 펼친 칸을 내려준다 (Availability::getWeekCells)
     public function toArray(Request $request): array
     {
         return [
@@ -22,6 +24,7 @@ class AvailabilityResource extends JsonResource
             'started_on' => $this->started_on,
             'ended_on' => $this->ended_on,
             'created_at' => $this->created_at,
+            // 등록 완료 모달의 센터 카드 (이름, 주소)
             'center' => CenterResource::make($this->whenLoaded('center')),
         ];
     }

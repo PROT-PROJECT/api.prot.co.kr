@@ -19,6 +19,11 @@ use Tests\BaseTestCase;
 use Tests\Concerns\CreatesConversations;
 use Tymon\JWTAuth\Facades\JWTAuth;
 
+/*
+ * 관리자의 회원, 트레이너 계정 이용 정지와 해제 (사용자 지시 12-14, 정해야할것 관리자-6).
+ * 정지하면 로그인, 계정 복구, 같은 번호의 재가입이 막히고 쓰던 토큰도 끊긴다. 탈퇴해도 정지는 이어진다 (SuspendsAccount).
+ * 지금은 2026-05-12 15:00 이고, 강남점 회원 이지훈(user)과 트레이너 김민수로 본다 (CreatesConversations)
+ */
 class AccountSuspensionsTest extends BaseTestCase
 {
     use CreatesConversations;
@@ -37,6 +42,7 @@ class AccountSuspensionsTest extends BaseTestCase
         return $account instanceof Trainer ? '/api/admin/trainers' : '/api/admin/users';
     }
 
+    // 관리자 화면의 이용 정지(1), 정지 해제(0)
     private function changeSuspension(User|Trainer $account, mixed $isSuspended = 1): TestResponse
     {
         return $this->actingAs($this->admin, 'admin')
@@ -48,12 +54,14 @@ class AccountSuspensionsTest extends BaseTestCase
         return $account::withTrashed()->findOrFail($account->id);
     }
 
+    // 며칠 전에 탈퇴한 계정으로 바꾼다
     private function withdraw(User|Trainer $account, int $daysAgo): void
     {
         $account->delete();
         $account->newQueryWithoutScopes()->whereKey($account->id)->update(['deleted_at' => now()->subDays($daysAgo)]);
     }
 
+    // 같은 번호를 다시 인증한다 (막힌 로그인, 가입은 인증을 소비하지 않아 앞의 인증이 남아 있다)
     private function reverifyContact(User|Trainer $account, string $contact): void
     {
         ContactVerification::query()->where('contact', $contact)->delete();
@@ -102,6 +110,7 @@ class AccountSuspensionsTest extends BaseTestCase
                 ->assertJsonMissingPath('data.token');
         }
 
+        // 정지하지 않은 다른 회원은 그대로 로그인한다
         $this->signIn($this->other, $this->other->contact)->assertStatus(200)->assertJsonPath('data.result', 'signed_in');
     }
 
@@ -149,6 +158,7 @@ class AccountSuspensionsTest extends BaseTestCase
         $this->json('post', '/api/sign-in/restore', ['contact' => $contact])->assertStatus(403)->assertJsonPath('message', self::SUSPENDED_MESSAGE);
         $this->assertSoftDeleted($this->user);
 
+        // 재가입을 막는 7일이 지나도 같다
         $this->travel(8)->days();
         $this->signUp($this->user, $contact)->assertStatus(403)->assertJsonPath('message', self::SUSPENDED_MESSAGE);
         $this->assertEquals(0, User::query()->where('contact', $contact)->count());
@@ -166,6 +176,7 @@ class AccountSuspensionsTest extends BaseTestCase
             $this->travel(8)->days();
             $this->signUp($account, $contact)->assertStatus(403)->assertJsonPath('message', self::SUSPENDED_MESSAGE);
 
+            // 정지를 해제하면 7일이 지난 번호라 새로 가입한다
             $this->changeSuspension($account, 0)->assertStatus(200);
             $this->signUp($account, $contact)->assertStatus(200);
             $this->travelBack();
@@ -200,6 +211,7 @@ class AccountSuspensionsTest extends BaseTestCase
     {
         $conversation = $this->createConversation($this->leeJihoon, $this->kimMinsu);
 
+        // 신고당한 계정과 신고한 계정이 모두 탈퇴하고 7일이 지났다
         foreach ([[$this->user, 'trainer_id', $this->kimMinsu], [$this->kimMinsu, 'user_id', $this->user]] as [$reported, $reporterKey, $reporter]) {
             ConversationReport::query()->delete();
             $this->createMessage($conversation, $reported);
@@ -208,6 +220,7 @@ class AccountSuspensionsTest extends BaseTestCase
             $this->withdraw($reported, 8);
             $this->artisan('accounts:erase-withdrawn')->assertExitCode(0);
 
+            // 신고당한 계정은 연락처가 남아 정지할 수 있다
             $this->assertEquals(['알 수 없음', $contact], [$this->findAccount($reported)->name, $this->findAccount($reported)->contact]);
             $this->changeSuspension($reported)->assertStatus(200);
 
@@ -247,6 +260,7 @@ class AccountSuspensionsTest extends BaseTestCase
         $this->withdraw($this->user, 8);
         $newUserId = $this->signUp($this->user, $contact)->assertStatus(200)->json('data.user.id');
         $newUser = User::query()->findOrFail($newUserId);
+        // 같은 번호의 트레이너 계정은 따로 정지한다
         $this->kimMinsu->update(['contact' => $contact]);
 
         $this->changeSuspension($this->user)->assertStatus(200);
@@ -254,6 +268,7 @@ class AccountSuspensionsTest extends BaseTestCase
         $this->assertNotNull($newUser->fresh()->suspended_at);
         $this->assertNull($this->kimMinsu->fresh()->suspended_at);
 
+        // 새 계정에서 해제해도 예전 계정의 정지가 남아 로그인이 막히지 않는다
         $this->changeSuspension($newUser, 0)->assertStatus(200);
         $this->assertNull($this->findAccount($this->user)->suspended_at);
         $this->signIn($newUser, $contact)->assertStatus(200);
@@ -334,15 +349,18 @@ class AccountSuspensionsTest extends BaseTestCase
             $path = self::getAdminPath($active);
             $this->changeSuspension($suspended)->assertStatus(200);
             $this->changeSuspension($suspendedWithdrawn)->assertStatus(200);
+            // 앞에서 만들어 둔 다른 계정은 빼고 본다
             $listedIds = fn (array $query) => collect($this->json('get', $path, $query)->assertStatus(200)->json('data'))->pluck('id')->diff($oldIds)->values()->all();
 
             $this->assertEquals([$active->id], $listedIds(['status' => AccountStatus::ACTIVE]));
             $this->assertEqualsCanonicalizing([$suspended->id, $suspendedWithdrawn->id], $listedIds(['status' => AccountStatus::SUSPENDED]));
             $this->assertEqualsCanonicalizing([$withdrawn->id, $suspendedWithdrawn->id], $listedIds(['status' => AccountStatus::WITHDRAWN]));
             $this->assertEquals([$withdrawn->id, $suspendedWithdrawn->id], $listedIds(['status' => AccountStatus::WITHDRAWN, 'order_by' => 'deleted_at', 'order_direction' => 'desc']));
+            // 상태를 보내지 않으면(다른 화면의 트레이너 필터) 탈퇴하지 않은 계정이 모두 온다
             $this->assertEqualsCanonicalizing([$active->id, $suspended->id], $listedIds([]));
             $this->json('get', $path, ['status' => 'suspended'])->assertStatus(422)->assertJsonValidationErrors('status');
 
+            // 정지된 채 탈퇴한 계정도 상세를 열어 해제할 수 있다
             $this->json('get', "{$path}/{$suspendedWithdrawn->id}")
                 ->assertStatus(200)
                 ->assertJsonPath('data.suspended_at', '2026-05-12 15:00:00');

@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+// 부위 (Routine.body_part, Exercise.part). 회원 일지 작성 대상 부위 칩과 운동추가 부위 칩이 보여 줄 값은 프론트가 고른다
 final class BodyPart extends Enum
 {
     const LOWER = 'LOWER';

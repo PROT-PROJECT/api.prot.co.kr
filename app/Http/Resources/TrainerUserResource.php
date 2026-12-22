@@ -6,6 +6,7 @@ use App\Models\TrainerUser;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/** @mixin TrainerUser */
 class TrainerUserResource extends JsonResource
 {
     public function toArray(Request $request): array
@@ -18,11 +19,15 @@ class TrainerUserResource extends JsonResource
             'coaching_memo' => $this->coaching_memo,
             'memo_updated_at' => $this->memo_updated_at,
             'created_at' => $this->created_at,
+            // 트레이너 기준 UserStatus. withUserStatusValues 로 읽은 응답에만 넣는다
             'status' => $this->whenHas('has_completed_lesson', fn () => $this->getUserStatus()),
+            // 회원 목록 행 시각 "오늘 19:00" 과 회원 상세 "11번째". withActivityValues 로 읽은 응답에만 넣는다 (11)
             'last_activity_at' => $this->whenHas('last_activity_at'),
             'lesson_number' => $this->whenHas('completed_lesson_count', fn () => $this->getLessonNumber()),
+            // 트레이너 회원 상세의 오늘의 PT 카드. 없으면 null 이다
             'today_lesson' => LessonResource::make($this->whenLoaded('todayLesson')),
             'trainer' => TrainerResource::make($this->whenLoaded('trainer')),
+            // 트레이너앱과 대표 웹 회원 리스트, 회원별 정보는 이름만 그려 연락처, 이메일을 내려주지 않는다 (정해야할것 11-O)
             'center_user' => $this->whenLoaded('centerUser', fn () => [
                 'id' => $this->centerUser->id,
                 'name' => $this->centerUser->name,

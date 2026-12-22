@@ -8,6 +8,7 @@ use App\Models\CenterUser;
 use App\Models\Routine;
 use App\Models\Trainer;
 
+// 기본은 저장한 하체 루틴이다. 센터는 명부 행 값을 따른다. 운동과 세트는 RoutineExercise, RoutineSet 팩토리로 붙인다
 class RoutineFactory extends BaseFactory
 {
     protected $model = Routine::class;
@@ -26,6 +27,7 @@ class RoutineFactory extends BaseFactory
         ];
     }
 
+    // 임시저장. 이름만 있으면 저장된다 (정해야할것 09-E)
     public function draft(): static
     {
         return $this->state([

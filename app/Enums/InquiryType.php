@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+// 문의 유형 (회원 문의/건의 유형 칩, 문의내역 카드, 대표 문의 패널). 문구는 화면 문구 그대로다 (14)
 final class InquiryType extends Enum
 {
     const FACILITY = 'FACILITY';

@@ -6,6 +6,7 @@ use App\Enums\LessonStatus;
 use App\Models\Lesson;
 use App\Models\PtTicket;
 
+// 기본은 내일 10시 예정 수업이다. 센터, 회원, 트레이너는 이용권 값을 따른다
 class LessonFactory extends BaseFactory
 {
     protected $model = Lesson::class;
@@ -52,6 +53,7 @@ class LessonFactory extends BaseFactory
         return $this->state(['status' => LessonStatus::CANCELED]);
     }
 
+    // 회원이 수업 시작 24시간 안에 취소한 수업. 이용권 횟수를 쓴 것으로 센다 (07 승인 뒤 취소)
     public function lateCanceled(): static
     {
         return $this->state(['status' => LessonStatus::CANCELED, 'is_late_canceled' => 1]);

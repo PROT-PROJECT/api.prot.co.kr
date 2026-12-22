@@ -11,6 +11,9 @@ use App\Models\User;
 use App\Utils\Constants;
 use Tests\BaseTestCase;
 
+/*
+ * 04 회원권과 체크인: 대표 설정 헬스장 상품의 정기 회원권 카드와 회원권 추가, 수정 모달, 관리자 회원권 상품 API
+ */
 class MembershipProductsTest extends BaseTestCase
 {
     private Owner $owner;
@@ -25,6 +28,7 @@ class MembershipProductsTest extends BaseTestCase
     {
         parent::setUp();
 
+        // 대표 박지훈의 강남점(지금 센터)과 역삼점, 다른 대표의 짐무드 선릉점
         $this->owner = Owner::factory()->create(['name' => '박지훈']);
         $this->gangnam = Center::factory()->create(['owner_id' => $this->owner->id, 'name' => '스트롱핏 강남점']);
         $this->yeoksam = Center::factory()->create(['owner_id' => $this->owner->id, 'name' => '스트롱핏 역삼점']);
@@ -35,6 +39,7 @@ class MembershipProductsTest extends BaseTestCase
         $otherOwner->update(['center_id' => $this->seolleung->id]);
     }
 
+    // 설정 헬스장 상품 회원권 카드 4줄 (SettingsMembershipCard)
     private function createGangnamProducts(): array
     {
         return collect([[1, 89000, 1], [3, 240000, 1], [6, 450000, 1], [12, 790000, 0]])
@@ -70,15 +75,21 @@ class MembershipProductsTest extends BaseTestCase
         return $this->actingAs($this->owner)->json('get', '/api/owner/membership-products');
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 대표
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_지금_센터_회원권_상품_목록을_조회할_수_있다()
     {
         $products = $this->createGangnamProducts();
+        // 대표의 다른 지점, 다른 대표 센터 상품
         MembershipProduct::factory()->create(['center_id' => $this->yeoksam->id, 'name' => '역삼점 정기 1개월']);
         MembershipProduct::factory()->create(['center_id' => $this->seolleung->id, 'name' => '선릉점 정기 1개월']);
 
         $response = $this->getOwnerProducts()->assertStatus(200);
 
+        // 추가한 순서이고 숨긴 상품(정기 12개월)도 온다. 페이지가 없다
         $this->assertEquals(collect($products)->pluck('id')->all(), collect($response->json('data'))->pluck('id')->all());
         $this->assertEquals(['정기 1개월', '정기 3개월', '정기 6개월', '정기 12개월'], collect($response->json('data'))->pluck('name')->all());
         $this->assertEquals([1, 1, 1, 0], collect($response->json('data'))->pluck('is_visible')->all());
@@ -102,6 +113,7 @@ class MembershipProductsTest extends BaseTestCase
         $this->assertEquals($this->gangnam->id, $product->center_id);
         $this->assertEquals(MembershipProduct::query()->where('id', '!=', $product->id)->max('order') + 1, $product->order);
 
+        // 새 상품이 카드 맨 아래에 온다
         $this->assertEquals('정기 2개월', collect($this->getOwnerProducts()->json('data'))->last()['name']);
     }
 
@@ -125,6 +137,7 @@ class MembershipProductsTest extends BaseTestCase
 
         $this->assertEquals(0, MembershipProduct::query()->count());
 
+        // 판매 가격은 숫자 10자리까지 받는다 (OwnerPriceInput priceMaxLength 10)
         $this->actingAs($this->owner)
             ->json('post', '/api/owner/membership-products', $this->productForm(['months' => 999, 'price' => 9999999999]))
             ->assertStatus(200)
@@ -145,6 +158,7 @@ class MembershipProductsTest extends BaseTestCase
 
         $this->assertDatabaseHas('membership_products', ['id' => $product->id, 'name' => '헬스 1개월', 'months' => 1, 'price' => 99000]);
 
+        // 이미 등록한 회원권은 산 때의 값 그대로다
         $membership->refresh();
         $this->assertEquals(['정기 1개월', 1, 89000], [$membership->name, $membership->months, $membership->price]);
     }
@@ -154,6 +168,7 @@ class MembershipProductsTest extends BaseTestCase
     {
         [$product] = $this->createGangnamProducts();
 
+        // 추가, 목록 응답과 같이 수정 응답의 months, price 도 숫자다 (저장한 값을 다시 읽어 돌려준다)
         $this->actingAs($this->owner)
             ->json('patch', "/api/owner/membership-products/{$product->id}", ['name' => '정기 3개월', 'months' => '3', 'price' => '240000'])
             ->assertStatus(200)
@@ -198,6 +213,7 @@ class MembershipProductsTest extends BaseTestCase
             ->assertJsonPath('data.is_visible', 1);
         $this->assertEquals(1, $hidden->fresh()->is_visible);
 
+        // 두 번 눌려도 보낸 값 그대로다
         $this->json('patch', "/api/owner/membership-products/{$hidden->id}/visibility", ['is_visible' => true])->assertStatus(200);
         $this->assertEquals(1, $hidden->fresh()->is_visible);
 
@@ -230,6 +246,7 @@ class MembershipProductsTest extends BaseTestCase
         $this->assertSoftDeleted('membership_products', ['id' => $product->id]);
         $this->assertNotContains($product->id, collect($this->getOwnerProducts()->json('data'))->pluck('id')->all());
 
+        // 판매된 회원권은 남고 지운 상품도 관계로 보인다
         $membership->refresh();
         $this->assertNull($membership->deleted_at);
         $this->assertEquals($product->id, $membership->membershipProduct->id);
@@ -253,6 +270,7 @@ class MembershipProductsTest extends BaseTestCase
     {
         $this->user->update(['center_id' => $this->gangnam->id]);
 
+        // 회원 토큰은 대표 API 의 owner 가드에서 통하지 않아 401 이다
         $this->json('get', '/api/owner/membership-products')->assertStatus(401)->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
         $this->json('post', '/api/owner/membership-products', $this->productForm())->assertStatus(401)->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
 
@@ -283,6 +301,10 @@ class MembershipProductsTest extends BaseTestCase
             ]);
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 관리자
+    // ─────────────────────────────────────────────────────────────
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자는_회원권_상품_목록을_조회할_수_있다()
     {
@@ -304,6 +326,7 @@ class MembershipProductsTest extends BaseTestCase
         $this->assertEquals([$yeoksamProduct->id, $products[0]->id], $idsOf(['order_by' => 'price', 'order_direction' => 'asc', 'per_page' => 2]));
         $this->assertCount(4, $idsOf(['is_visible' => 1]));
 
+        // 정렬은 id, order, price 만 받는다
         $this->json('get', '/api/admin/membership-products', ['order_by' => 'name'])->assertStatus(422)->assertJsonValidationErrors('order_by');
     }
 
@@ -331,6 +354,7 @@ class MembershipProductsTest extends BaseTestCase
                 'months' => 1,
                 'price' => 99000,
                 'is_visible' => false,
+                // 센터는 받지 않는다
                 'center_id' => $this->yeoksam->id,
             ])
             ->assertStatus(200)
@@ -376,6 +400,7 @@ class MembershipProductsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자가_회원권_상품_순서를_바꾸면_같은_센터_상품과_자리를_바꾼다()
     {
+        // 강남점 상품 사이에 순서 값으로 끼는 역삼점 상품
         $first = MembershipProduct::factory()->create(['center_id' => $this->gangnam->id, 'order' => 1]);
         $otherCenter = MembershipProduct::factory()->create(['center_id' => $this->yeoksam->id, 'order' => 2]);
         $second = MembershipProduct::factory()->create(['center_id' => $this->gangnam->id, 'order' => 3]);
@@ -394,9 +419,11 @@ class MembershipProductsTest extends BaseTestCase
         [$product] = $this->createGangnamProducts();
         $this->actingAs($this->admin, 'admin');
 
+        // 목록 노출 배지는 공용 수정으로 바꾼다
         $this->json('patch', '/api/admin/update', ['model_url' => "/api/admin/membership-products/{$product->id}", 'is_visible' => 0])->assertStatus(200);
         $this->assertEquals(0, $product->fresh()->is_visible);
 
+        // 센터, 가격 같은 다른 칸은 관리자 회원권 상품 수정에서 바꾼다
         foreach ([['center_id' => $this->seolleung->id], ['price' => 1]] as $fields) {
             $this->json('patch', '/api/admin/update', ['model_url' => "/api/admin/membership-products/{$product->id}", ...$fields])
                 ->assertStatus(403)

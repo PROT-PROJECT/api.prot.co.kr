@@ -9,18 +9,27 @@ use App\Models\RoutineExercise;
 use App\Models\RoutineSet;
 use App\Models\Trainer;
 
+/*
+ * 09 루틴 테스트가 같이 쓰는 루틴, 구성 운동, 세트 만들기와 회원 일지 수정 요청 값 (RoutinesTest, WorkoutsTest)
+ */
 trait CreatesRoutines
 {
+    // 세트 설정, 루틴 진행 화면의 세트 [분류, 무게 kg, 횟수]
     protected function screenSets(): array
     {
         return [[RoutineSetType::WARMUP, 60, 12], [RoutineSetType::MAIN, 70, 10], [RoutineSetType::MAIN, 80, 8], [RoutineSetType::MAIN, 80, 6]];
     }
 
+    // 임시저장 (이름만 있다)
     protected function draftAttributes(): array
     {
         return ['body_part' => null, 'difficulty' => null, 'target_minutes' => null, 'is_draft' => 1];
     }
 
+    /*
+     * 루틴과 구성 운동, 세트. $routineExercises 는 [Exercise, 세트 [분류, 무게, 횟수] 목록] 의 목록이고 순서는 배열 순서다.
+     * 세트가 null 이면 세트 설정 화면 4세트다
+     */
     protected function createRoutineWithSets(Trainer $trainer, CenterUser $centerUser, array $attributes, array $routineExercises): Routine
     {
         $routine = Routine::factory()->create(['center_user_id' => $centerUser->id, 'trainer_id' => $trainer->id, ...$attributes]);
@@ -36,6 +45,7 @@ trait CreatesRoutines
         return $routine;
     }
 
+    // 고칠 루틴의 지금 값을 수정 요청 모양으로 (회원 일지 수정 화면이 상세로 채운 값)
     protected function updateFormOf(Routine $routine, array $overrides = []): array
     {
         $routine = $routine->fresh()->load(['routineExercises' => fn ($query) => $query->ordered(), 'routineExercises.routineSets' => fn ($query) => $query->ordered()]);

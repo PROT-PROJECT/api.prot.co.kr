@@ -9,10 +9,15 @@ use App\Models\Inquiry;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
+/*
+ * 문의 관리. 문의는 회원이 앱에서 접수해 등록이 없다. 답변은 답변 시각과 같이 바뀌어야 해서 목록 토글을 두지 않고(ADMIN_TOGGLE_FIELDS 없음)
+ * 이 수정 API 로 바꾸고, 공용 PATCH /api/admin/update 는 문의를 막는다 (정해야할것 00-20). 관리자는 익명 문의도 문의한 회원을 본다
+ */
 class InquiryController extends ApiController
 {
     public function index(InquiryRequest $request)
     {
+        // 답변 상태, 유형, 익명 여부, 제목과 내용 검색어는 Inquiry::filterBy 다. 기간은 접수 시각(created_at)이다
         $query = Inquiry::query()
             ->with(['centerUser', 'assignedAdmin'])
             ->when($request->filled('center_id'), function (Builder $query) use ($request) {
@@ -24,6 +29,7 @@ class InquiryController extends ApiController
             ->filterBy($request->validated())
             ->whereWithinDays('created_at', $request->started_at, $request->ended_at);
 
+        // 목록 헤더 클릭 정렬. 허용 컬럼만 받는다 (InquiryRequest 의 order_by)
         $this->sortByRequest($query, $request);
 
         return InquiryResource::collection($query->paginate($request->per_page ?? 10));
@@ -56,9 +62,13 @@ class InquiryController extends ApiController
         return $this->success(InquiryResource::make($inquiry->load(['center', 'centerUser', 'assignedAdmin'])));
     }
 
+    /** 유형, 제목, 내용, 답변을 고친다. 답변이 비어 있다가 채워지면 답변 시각을 지금으로, 답변을 비우면 답변 시각을 비우고, 답변이 있는 채로 고치면 답변 시각은 그대로다.
+     * 데이터를 바로잡는 수정이라 답변 알림을 보내지 않는다. 센터, 문의한 회원, 익명 여부는 바꾸지 않는다
+     */
     public function update(InquiryRequest $request, Inquiry $inquiry)
     {
         $updatedInquiry = DB::transaction(function () use ($request, $inquiry) {
+            // 대표 답변과 줄을 서게 문의 행을 잡고 지금 답변 시각을 다시 읽는다 (잠그기 전에 대표가 답변했으면 그 시각을 남긴다)
             $lockedInquiry = Inquiry::query()->lockForUpdate()->findOrFail($inquiry->id);
             $answer = $request->answer;
 
@@ -76,6 +86,7 @@ class InquiryController extends ApiController
         return $this->success(InquiryResource::make($updatedInquiry->refresh()->load(['center', 'centerUser', 'assignedAdmin'])));
     }
 
+    // 다른 모델이 참조하지 않아 행을 지운다. 첨부 사진은 모델 삭제 이벤트가 지워서 행마다 지운다 (답변 알림은 목록에 남고 가리키는 행만 없어진다)
     public function destroy(InquiryRequest $request)
     {
         DB::transaction(function () use ($request) {

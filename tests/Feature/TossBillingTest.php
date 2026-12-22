@@ -17,6 +17,10 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\BaseTestCase;
 
+/*
+ * 센터 이용요금 구독 행과 토스페이먼츠 자동결제 연동 (고객 답 12-14, 설계서 17 이용요금.md).
+ * 결제 순서와 실패 처리는 SubscriptionPaymentsTest, 대표 화면 API 는 OwnerSubscriptionsTest 가 본다
+ */
 class TossBillingTest extends BaseTestCase
 {
     private const SECRET_KEY = 'test_sk_prot';
@@ -66,6 +70,7 @@ class TossBillingTest extends BaseTestCase
         $this->assertFalse($subscription->center->isUsable());
     }
 
+    // 새 센터에 기본 월 이용요금을 넣어 관리자가 금액을 등록하기 전에도 가입하자마자 결제할 수 있다 (사용자 지시 12-18)
     #[\PHPUnit\Framework\Attributes\Test]
     public function 기본_월_이용요금을_정한_서버에서_만든_센터는_그_금액으로_바로_결제할_수_있다()
     {
@@ -78,6 +83,7 @@ class TossBillingTest extends BaseTestCase
         $this->assertNull($subscription->getCardRejectedMessage(['amount' => 174900, 'billing_day' => 20]));
     }
 
+    // 자동결제 키가 없는 서버의 센터는 결제 없이 이용하고 금액을 넣을 수 없어(getTermsRejectedMessage) 기본 금액도 넣지 않는다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 자동결제_키가_없는_서버에서_만든_센터에는_기본_월_이용요금을_넣지_않는다()
     {
@@ -88,6 +94,7 @@ class TossBillingTest extends BaseTestCase
         $this->assertSame([1, null], [(int) $subscription->is_exempt, $subscription->monthly_price]);
     }
 
+    // 시더와 테스트가 만드는 센터는 기본 금액을 정한 서버에서도 결제 없이 이용하고 금액이 없다 (대표 웹에 요금 결제 탭이 나오지 않는다)
     #[\PHPUnit\Framework\Attributes\Test]
     public function 팩토리로_만든_센터는_기본_월_이용요금을_정한_서버에서도_금액_없이_결제_없이_이용한다()
     {
@@ -99,6 +106,7 @@ class TossBillingTest extends BaseTestCase
         $this->assertSame([1, null], [(int) $subscription->is_exempt, $subscription->monthly_price]);
     }
 
+    // 프로티 명의 키를 받기 전의 서버는 지금처럼 동작하고, 나중에 키를 넣어도 쓰고 있던 센터가 막히지 않는다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 자동결제_키가_없는_서버에서_만든_센터는_결제_없이_이용하고_나중에_키를_넣어도_이용한다()
     {
@@ -119,6 +127,7 @@ class TossBillingTest extends BaseTestCase
         $cases = [
             [['status' => SubscriptionStatus::PENDING], false],
             [['status' => SubscriptionStatus::ACTIVE, 'period_ended_on' => '2027-01-19'], true],
+            // 결제일 아침에는 결제한 기간이 어제 끝났지만 아직 결제하기 전이다
             [['status' => SubscriptionStatus::ACTIVE, 'period_ended_on' => '2026-12-19'], true],
             [['status' => SubscriptionStatus::PAST_DUE, 'period_ended_on' => '2026-12-19'], true],
             [['status' => SubscriptionStatus::CANCEL_RESERVED, 'period_ended_on' => '2026-12-20'], true],
@@ -201,6 +210,7 @@ class TossBillingTest extends BaseTestCase
         $this->assertSame('UNAUTHORIZED_KEY', $this->getTossException(fn () => TossBilling::findByOrderId('SB01'))->tossCode);
     }
 
+    // 토스 레퍼런스는 빈 본문, 연동 가이드는 JSON 본문을 성공 응답으로 적어 둘 다 받는다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 빌링키_삭제는_성공_응답에_본문이_없어도_끝난다()
     {
@@ -221,7 +231,9 @@ class TossBillingTest extends BaseTestCase
     {
         $this->enableBilling();
 
+        // [HTTP 상태, 토스 오류 코드, 결제됐는지 모르는지, 우리 쪽 설정 오류인지]
         $cases = [
+            // 토스 문서의 자동결제 승인 오류 표에서 카드 때문에 나는 오류 (12-14)
             [403, 'REJECT_CARD_PAYMENT', false, false],
             [403, 'REJECT_ACCOUNT_PAYMENT', false, false],
             [403, 'REJECT_CARD_COMPANY', false, false],
@@ -255,6 +267,7 @@ class TossBillingTest extends BaseTestCase
             $exception = new TossPaymentException('결제 실패', $tossCode, $httpStatus);
 
             $this->assertSame($isResultUnknown, TossBilling::isResultUnknown($exception), "{$httpStatus} {$tossCode}");
+            // 결과를 모르는 실패는 설정 오류인지 보지 않는다
             if (!$isResultUnknown) {
                 $this->assertSame($isConfigurationError, TossBilling::isConfigurationError($exception), "{$httpStatus} {$tossCode}");
             }

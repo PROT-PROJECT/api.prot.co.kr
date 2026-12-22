@@ -11,12 +11,14 @@ return new class extends Migration {
             $table->id();
             $table->foreignId('center_id')->constrained('centers');
             $table->foreignId('center_user_id')->constrained('center_users');
+            // PT 결제면 담당 트레이너
             $table->foreignId('trainer_id')->nullable()->constrained('trainers')->nullOnDelete();
             $table->foreignId('membership_id')->nullable()->constrained('memberships')->nullOnDelete();
             $table->foreignId('pt_ticket_id')->nullable()->constrained('pt_tickets')->nullOnDelete();
             $table->string('product_name', 50);
             $table->unsignedBigInteger('amount');
             $table->string('method');
+            // 할부 개월. 0 은 일시불
             $table->unsignedTinyInteger('installment_months')->default(0);
             $table->string('status');
             $table->dateTime('paid_at');

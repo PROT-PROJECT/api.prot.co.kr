@@ -6,8 +6,11 @@ use App\Http\Requests\AdminRequest;
 use App\Http\Resources\AdminResource;
 use App\Utils\LoginThrottle;
 
+// 관리자 본인의 로그인과 내 정보. 대표 로그인(Owner\AuthController::signIn)과 같은 LoginThrottle 로 실패를 세고 admin 가드에 로그인한다
 class AdminController extends ApiController
 {
+    /** 로그인
+     */
     public function login(AdminRequest $request)
     {
         $loginResult = LoginThrottle::attempt('admin', $request);
@@ -22,6 +25,8 @@ class AdminController extends ApiController
         ]);
     }
 
+    /** 내 정보
+     */
     public function show()
     {
         return $this->success(AdminResource::make(auth('admin')->user()));

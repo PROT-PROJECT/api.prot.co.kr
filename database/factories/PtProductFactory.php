@@ -29,6 +29,7 @@ class PtProductFactory extends BaseFactory
         ];
     }
 
+    // 무료 체험. 가격이 0원이면 TRIAL 이다 (10)
     public function trial(): static
     {
         return $this->state([

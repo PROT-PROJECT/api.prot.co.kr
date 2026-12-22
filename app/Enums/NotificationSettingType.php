@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+// 알림설정 화면 항목. 트레이너앱 MESSAGE 도 화면 문구가 "트레이너 메시지" 라 문구는 하나다
 final class NotificationSettingType extends Enum
 {
     const PUSH = 'PUSH';
@@ -26,11 +27,13 @@ final class NotificationSettingType extends Enum
         return $items[$value] ?? null;
     }
 
+    // 회원앱 알림설정 화면 순서
     public static function forUser(): array
     {
         return [self::PUSH, self::NEWS, self::PROMOTION, self::MESSAGE, self::ATTENDANCE, self::PT_REQUEST_RESULT];
     }
 
+    // 트레이너앱 알림설정 화면 순서
     public static function forTrainer(): array
     {
         return [self::PUSH, self::NEWS, self::PROMOTION, self::MESSAGE, self::ATTENDANCE, self::PT_BOOKING];

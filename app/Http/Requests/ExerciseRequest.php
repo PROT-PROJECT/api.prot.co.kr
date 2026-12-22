@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\BodyPart;
 
+// 관리자 운동 라이브러리. 트레이너 운동추가 목록은 Trainer\ExerciseRequest 를 쓴다
 class ExerciseRequest extends BaseFormRequest
 {
     public function index()
@@ -21,6 +22,7 @@ class ExerciseRequest extends BaseFormRequest
         return [];
     }
 
+    // 순서를 비우면 맨 뒤(최댓값 + 1)로 간다 (AutoOrder)
     public function store()
     {
         if ($this->isAdmin) {

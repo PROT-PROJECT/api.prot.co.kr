@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+// PT 예약 신청 상태. 대기에서 승인, 반려, 취소로 한 번만 바뀐다 (07 상태 흐름)
 final class PtBookingStatus extends Enum
 {
     const PENDING = 'PENDING';

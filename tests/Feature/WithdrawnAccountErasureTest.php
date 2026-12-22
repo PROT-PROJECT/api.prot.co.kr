@@ -39,6 +39,11 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesConversations;
 
+/*
+ * 16 마이와 탈퇴: 탈퇴하고 7일(계정 복구 기간)이 지난 회원, 트레이너 계정의 개인정보 삭제 (accounts:erase-withdrawn, 사용자 지시 12-14, 정해야할것 16-7).
+ * 계정 행은 이름, 연락처를 지운 채 남고, 본인이 쓴 글과 올린 파일은 지운다. 센터 명부, 회원권, 이용권, 예약, 수업, 결제는 센터의 기록이라 그대로다.
+ * 지금은 2026-05-12 15:00 이고, 로그인한 회원 이지훈(강남점)과 트레이너 김민수로 본다 (CreatesConversations)
+ */
 class WithdrawnAccountErasureTest extends BaseTestCase
 {
     use CreatesConversations;
@@ -51,6 +56,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->user->update(['nickname' => '지훈', 'nickname_changed_at' => now()->subMonth()]);
     }
 
+    // 며칠 전에 탈퇴한 계정으로 바꾼다
     private function withdraw(User|Trainer $account, int $daysAgo): void
     {
         $account->delete();
@@ -89,6 +95,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->assertEquals(0, $user->media()->count());
         Storage::disk('s3')->assertMissing($photoPath);
 
+        // 탈퇴 시각과 사유는 누구인지 알 수 없는 값이라 관리자 조회에 남는다
         $this->assertNotNull($user->deleted_at);
         $this->assertEquals(WithdrawReason::PRICE, $user->withdraw_reason);
     }
@@ -132,6 +139,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $workout = Workout::factory()->for($this->leeJihoon)->create();
         WorkoutSet::factory()->for($workout)->create();
 
+        // 다른 회원이 쓴 것은 그대로다
         $otherCenterUser = CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'user_id' => $this->other->id]);
         $otherMessage = $this->createMessage($this->createConversation($otherCenterUser, $this->kimMinsu), $this->other);
         $otherInquiry = Inquiry::factory()->for($otherCenterUser)->create();
@@ -214,6 +222,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
             $this->assertNotSoftDeleted($row);
         }
         $this->assertModelExists($payment);
+        // 명부 행은 센터가 관리하는 회원 명부라 이름, 연락처와 계정 연결이 남는다 (다시 가입하면 연결된 예전 행을 지우고 새 행을 만든다, 01-F)
         $centerUser = $this->leeJihoon->fresh();
         $this->assertEquals($rosterValues, [$centerUser->name, $centerUser->contact, $centerUser->user_id]);
         $this->assertNull($ptBooking->fresh()->description);
@@ -230,6 +239,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         Block::factory()->create(['user_id' => $this->user->id, 'trainer_id' => $this->kimMinsu->id]);
         TrainerBlock::factory()->create(['trainer_id' => $this->kimMinsu->id, 'user_id' => $this->user->id]);
         $verification = ContactVerification::factory()->create(['contact' => $this->user->contact, 'account_type' => 'user', 'updated_at' => now()->subDays(8)]);
+        // 같은 번호의 트레이너 계정이 쓰는 인증은 그대로다
         $trainerVerification = ContactVerification::factory()->create(['contact' => $this->user->contact, 'account_type' => 'trainer', 'updated_at' => now()->subDays(8)]);
         $this->withdraw($this->user, 8);
 
@@ -270,6 +280,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $userMessage = $this->createMessage($conversation, $this->user);
         $ptTicket = PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id]);
         $lesson = Lesson::factory()->for($ptTicket)->completed()->create();
+        // 수업 안내 카드는 서버가 만든 메시지라 회원이 수업일지를 계속 열 수 있게 남긴다
         $lessonNotice = $this->createMessage($conversation, $this->kimMinsu, ['type' => MessageType::JOURNAL_ARRIVED, 'body' => null, 'lesson_id' => $lesson->id]);
         $review = Review::factory()->for($lesson)->create(['reply' => '감사합니다', 'replied_at' => now()]);
         $trainerCode = $this->kimMinsu->trainer_code;
@@ -294,6 +305,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->assertEquals([null, null], [$review->fresh()->reply, $review->fresh()->replied_at]);
         $this->assertEquals(2, $trainer->centerTrainers()->count());
 
+        // 회원앱 대화 화면은 그대로 열린다
         $this->actingAs($this->user)
             ->json('get', "/api/conversations/{$conversation->id}")
             ->assertStatus(200)
@@ -311,6 +323,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
 
         $this->eraseWithdrawn();
 
+        // 계정 개인정보와 다른 대화의 메시지는 먼저 지우고, 신고된 대화의 메시지가 남아 다 지운 것으로 보지 않는다
         $this->assertModelExists($reportedMessage);
         $this->assertModelMissing($otherMessage);
         $this->assertEquals(['알 수 없음', null], [$this->findUser()->name, $this->findUser()->personal_info_erased_at]);
@@ -362,6 +375,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->withdraw($this->user, 8);
         $this->withdraw($this->kimMinsu, 8);
 
+        // s3 디스크는 지우지 못하면 예외 없이 false 를 돌려준다 (config/filesystems.php 에 throw 가 없다)
         $disk = Storage::disk('s3');
         $brokenDisk = \Mockery::mock($disk);
         $brokenDisk->shouldReceive('delete')->andReturn(false);
@@ -373,6 +387,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->assertNull($this->findUser()->personal_info_erased_at);
         $this->assertNull($this->findTrainer()->personal_info_erased_at);
         $medias->each(fn (Media $media) => $this->assertModelExists($media));
+        // 파일과 상관없는 개인정보는 먼저 지운다
         $this->assertEquals(['알 수 없음', '알 수 없음'], [$this->findUser()->name, $this->findTrainer()->name]);
         $this->assertModelMissing($textMessage);
 
@@ -395,6 +410,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->withdraw($this->kimMinsu, 8);
         $this->eraseWithdrawn();
 
+        // 지우기 전에 열어둔 수정 모달은 예전 이름을 그대로 보낸다
         $this->actingAs($owner)
             ->json('patch', "/api/owner/center-trainers/{$centerTrainer->id}", ['name' => '김민수', 'status' => CenterTrainerStatus::RESIGNED])
             ->assertStatus(403)

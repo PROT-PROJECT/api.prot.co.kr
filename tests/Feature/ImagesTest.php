@@ -16,6 +16,7 @@ class ImagesTest extends BaseTestCase
 
         Storage::fake('s3');
 
+        // 에디터 업로드는 로그인 없이도 쓰이므로 비로그인 상태로 검증한다
         $this->logout();
     }
 
@@ -29,6 +30,7 @@ class ImagesTest extends BaseTestCase
     {
         $response = $this->upload(UploadedFile::fake()->image('photo.jpg'))->assertStatus(200);
 
+        // 주소의 파일 이름은 올린 이름이 아니라 추측할 수 없는 저장 이름이다 (UseMedia::addMediaFile)
         $media = Image::query()->sole()->getFirstMedia('file');
         $this->assertEquals('photo.jpg', $media->name);
         $this->assertStringEndsWith('/' . $media->file_name, $response->json());
@@ -38,6 +40,10 @@ class ImagesTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 이름_가운데에_막힌_확장자_조각이_있는_이미지도_올리고_추측할_수_없는_이름으로_둔다()
     {
+        /*
+         * 미디어 디스크가 공개이고 주소가 {media id}/{저장 이름} 이라 저장 이름을 알 수 있으면 id 를 늘려 가며 남의 파일을 받을 수 있다.
+         * 또 Spatie 는 저장 이름의 첫 점 뒤 모든 조각을 막는 확장자(pl, cgi 등)와 견줘 예외를 던져서, 마지막 확장자 검사를 통과한 IMG.cgi.jpg 가 500 이었다
+         */
         $url = $this->upload(UploadedFile::fake()->image('IMG.cgi.jpg'))->assertStatus(200)->json();
 
         $media = Image::query()->sole()->getFirstMedia('file');
@@ -64,14 +70,17 @@ class ImagesTest extends BaseTestCase
         $this->upload(UploadedFile::fake()->create('page.html', 10, 'text/html'))->assertStatus(422);
         $this->upload(UploadedFile::fake()->create('shell.php', 10, 'application/x-php'))->assertStatus(422);
 
+        // svg 는 스크립트를 담을 수 있어 받지 않는다
         $this->upload(UploadedFile::fake()->create('icon.svg', 10, 'image/svg+xml'))->assertStatus(422);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 이름과_내용의_형식이_다른_파일은_올릴_수_없다()
     {
+        // 이름만 이미지인 파일
         $this->upload(UploadedFile::fake()->create('fake.jpg', 10, 'text/html'))->assertStatus(422);
 
+        // 내용만 이미지인 파일 (이름이 .html 이면 받는 쪽에서 문서로 열릴 수 있다)
         $this->upload(UploadedFile::fake()->create('photo.html', 10, 'image/jpeg'))->assertStatus(422);
     }
 

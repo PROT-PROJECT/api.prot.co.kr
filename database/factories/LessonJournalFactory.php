@@ -6,6 +6,7 @@ use App\Enums\BodyPart;
 use App\Models\Lesson;
 use App\Models\LessonJournal;
 
+// 기본은 진행 중 수업의 아직 쓰지 않은 하체 일지다 (루틴 없이). 루틴과 운동 행은 테스트가 붙인다
 class LessonJournalFactory extends BaseFactory
 {
     protected $model = LessonJournal::class;
@@ -21,6 +22,7 @@ class LessonJournalFactory extends BaseFactory
         ];
     }
 
+    // 작성완료한 일지 (회원에게 보인다). 작성완료는 저장과 보내기를 한 번에 해서 저장한 시각과 같다
     public function written(): static
     {
         return $this->state(fn () => [

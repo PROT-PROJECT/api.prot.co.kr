@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+// 회원, 트레이너의 위치를 쓴 기능 (위치정보 이용 사실 확인자료 LocationUsage)
 final class LocationUsageType extends Enum
 {
     const NEARBY_CENTERS = 'NEARBY_CENTERS';

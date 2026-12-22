@@ -9,6 +9,10 @@ use App\Models\ConversationReport;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesConversations;
 
+/*
+ * 12 메시지의 대화 신고 (사용자 지시 12-14, Apple 1.2 심사 대응): 회원앱, 트레이너앱 대화 머리줄의 신고와 관리자 대화 목록의 신고 확인, 처리 완료.
+ * 로그인한 회원은 강남점 이지훈이고 트레이너는 김민수다 (CreatesConversations)
+ */
 class ConversationReportsTest extends BaseTestCase
 {
     use CreatesConversations;
@@ -93,6 +97,7 @@ class ConversationReportsTest extends BaseTestCase
         $this->report()->assertStatus(200);
         $this->report(ConversationReportReason::SPAM)->assertStatus(403)->assertJsonPath('message', '이미 신고한 대화입니다.');
 
+        // 상대는 같은 대화를 따로 신고할 수 있다
         $this->actingAs($this->kimMinsu);
         $this->report(prefix: '/api/trainer')->assertStatus(200);
         $this->assertEquals(2, ConversationReport::query()->count());
@@ -136,6 +141,7 @@ class ConversationReportsTest extends BaseTestCase
 
         $this->actingAs($this->admin, 'admin');
         $reports = $this->json('get', "/api/admin/conversations/{$this->conversation->id}")->assertStatus(200)->json('data.reports');
+        // 최근 신고부터
         $this->assertEquals(
             [['이*훈', 'user', ConversationReportReason::ABUSE], ['김민수', 'trainer', ConversationReportReason::ETC], ['이*훈', 'user', ConversationReportReason::SEXUAL]],
             collect($reports)->map(fn (array $report) => [$report['reporter_name'], $report['reporter_type'], $report['reason']])->all(),
@@ -146,10 +152,12 @@ class ConversationReportsTest extends BaseTestCase
         $handleReports = fn (array $data) => $this->json('patch', "/api/admin/conversations/{$this->conversation->id}/reports/handle", $data);
         $handleReports([])->assertStatus(422)->assertJsonValidationErrors('last_report_id');
 
+        // 관리자가 상세를 보는 사이 들어온 신고는 아직 읽지 않아서 처리 전으로 남는다
         $newReport = ConversationReport::factory()->for($this->conversation)->create(['trainer_id' => $this->kimMinsu->id]);
         $handleReports(['last_report_id' => $reports[0]['id']])->assertStatus(200);
 
         $this->assertEquals([$newReport->id], $this->conversation->reports()->whereNull('handled_at')->pluck('id')->all());
+        // 먼저 처리한 신고의 처리 시각과 다른 대화의 신고는 그대로다
         $this->assertEquals($handledAt, $oldReport->fresh()->handled_at);
         $this->assertNull($otherReport->fresh()->handled_at);
 

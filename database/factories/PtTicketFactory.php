@@ -7,6 +7,7 @@ use App\Models\CenterUser;
 use App\Models\PtTicket;
 use App\Models\Trainer;
 
+// 기본은 오늘 시작한 10회, 6개월 이용권이다 (수업이 없어 남은 횟수 10, 살아 있는 이용권)
 class PtTicketFactory extends BaseFactory
 {
     protected $model = PtTicket::class;
@@ -28,6 +29,7 @@ class PtTicketFactory extends BaseFactory
         ];
     }
 
+    // 만료일이 지난 이용권
     public function expired(): static
     {
         return $this->state([
@@ -36,6 +38,7 @@ class PtTicketFactory extends BaseFactory
         ]);
     }
 
+    // 시작 전인 이용권 (재등록분)
     public function notStarted(): static
     {
         return $this->state([
@@ -44,6 +47,7 @@ class PtTicketFactory extends BaseFactory
         ]);
     }
 
+    // 오늘부터 이 날 수 뒤에 만료되는 이용권 (만료 임박 확인)
     public function expiringInDays(int $days): static
     {
         return $this->state([

@@ -9,6 +9,9 @@ use App\Models\User;
 use Database\Seeders\TestSeeder;
 use Tests\BaseTestCase;
 
+/*
+ * 02 센터와 소속: 편의시설. 편의시설만 다루는 API 는 없고 저장은 CentersTest 의 PATCH /api/owner/center 에 있다
+ */
 class CenterFacilitiesTest extends BaseTestCase
 {
     private Center $gangnam;
@@ -42,6 +45,7 @@ class CenterFacilitiesTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_편의시설을_순서대로_조회할_수_있다()
     {
+        // 만든 순서(id)와 순서(order)가 다르게 둔다
         CenterFacility::query()->where('center_id', $this->gangnam->id)->where('name', 'PT룸')->update(['order' => 7]);
 
         $facilities = collect($this->getFacilities($this->gangnam));
@@ -60,6 +64,7 @@ class CenterFacilitiesTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 팩토리는_한_실행에서_편의시설을_몇_개를_만들어도_이름이_겹치지_않는다()
     {
+        // 이름 후보 8개에서 faker unique 로 고르던 때는 9번째에 OverflowException 이 났다
         $facilities = CenterFacility::factory()->count(12)->create(['center_id' => $this->yeoksam->id]);
 
         $this->assertCount(12, $facilities->pluck('name')->unique());

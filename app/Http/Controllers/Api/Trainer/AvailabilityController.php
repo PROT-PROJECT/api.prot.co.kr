@@ -22,8 +22,14 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
+/*
+ * 트레이너 일정 (주간 일정, 가능시간 등록 시트, 등록 완료 모달). 지금 센터의 가능시간을 다룬다.
+ * 가능시간 수정, 삭제는 화면이 없어 두지 않는다 (정해야할것 07-7)
+ */
 class AvailabilityController extends ApiController
 {
+    /** 그 주 월 ~ 일의 가능 칸(지금 센터 가능시간을 날짜별로 펼친 칸)과 수업 마감 칸(지금 센터의 CANCELED 가 아닌 수업, 회원 이름). 머리 "5월 12일 ~ 18일" 은 started_on, ended_on 이다
+     */
     public function index(AvailabilityRequest $request)
     {
         $center = $this->getCurrentCenterOrFail();
@@ -52,12 +58,16 @@ class AvailabilityController extends ApiController
         ]);
     }
 
+    /** 가능시간 등록. 첫 날짜는 서버가 정하고, 회원에게 바뀐 시간 알림을 켜면 지금 센터의 내 회원에게 알림이 간다
+     */
     public function store(AvailabilityRequest $request)
     {
         $result = DB::transaction(function () use ($request) {
+            // 같은 트레이너의 동시 등록이 줄을 서게 계정 행을 잡은 뒤 겹침을 확인한다
             $trainer = Trainer::query()->lockForUpdate()->findOrFail(auth()->id());
             $center = $trainer->getCurrentCenter();
 
+            // 휴직 중인 센터에는 가능시간을 열지 않는다 (회원은 활동중 트레이너만 예약한다)
             if (!$center || !CenterTrainer::query()->whereActive($center->id, $trainer->id)->exists()) {
                 return Center::NOT_SELECTED_MESSAGE;
             }
@@ -87,6 +97,7 @@ class AvailabilityController extends ApiController
                 return '이번 주에 이미 지난 요일입니다.';
             }
 
+            // 이번 주만은 보낸 종료일을 버리고 첫 날짜 하루만 연다
             $endedOn = $isThisWeek ? $startedOn : $request->ended_on;
 
             if ($endedOn < $startedOn) {
@@ -95,6 +106,7 @@ class AvailabilityController extends ApiController
 
             $availability->fill(['started_on' => $startedOn, 'ended_on' => $endedOn]);
 
+            // 센터와 상관없이 끝나지 않은 내 가능시간과 함께 열리는 날에 시간이 겹치면 막는다 (트레이너는 같은 시각에 두 센터에 있을 수 없다)
             $isOverlapped = Availability::query()
                 ->where('trainer_id', $trainer->id)
                 ->where('day', $availability->day)

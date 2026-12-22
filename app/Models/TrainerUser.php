@@ -9,12 +9,15 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
+// 트레이너와 회원의 연결 (회원앱 등록한 트레이너, 트레이너의 회원 목록)
 class TrainerUser extends BaseModel
 {
     use HasFactory;
 
+    // 신규: 트레이너와 이어진 날이 오늘 - 이 날 수 이후이고 그 트레이너와 완료한 수업이 없다
     const NEW_DAYS = 7;
 
+    // 코칭 메모 최대 길이 (정해야할것 11-G)
     const COACHING_MEMO_MAX_LENGTH = 1000;
 
     protected $guarded = ['id'];
@@ -22,6 +25,10 @@ class TrainerUser extends BaseModel
     protected $casts = [
     ];
 
+    /*
+     * 트레이너 기준 UserStatus. EXPIRED, EXPIRING 은 대표 기준(CenterUser)과 같고 DORMANT 대신 NEW 를 본다
+     *   NEW: 이어진 날이 오늘 - 7일 이후이고 그 트레이너와 이 회원의 COMPLETED 수업이 없다
+     */
     public function getUserStatus(): string
     {
         if (!$this->centerUser->hasAlive()) {
@@ -51,17 +58,24 @@ class TrainerUser extends BaseModel
         };
     }
 
+    // 목록에서 연결마다 상태를 계산하는 쿼리를 따로 보내지 않게 getUserStatus 가 쓰는 값을 같이 읽는다. 트레이너 기준은 휴면을 보지 않아 마지막 체크인은 읽지 않는다
     public function scopeWithUserStatusValues(Builder $query): void
     {
         $query->with(['centerUser' => fn ($centerUserQuery) => $centerUserQuery->withAliveValues()])
             ->withHasCompletedLesson();
     }
 
+    // 신규 판단에 쓰는 완료 수업 여부를 연결마다 따로 묻지 않게 has_completed_lesson 으로 같이 읽는다 (07 요청 상세 회원 상태도 쓴다)
     public function scopeWithHasCompletedLesson(Builder $query): void
     {
         $query->addSelect(['has_completed_lesson' => $this->completedLessonQuery($query)->selectRaw('1')->limit(1)]);
     }
 
+    /*
+     * 트레이너 회원 목록과 회원 상세의 계산값을 같이 읽는다 (11).
+     *   last_activity_at: 이 트레이너와 이 회원의 취소하지 않은 수업 중 오늘 23:59:59 까지의 가장 늦은 예정 시작 시각. 없으면 null (정해야할것 11-F)
+     *   completed_lesson_count: 이 트레이너와 이 회원의 완료 수업 수. 회차 "11번째" 는 이 값 + 1 이다 (정해야할것 11-E)
+     */
     public function scopeWithActivityValues(Builder $query): void
     {
         $query->addSelect([
@@ -73,6 +87,7 @@ class TrainerUser extends BaseModel
         ]);
     }
 
+    // 그 트레이너의 그 센터 담당 회원 (트레이너앱 회원 목록, 대표 웹 트레이너의 회원 리스트). 명부 관계가 withTrashed 라 지운 명부 행은 따로 뺀다
     public function scopeWhereManagedBy(Builder $query, int $trainerId, int $centerId): void
     {
         $query->where($query->qualifyColumn('trainer_id'), $trainerId)
@@ -105,6 +120,7 @@ class TrainerUser extends BaseModel
         return $this->lessonQuery()->where('status', LessonStatus::COMPLETED)->exists();
     }
 
+    // 몇 번째 수업인지 (회원 상세 "11번째"). 목록과 상세는 withActivityValues 로 읽은 값을 쓴다
     public function getLessonNumber(): int
     {
         $completedLessonCount = array_key_exists('completed_lesson_count', $this->attributes)
@@ -114,6 +130,10 @@ class TrainerUser extends BaseModel
         return $completedLessonCount + 1;
     }
 
+    /*
+     * 오늘의 PT 카드: 이 트레이너와 이 회원의 오늘 진행 중 수업, 없으면 오늘 예약 시간이 끝나지 않은 가장 이른 예정 수업. 없으면 null. 진행 중 수업의 부위가 일지에 있어 같이 읽는다
+     * 예약 시간이 끝나도록 시작하지 않은 수업은 지난 수업 기록에서 다뤄서 넣지 않는다 (홈 다음 수업과 같은 기준). 넣으면 그날 다음 수업을 회원 상세에서 시작할 수 없다
+     */
     public function getTodayLesson(): ?Lesson
     {
         return $this->lessonQuery()->with('journal')->where('status', LessonStatus::IN_PROGRESS)->scheduledOn(today()->toDateString())->first()
@@ -125,6 +145,7 @@ class TrainerUser extends BaseModel
         return today()->subDays(self::NEW_DAYS);
     }
 
+    // 이 트레이너와 이 회원의 수업. 연결 행에 수업을 가리키는 칸이 없어 관계 대신 두 칸으로 찾는 쿼리다
     public function lessonQuery(): Builder
     {
         return Lesson::query()
@@ -132,6 +153,7 @@ class TrainerUser extends BaseModel
             ->where('center_user_id', $this->center_user_id);
     }
 
+    // 바깥 쿼리의 연결 행과 같은 트레이너, 같은 회원의 수업
     private function pairLessonQuery(Builder $query): QueryBuilder
     {
         return Lesson::query()
@@ -140,6 +162,7 @@ class TrainerUser extends BaseModel
             ->toBase();
     }
 
+    // 바깥 쿼리의 연결 행과 같은 트레이너, 같은 회원의 완료 수업
     private function completedLessonQuery(Builder $query): QueryBuilder
     {
         return $this->pairLessonQuery($query)->where('lessons.status', LessonStatus::COMPLETED);

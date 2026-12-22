@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+// 트레이너 전문분야 (검색필터 전문분야, 트레이너 전체 탐색 분야 칩, 트레이너 카드). 예약 운동 목적(PtPurpose)과 값이 달라 따로 둔다 (정해야할것 06-1)
 final class TrainerSpecialty extends Enum
 {
     const CROSSFIT = 'CROSSFIT';

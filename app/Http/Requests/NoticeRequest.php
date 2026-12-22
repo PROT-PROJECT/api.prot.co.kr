@@ -6,6 +6,7 @@ use App\Enums\NoticeStatus;
 use App\Enums\NoticeType;
 use App\Traits\ValidatesNotices;
 
+// 회원 소식과 관리자 게시글 (isAdmin 분기). 트레이너는 Trainer\NoticeRequest, 대표는 Owner\NoticeRequest 를 쓴다
 class NoticeRequest extends BaseFormRequest
 {
     use ValidatesNotices;
@@ -29,6 +30,7 @@ class NoticeRequest extends BaseFormRequest
         return self::appIndexRules();
     }
 
+    // 대표 수정과 같다
     public function update()
     {
         if ($this->isAdmin) {
@@ -50,6 +52,7 @@ class NoticeRequest extends BaseFormRequest
         return [];
     }
 
+    // 회원 소식, 트레이너 헬스장 소식 목록 (분류 탭, 상단 배너, 검색어, 무한 스크롤). 03 회원 홈 공지 2행도 type, per_page 로 부른다
     public static function appIndexRules(): array
     {
         return [

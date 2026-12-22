@@ -6,6 +6,7 @@ use App\Models\PtProduct;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/** @mixin PtProduct */
 class PtProductResource extends JsonResource
 {
     public function toArray(Request $request): array
@@ -24,6 +25,7 @@ class PtProductResource extends JsonResource
             'order' => $this->order,
             'price_per_lesson' => $this->getPricePerLesson(),
             'trainer' => TrainerResource::make($this->whenLoaded('trainer')),
+            // 관리자 목록, 상세만 싣는다. 여러 센터에 소속된 트레이너의 같은 이름 상품을 구분한다
             'center' => CenterResource::make($this->whenLoaded('center')),
         ];
     }

@@ -12,8 +12,10 @@ use App\Models\RoutineSet;
 use App\Utils\Regex;
 use Illuminate\Validation\Rule;
 
+// 트레이너 회원 루틴 목록과 회원 일지 작성 (운동추가, 세트 설정에서 고른 값을 저장하기, 임시저장이 한 번에 보낸다)
 class RoutineRequest extends BaseFormRequest
 {
+    // 수업 루틴 선택(08)은 is_draft=0 으로 저장한 일지만 받는다
     public function index()
     {
         return [
@@ -31,6 +33,11 @@ class RoutineRequest extends BaseFormRequest
         ];
     }
 
+    /*
+     * 받는 회원은 바꾸지 않는다. 보낸 id 의 운동, 세트는 고치고 id 가 없으면 만든다.
+     * 실수로 빠진 요청 하나로 일지가 비지 않게 구성 운동 키는 꼭 보내고, 모두 지울 때는 빈 목록이나 빈 값을 보낸다 (정해야할것 09-J)
+     * 앱은 모든 요청을 폼(multipart)으로 보내서 빈 배열을 실을 수 없어 빈 값(null)도 빈 목록으로 받는다
+     */
     public function update()
     {
         return [
@@ -41,6 +48,12 @@ class RoutineRequest extends BaseFormRequest
         ];
     }
 
+    /*
+     * 임시저장(is_draft 1)은 일지 이름만 있으면 된다. 저장하기는 대상 부위, 난이도, 목표 시간(분)까지 있어야 한다 (정해야할것 09-E, 09-I).
+     * 휴식(초), 템포, 목표 RPE 는 운동마다 받는다 (09-B). 무게는 0.5kg 단위까지라 소수 첫째 자리까지 받는다 (09-D)
+     * 루틴 메모, 반복 요일, 시작 알림은 Figma 수정본 회원 일지 작성(1:12321)에 생긴 칸이다. 시작 알림을 켜면 반복 요일 하나 이상과 시각(HH:MM)이 있어야 한다.
+     *   반복 요일은 폼 전송에서 빈 목록을 실을 수 없어 빈 값(null)으로도 받는다
+     */
     private function routineRules(): array
     {
         $savedRule = $this->resolve(!$this->boolean('is_draft'));

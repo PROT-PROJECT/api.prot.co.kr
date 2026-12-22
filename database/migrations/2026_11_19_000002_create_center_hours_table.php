@@ -12,6 +12,7 @@ return new class extends Migration {
             $table->foreignId('center_id')->constrained('centers')->cascadeOnDelete();
             $table->string('type');
             $table->string('day');
+            // HH:MM 글자로 저장하고 글자끼리 비교한다. end_time 은 24:00 까지 받는다
             $table->string('start_time', 5);
             $table->string('end_time', 5);
             $table->boolean('is_closed')->default(false);

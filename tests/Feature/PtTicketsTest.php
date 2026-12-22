@@ -15,6 +15,10 @@ use Carbon\Carbon;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesTrainers;
 
+/*
+ * 11 회원과 트레이너 관리: 관리자 PT 이용권 API (목록, 상세, 기간 수정, 일괄 삭제).
+ * 회원 PT 이용권 조회는 04 (MembershipsTest), 예약 수락으로 만들기는 07 (PtBookingsTest), 대표 등록은 11 (CenterUsersTest) 에 있다
+ */
 class PtTicketsTest extends BaseTestCase
 {
     use CreatesTrainers;
@@ -62,6 +66,7 @@ class PtTicketsTest extends BaseTestCase
 
         $idsOf = fn (array $query) => collect($this->json('get', '/api/admin/pt-tickets', $query)->assertStatus(200)->json('data'))->pluck('id')->all();
 
+        // 최신순, 받는 회원, 센터, 담당 트레이너, 진행 횟수를 같이 준다
         $response = $this->json('get', '/api/admin/pt-tickets')->assertStatus(200);
         $this->assertEquals([$other->id, $second->id, $first->id], collect($response->json('data'))->pluck('id')->all());
         $response->assertJsonPath('data.2.center_user.name', '이*훈')
@@ -73,6 +78,7 @@ class PtTicketsTest extends BaseTestCase
         $this->assertEquals([$second->id, $first->id], $idsOf(['center_id' => $this->gangnam->id]));
         $this->assertEquals([$other->id], $idsOf(['center_user_id' => $other->center_user_id]));
         $this->assertEquals([$other->id], $idsOf(['trainer_id' => $parkJungho->id]));
+        // 만료일 기간
         $this->assertEquals([$other->id, $first->id], $idsOf(['started_at' => '2026-06-01', 'ended_at' => '2026-07-31']));
         $this->assertEquals([$first->id, $other->id, $second->id], $idsOf(['order_by' => 'expired_on', 'order_direction' => 'asc']));
 
@@ -83,6 +89,7 @@ class PtTicketsTest extends BaseTestCase
     public function 관리자는_PT_이용권_상세를_조회할_수_있다()
     {
         $ptTicket = $this->createPtTicket('2026-02-13', '2026-06-13', ['name' => '여름맞이 특가 PT 30회권', 'lesson_count' => 30, 'refunded_at' => '2026-06-01 10:00:00']);
+        // 탈퇴한 담당 트레이너도 이름이 보인다
         $this->kimMinsu->delete();
 
         $this->json('get', "/api/admin/pt-tickets/{$ptTicket->id}")
@@ -109,6 +116,7 @@ class PtTicketsTest extends BaseTestCase
             ->assertStatus(200)
             ->assertJsonPath('data.expired_on', '2026-07-13');
 
+        // 두 날짜만 바꾼다. 횟수, 가격, 담당 트레이너는 그대로다
         $ptTicket->refresh();
         $this->assertEquals(['2026-02-13', '2026-07-13', 30, 2700000, $this->kimMinsu->id], [$ptTicket->started_on, $ptTicket->expired_on, $ptTicket->lesson_count, $ptTicket->price, $ptTicket->trainer_id]);
     }
@@ -125,6 +133,7 @@ class PtTicketsTest extends BaseTestCase
         $this->assertEquals('2026-02-13', $ptTicket->fresh()->started_on);
     }
 
+    // 이 이용권의 수업 (기본은 예정 수업)
     private function createTicketLesson(PtTicket $ptTicket, string $scheduledStartedAt, array $attributes = []): Lesson
     {
         return Lesson::factory()->for($ptTicket)->create([
@@ -137,6 +146,7 @@ class PtTicketsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자는_예정_수업이_기간_밖으로_나가게_PT_이용권_기간을_바꿀_수_없다()
     {
+        // 기간이 지나면 회원앱 잔여 PT 에서 이용권이 빠지는데, 이미 잡힌 수업은 트레이너가 그대로 시작하고 정산에도 들어간다
         $ptTicket = $this->createPtTicket('2026-02-13', '2026-06-13');
         $this->createTicketLesson($ptTicket, '2026-06-01 10:00:00');
         $this->createTicketLesson($ptTicket, '2026-02-20 10:00:00', ['status' => LessonStatus::COMPLETED]);
@@ -148,12 +158,15 @@ class PtTicketsTest extends BaseTestCase
         }
         $this->assertEquals(['2026-02-13', '2026-06-13'], [$ptTicket->fresh()->started_on, $ptTicket->fresh()->expired_on]);
 
+        // 예정 수업이 기간 안에 남으면 바꿀 수 있다. 끝난 수업은 보지 않는다
         $this->json('patch', "/api/admin/pt-tickets/{$ptTicket->id}", ['started_on' => '2026-03-01', 'expired_on' => '2026-06-01'])->assertStatus(200);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자는_예정_수업이_있는_PT_이용권을_삭제할_수_없다()
     {
+        // 지운 이용권의 예정 수업은 트레이너가 그대로 시작하고 정산에도 들어간다. 그 수업은 환불이나 관리자 수업 취소로 먼저 정리한다
+        // 고른 이용권 중 하나라도 걸리면 하나도 지우지 않는다
         $first = $this->createPtTicket('2026-02-13', '2026-06-13');
         $second = $this->createPtTicket('2026-03-01', '2026-08-31');
         $lesson = $this->createTicketLesson($second, '2026-06-01 10:00:00', ['status' => LessonStatus::IN_PROGRESS]);
@@ -180,6 +193,7 @@ class PtTicketsTest extends BaseTestCase
 
         $this->json('delete', '/api/admin/pt-tickets', ['ids' => [$first->id, $second->id]])->assertStatus(200);
 
+        // soft delete. 수업과 결제는 남고 지운 이용권 이름이 보인다 (PtTicket 관계는 withTrashed)
         $this->assertSoftDeleted($first);
         $this->assertSoftDeleted($second);
         $this->assertNotSoftDeleted($kept);

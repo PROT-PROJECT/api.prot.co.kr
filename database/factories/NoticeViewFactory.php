@@ -6,6 +6,7 @@ use App\Models\Notice;
 use App\Models\NoticeView;
 use App\Models\User;
 
+// 기본은 회원이 오늘 본 기록이다
 class NoticeViewFactory extends BaseFactory
 {
     protected $model = NoticeView::class;
@@ -14,6 +15,7 @@ class NoticeViewFactory extends BaseFactory
     {
         return [
             'notice_id' => Notice::factory(),
+            // 본 계정은 ->for($account, 'account') 로 바꾼다 (트레이너 Trainer)
             'account_type' => (new User())->getMorphClass(),
             'account_id' => User::factory(),
             'viewed_on' => today()->toDateString(),

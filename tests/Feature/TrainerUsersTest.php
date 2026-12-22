@@ -28,6 +28,10 @@ use Carbon\Carbon;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesTrainers;
 
+/*
+ * 06 트레이너 프로필과 리뷰의 트레이너 등록_회원 (회원이 트레이너 코드를 넣어 트레이너를 등록).
+ * 11 회원과 트레이너 관리의 트레이너 회원 목록, 회원 상세, 코칭 메모와 대표 웹 트레이너의 회원 리스트, 회원별 정보 패널, 작성된 루틴 패널
+ */
 class TrainerUsersTest extends BaseTestCase
 {
     use CreatesTrainers;
@@ -66,6 +70,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_트레이너_코드를_등록할_때_트레이너를_명부_행보다_먼저_잡는다()
     {
+        // 잠그는 순서는 트레이너, 명부 행이다 (07 예약 수락과 같다). 교착은 SQLite 테스트 DB 로 재현되지 않아 잡는 순서만 본다
         $lockOrder = $this->recordLockOrder([$this->kimMinsu, $this->leeJihoon], [TrainerUser::class]);
 
         $this->storeTrainerUser('MS941')->assertStatus(200);
@@ -81,10 +86,12 @@ class TrainerUsersTest extends BaseTestCase
         $trainerUser = TrainerUser::query()->where('trainer_id', $this->kimMinsu->id)->where('center_user_id', $this->leeJihoon->id)->sole();
         $this->assertEquals(TrainerUserSource::CODE, $trainerUser->source);
 
+        // 마이 트레이너(is_mine 1) 목록에 그 트레이너가 나온다
         $this->actingAs($this->user)->json('get', '/api/trainers', ['is_mine' => 1])->assertStatus(200)
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.name', '김민수');
 
+        // 두 번 눌러도 한 행이다 (명부 행 잠금과 unique). SQLite 테스트 DB 라 동시 요청은 MySQL 에서 확인한다
         $this->storeTrainerUser('MS941')->assertStatus(403)->assertJsonPath('message', '이미 등록한 트레이너입니다.');
         $this->assertEquals(1, TrainerUser::query()->where('trainer_id', $this->kimMinsu->id)->count());
     }
@@ -113,12 +120,15 @@ class TrainerUsersTest extends BaseTestCase
     {
         $this->storeTrainerUser('AB234')->assertStatus(403)->assertJsonPath('message', '트레이너 코드를 다시 확인해주세요.');
 
+        // 트레이너 코드는 트레이너 표에서만 찾는다. 같은 글자의 헬스장 가입 코드는 트레이너로 잡히지 않는다
         Center::factory()->create(['code' => 'MB234']);
         $this->storeTrainerUser('MB234')->assertStatus(403)->assertJsonPath('message', '트레이너 코드를 다시 확인해주세요.');
 
+        // 탈퇴한 트레이너의 코드
         $this->kimMinsu->delete();
         $this->storeTrainerUser('MS941')->assertStatus(403)->assertJsonPath('message', '트레이너 코드를 다시 확인해주세요.');
 
+        // 다섯 글자가 아니면 검증에서 막는다
         $this->storeTrainerUser('MS94')->assertStatus(422)->assertJsonValidationErrors('trainer_code');
 
         $this->assertEquals(0, TrainerUser::query()->count());
@@ -127,6 +137,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_숫자로_보낸_트레이너_코드로_등록할_수_없다()
     {
+        // MySQL 은 숫자로 시작하지 않는 코드를 0 과 같다고 봐서 숫자 0 이 남의 트레이너를 잡는다
         $this->storeTrainerUser(0)->assertStatus(422)->assertJsonValidationErrors('trainer_code');
         $this->storeTrainerUser(12345)->assertStatus(422)->assertJsonValidationErrors('trainer_code');
 
@@ -136,6 +147,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_다른_센터_트레이너를_코드로_등록할_수_없다()
     {
+        // 다른 센터에만 소속된 트레이너, 강남점 휴직, 강남점 퇴사 트레이너
         $jungDoyun = $this->createTrainer('정도윤', [$this->seolleung->id => CenterTrainerStatus::ACTIVE]);
         $noSumin = $this->createTrainer('노수민', [$this->gangnam->id => CenterTrainerStatus::ON_LEAVE]);
         $joHyunwoo = $this->createTrainer('조현우', [$this->gangnam->id => CenterTrainerStatus::RESIGNED]);
@@ -150,6 +162,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_이미_등록한_트레이너를_다시_등록할_수_없다()
     {
+        // 이용권으로 이어진 담당 트레이너(TICKET)도 이미 등록한 트레이너다
         TrainerUser::factory()->create(['trainer_id' => $this->kimMinsu->id, 'center_user_id' => $this->leeJihoon->id]);
 
         $this->storeTrainerUser('MS941')->assertStatus(403)->assertJsonPath('message', '이미 등록한 트레이너입니다.');
@@ -163,6 +176,7 @@ class TrainerUsersTest extends BaseTestCase
         $data = $this->storeTrainerUser('MS941')->assertStatus(200)->json('data');
 
         $this->assertEquals([TrainerUserSource::CODE, $this->kimMinsu->id, '김민수', $this->leeJihoon->id], [$data['source'], $data['trainer']['id'], $data['trainer']['name'], $data['center_user_id']]);
+        // 회원에게 트레이너 연락처, 트레이너 코드는 내려주지 않는다
         $this->assertArrayNotHasKey('contact', $data['trainer']);
         $this->assertArrayNotHasKey('trainer_code', $data['trainer']);
     }
@@ -170,17 +184,21 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_회원_트레이너_등록_API를_쓸_수_없다()
     {
+        // 트레이너 토큰은 회원 경로의 api 가드, 대표 경로의 owner 가드에서 통하지 않아 401 이다
         $this->actingAs($this->kimMinsu)->json('post', '/api/trainer-users', ['trainer_code' => 'MS941'])
             ->assertStatus(401);
 
         $this->assertEquals(0, TrainerUser::query()->count());
     }
 
+    // 11 트레이너 회원 목록, 회원 상세, 코칭 메모
+
     private function getTrainerUsers(array $query = [])
     {
         return $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/users', $query);
     }
 
+    // 그 센터 명부 행 (앱 계정과 이어진 회원). 가입일은 며칠 전인지로 준다
     private function createJoinedCenterUser(string $name, int $joinedDaysAgo = 30, ?Center $center = null): CenterUser
     {
         $centerUser = $this->createCenterUser(($center ?? $this->gangnam)->id, $name);
@@ -189,6 +207,7 @@ class TrainerUsersTest extends BaseTestCase
         return $centerUser;
     }
 
+    // 트레이너와 회원을 며칠 전에 잇는다
     private function connect(CenterUser $centerUser, ?Trainer $trainer = null, int $connectedDaysAgo = 30, array $attributes = []): TrainerUser
     {
         $connectedAt = now()->subDays($connectedDaysAgo);
@@ -202,6 +221,7 @@ class TrainerUsersTest extends BaseTestCase
         ]);
     }
 
+    // 그 트레이너의 살아 있는 PT 이용권 (만료일은 석 달 뒤)
     private function giveTicket(CenterUser $centerUser, ?Trainer $trainer = null, array $attributes = []): PtTicket
     {
         return PtTicket::factory()->for($centerUser)->create([
@@ -212,6 +232,7 @@ class TrainerUsersTest extends BaseTestCase
         ]);
     }
 
+    // 그 이용권의 수업 한 회 (예정 시작 시각 $startedAt, 60분)
     private function createLessonAt(PtTicket $ptTicket, Carbon $startedAt, string $status, int $round = 1): Lesson
     {
         $isFinished = $status === LessonStatus::COMPLETED;
@@ -226,6 +247,7 @@ class TrainerUsersTest extends BaseTestCase
         ]);
     }
 
+    // 네 가지 트레이너 기준 상태의 연결 (만료, 만료 임박, 신규, 이용중)
     private function createStatusConnections(): array
     {
         $expired = $this->connect($this->createJoinedCenterUser('서나래'));
@@ -255,12 +277,14 @@ class TrainerUsersTest extends BaseTestCase
     {
         $mine = $this->connect($this->leeJihoon);
         $second = $this->connect($this->createJoinedCenterUser('박지영'));
+        // 이어지지 않은 회원, 다른 트레이너 회원은 오지 않는다
         $this->createJoinedCenterUser('김민지');
         $parkJungho = $this->createTrainer('박정호', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
         $this->connect($this->createJoinedCenterUser('유다인'), $parkJungho);
 
         $response = $this->getTrainerUsers(['per_page' => 1])->assertStatus(200);
 
+        // 수업이 없는 회원끼리는 연결 id 역순이다
         $response->assertJsonPath('data.0.id', $second->id)
             ->assertJsonPath('data.0.center_user.name', '박지영')
             ->assertJsonPath('meta.total', 2)
@@ -281,6 +305,7 @@ class TrainerUsersTest extends BaseTestCase
             $this->assertEquals([$trainerUser->id], collect($rows)->pluck('id')->all(), $status);
         }
 
+        // 트레이너 칩에는 휴면이 없다
         $this->getTrainerUsers(['status' => UserStatus::DORMANT])->assertStatus(422);
     }
 
@@ -298,6 +323,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_다른_센터의_담당_회원을_목록에서_보지_않는다()
     {
+        // 같은 트레이너가 짐무드 선릉점에서 이어진 회원은 지금 센터가 강남점이면 빠진다
         CenterTrainer::factory()->create(['center_id' => $this->seolleung->id, 'trainer_id' => $this->kimMinsu->id]);
         $gangnamConnection = $this->connect($this->leeJihoon);
         $this->connect($this->createJoinedCenterUser('오하늘', 30, $this->seolleung));
@@ -327,15 +353,18 @@ class TrainerUsersTest extends BaseTestCase
     {
         $this->travelTo(Carbon::parse('2026-11-19 12:00:00'));
 
+        // 오늘 19:00 예정 수업 회원 (아직 오지 않은 오늘 수업도 넣는다)
         $leeJihoon = $this->connect($this->leeJihoon);
         $this->createLessonAt($this->giveTicket($this->leeJihoon), today()->setTime(19, 0), LessonStatus::SCHEDULED);
 
+        // 어제 21:00 완료 수업 회원. 내일 예정 수업과 취소한 오늘 수업은 최근 활동에 들어가지 않는다
         $leeSumin = $this->connect($this->createJoinedCenterUser('이수민'));
         $leeSuminTicket = $this->giveTicket($leeSumin->centerUser);
         $this->createLessonAt($leeSuminTicket, today()->subDay()->setTime(21, 0), LessonStatus::COMPLETED);
         $this->createLessonAt($leeSuminTicket, today()->addDay()->setTime(9, 0), LessonStatus::SCHEDULED, 2);
         $this->createLessonAt($leeSuminTicket, today()->setTime(22, 0), LessonStatus::CANCELED, 2);
 
+        // 수업 없는 회원, 내일 예정 수업과 취소한 수업만 있는 회원은 맨 뒤에 연결 id 역순이다
         $noLesson = $this->connect($this->createJoinedCenterUser('김다은'));
         $futureOnly = $this->connect($this->createJoinedCenterUser('정태호'));
         $futureOnlyTicket = $this->giveTicket($futureOnly->centerUser);
@@ -363,6 +392,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_퇴사한_센터의_회원_목록을_볼_수_없다()
     {
+        // 지금 센터의 소속이 퇴사(RESIGNED)면 지금 센터가 없는 것으로 본다 (Trainer::getCurrentCenter, 09, 10 과 같은 문구)
         $this->connect($this->leeJihoon);
         CenterTrainer::query()->where('trainer_id', $this->kimMinsu->id)->update(['status' => CenterTrainerStatus::RESIGNED]);
 
@@ -411,6 +441,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_담당이_아닌_회원_상세를_볼_수_없다()
     {
+        // 이어지지 않은 회원과 다른 트레이너의 담당 회원
         $parkJungho = $this->createTrainer('박정호', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
         $parkJunghoCenterUser = $this->createJoinedCenterUser('유다인');
         $this->connect($parkJunghoCenterUser, $parkJungho);
@@ -422,6 +453,7 @@ class TrainerUsersTest extends BaseTestCase
                 ->assertJsonPath('message', '담당 회원이 아닙니다.');
         }
 
+        // 지운 명부 행은 주소로 찾지 못한다 (경로 모델 바인딩)
         $deletedCenterUser = $this->createJoinedCenterUser('박지영');
         $this->connect($deletedCenterUser);
         $deletedCenterUser->delete();
@@ -431,6 +463,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_다른_센터에서_이어진_회원_상세를_볼_수_없다()
     {
+        // 나와 이어진 짐무드 선릉점 명부 행을 지금 센터 강남점에서 연다
         CenterTrainer::factory()->create(['center_id' => $this->seolleung->id, 'trainer_id' => $this->kimMinsu->id]);
         $seolleungCenterUser = $this->createJoinedCenterUser('오하늘', 30, $this->seolleung);
         $this->connect($seolleungCenterUser);
@@ -444,6 +477,10 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_담당_회원의_PT_내역을_조회할_수_있다()
     {
+        /*
+         * 회원 상세 PT 내역은 08 수업 목록(center_user_id, status COMPLETED)을 쓴다 (설계의 /api/trainer/users/{centerUser}/lessons 대신 지금 코드를 따른다).
+         * 나와 이 회원의 완료 수업만 최근 수업부터 온다. 다른 트레이너와의 수업, 예정, 취소한 수업은 오지 않는다
+         */
         $this->connect($this->leeJihoon);
         $ptTicket = $this->giveTicket($this->leeJihoon);
         $ninth = $this->createLessonAt($ptTicket, today()->subDays(5)->setTime(19, 0), LessonStatus::COMPLETED, 9);
@@ -486,6 +523,7 @@ class TrainerUsersTest extends BaseTestCase
 
         $this->assertEquals([$memo, '2026-11-19 20:10:00'], [$trainerUser->fresh()->coaching_memo, $trainerUser->fresh()->memo_updated_at]);
 
+        // 비워서 보내면 지운다. 1000자를 넘으면 받지 않는다 (정해야할것 11-G)
         $this->travel(1)->hours();
         $this->json('patch', "/api/trainer/users/{$this->leeJihoon->id}/coaching-memo", ['coaching_memo' => ''])->assertStatus(200);
         $this->assertEquals([null, '2026-11-19 21:10:00'], [$trainerUser->fresh()->coaching_memo, $trainerUser->fresh()->memo_updated_at]);
@@ -496,6 +534,8 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 코칭_메모의_줄바꿈은_한_글자로_세고_LF_로_저장한다()
     {
+        // 앱은 글을 multipart 로 보내서 브라우저가 줄바꿈(LF)을 CRLF 로 바꾼다. 화면은 줄바꿈을 한 글자로 세어 1000자까지 받는다
+        // 9글자와 줄바꿈 100줄이라 끝 줄바꿈을 지우면 화면 기준 999자, CRLF 로 세면 1098자다
         $trainerUser = $this->connect($this->leeJihoon);
         $memo = str_repeat("가나다라마바사아자\r\n", 100);
 
@@ -526,10 +566,12 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_이어진_지_7일_이하이고_완료_수업이_없는_회원을_신규로_본다()
     {
+        // 오늘 이어지고 예정 수업만 있는 회원
         $newCenterUser = $this->createJoinedCenterUser('정태호', 0);
         $this->createLessonAt($this->giveTicket($newCenterUser), today()->addDay()->setTime(14, 0), LessonStatus::SCHEDULED);
         $new = $this->connect($newCenterUser, null, 0);
 
+        // 오늘 이어졌지만 완료 수업이 하나 있는 회원, 이어진 지 8일인 회원
         $completedCenterUser = $this->createJoinedCenterUser('김다은', 0);
         $this->createLessonAt($this->giveTicket($completedCenterUser), today()->subHours(3), LessonStatus::COMPLETED);
         $completed = $this->connect($completedCenterUser, null, 0);
@@ -538,11 +580,13 @@ class TrainerUsersTest extends BaseTestCase
         $this->giveTicket($eightDaysCenterUser);
         $eightDays = $this->connect($eightDaysCenterUser, null, 8);
 
+        // 14일 넘게 체크인이 없어도 트레이너 기준에는 휴면이 없다
         $noVisitCenterUser = $this->createJoinedCenterUser('이수민', 40);
         $this->giveTicket($noVisitCenterUser);
         CheckIn::factory()->for($noVisitCenterUser)->daysAgo(20)->create();
         $noVisit = $this->connect($noVisitCenterUser);
 
+        // 만료, 만료 임박은 대표 기준과 같다
         $expiringCenterUser = $this->createJoinedCenterUser('박지영', 0);
         Membership::factory()->for($expiringCenterUser)->endingInDays(3)->create();
         $expiring = $this->connect($expiringCenterUser, null, 0);
@@ -578,6 +622,7 @@ class TrainerUsersTest extends BaseTestCase
 
         $centerUser = $this->getTrainerUsers()->assertStatus(200)->json('data.0.center_user');
 
+        // 트레이너에게 연락처, 이메일을 내려주지 않는다 (정해야할것 11-O)
         $this->assertEquals(['id' => $this->leeJihoon->id, 'name' => '이지훈'], $centerUser);
     }
 
@@ -596,6 +641,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_몇_번째_수업인지를_조회할_수_있다()
     {
+        // 나와 완료 수업 10회, 다른 트레이너와 완료 3회, 취소 1회면 11번째다 (정해야할것 11-E)
         $this->connect($this->leeJihoon);
         $ptTicket = $this->giveTicket($this->leeJihoon, null, ['lesson_count' => 30]);
         foreach (range(1, 10) as $round) {
@@ -620,6 +666,7 @@ class TrainerUsersTest extends BaseTestCase
         $this->connect($this->leeJihoon);
         $ptTicket = $this->giveTicket($this->leeJihoon);
         $this->createLessonAt($ptTicket, today()->subDay()->setTime(19, 0), LessonStatus::COMPLETED);
+        // 예약 시간(10:00 ~ 11:00)이 끝나도록 시작하지 않은 오늘 수업은 지난 수업 기록에서 다뤄서 오늘의 PT 가 아니다
         $this->createLessonAt($ptTicket, today()->setTime(10, 0), LessonStatus::SCHEDULED);
         $todayLesson = $this->createLessonAt($ptTicket, today()->setTime(19, 0), LessonStatus::SCHEDULED, 2);
         $this->createLessonAt($ptTicket, today()->addDay()->setTime(19, 0), LessonStatus::SCHEDULED, 3);
@@ -633,6 +680,7 @@ class TrainerUsersTest extends BaseTestCase
             ->assertJsonPath('data.today_lesson.scheduled_ended_at', '2026-11-19 20:00:00')
             ->assertJsonPath('data.today_lesson.status', LessonStatus::SCHEDULED);
 
+        // 오늘 수업이 취소됐거나 다른 트레이너 수업뿐이면 null
         $todayLesson->update(['status' => LessonStatus::CANCELED]);
         $parkJungho = $this->createTrainer('박정호', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
         $this->createLessonAt($this->giveTicket($this->leeJihoon, $parkJungho), today()->setTime(20, 0), LessonStatus::SCHEDULED);
@@ -653,6 +701,7 @@ class TrainerUsersTest extends BaseTestCase
             ->assertJsonPath('data.0.coaching_memo', "• 무릎 인대 약함\n• 단백질 1.6g/kg 목표")
             ->assertJsonPath('data.0.memo_updated_at', '2026-05-09 20:10:00');
 
+        // 메모가 없는 회원은 둘 다 null 이다
         $this->connect($this->createJoinedCenterUser('박지영'));
         $this->getTrainerUsers()->assertStatus(200)->assertJsonPath('data.0.coaching_memo', null)->assertJsonPath('data.0.memo_updated_at', null);
     }
@@ -660,6 +709,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_PT_내역의_회차와_일지를_조회할_수_있다()
     {
+        // PT 내역 카드의 회차("11회차"), 날짜("5월 12일"), 부위("하체"), 총 볼륨("총 6,840 kg") (08 수업일지)
         $this->connect($this->leeJihoon);
         $lesson = $this->createLessonAt($this->giveTicket($this->leeJihoon), today()->subDay()->setTime(19, 0), LessonStatus::COMPLETED, 11);
         $journal = LessonJournal::factory()->written()->create(['lesson_id' => $lesson->id, 'body_part' => BodyPart::LOWER]);
@@ -675,6 +725,8 @@ class TrainerUsersTest extends BaseTestCase
             ->assertJsonPath('data.0.journal.total_volume', 1280);
     }
 
+    // 11 대표 웹 트레이너의 회원 리스트, 회원별 정보 패널
+
     private function getOwnerTrainerUsers(CenterTrainer $centerTrainer, array $query = [])
     {
         return $this->actingAs($this->owner)->json('get', "/api/owner/center-trainers/{$centerTrainer->id}/users", $query);
@@ -688,6 +740,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_트레이너의_회원_리스트를_조회할_수_있다()
     {
+        // 트레이너앱 회원 목록과 같은 조회, 정렬, 칩 인원이다. 퇴사한 트레이너의 회원도 본다
         $connections = $this->createStatusConnections();
         $centerTrainer = $this->getKimMinsuCenterTrainer();
         $centerTrainer->update(['status' => CenterTrainerStatus::RESIGNED]);
@@ -730,6 +783,7 @@ class TrainerUsersTest extends BaseTestCase
             [$trainerUser->id, UserStatus::ACTIVE, 2, ['id' => $this->leeJihoon->id, 'name' => '이지훈'], '단백질 1.6g/kg 목표', '2026-05-09 20:10:00'],
             [$data['id'], $data['status'], $data['lesson_number'], $data['center_user'], $data['coaching_memo'], $data['memo_updated_at']]
         );
+        // 오늘의 PT 카드는 트레이너 회원 상세에만 있다
         $this->assertArrayNotHasKey('today_lesson', $data);
     }
 
@@ -737,6 +791,7 @@ class TrainerUsersTest extends BaseTestCase
     public function 대표는_트레이너와_이어지지_않은_회원의_정보를_볼_수_없다()
     {
         $centerTrainer = $this->getKimMinsuCenterTrainer();
+        // 이어지지 않은 회원, 다른 센터 명부 행 (그 트레이너와 이어졌어도 지금 센터가 아니다)
         $seolleungCenterUser = $this->createJoinedCenterUser('오하늘', 30, $this->seolleung);
         $this->connect($seolleungCenterUser);
 
@@ -782,6 +837,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_트레이너가_회원에게_작성한_루틴을_조회할_수_있다()
     {
+        // 이 트레이너가 이 회원에게 쓴 저장한 루틴만 최근 작성순으로 온다. 임시저장, 다른 트레이너가 쓴 루틴, 다른 회원 루틴은 빠진다
         $this->connect($this->leeJihoon);
         $older = Routine::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->kimMinsu->id, 'title' => '상체 루틴', 'created_at' => now()->subDays(3)]);
         $newer = Routine::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->kimMinsu->id, 'created_at' => now()->subDay()]);

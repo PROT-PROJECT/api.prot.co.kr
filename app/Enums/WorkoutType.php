@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+// 운동 기록의 운동 부위, 유형 (Figma 수정본 운동 기록 · 부위·유형 선택 860:17030). 운동을 끝낼 때 하나 이상 고른다. 순서는 Figma 목록 순서다
 final class WorkoutType extends Enum
 {
     const LOWER = 'LOWER';

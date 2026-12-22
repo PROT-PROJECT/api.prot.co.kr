@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Tests\BaseTestCase;
 
+// 네이버 클라우드 SENS 문자 발송 (App\Services\Sms). 요청 모양은 SENS SMS API v2 메시지 발송과 Ncloud API 시그니처 생성 문서대로다
 class SmsTest extends BaseTestCase
 {
     const SERVICE_ID = 'ncp:sms:kr:000000000000:prot';
@@ -21,8 +22,10 @@ class SmsTest extends BaseTestCase
     {
         parent::setUp();
 
+        // 가짜로 바꾸지 않은 주소로 요청이 나가면 실제 SENS 로 가지 않고 실패하게 한다
         Http::preventStrayRequests();
 
+        // 운영서버에서만 보내므로 운영 판정으로 둔다
         config(['app.client_url' => self::PROD_CLIENT_URL]);
         config(['services.sens' => [
             'access_key' => 'test-access-key',
@@ -68,6 +71,7 @@ class SmsTest extends BaseTestCase
     {
         $this->fakeSuccess();
 
+        // 한글은 EUC-KR 2바이트라 46자면 92바이트다
         app(Sms::class)->send(['01012345678'], str_repeat('가', 46));
         app(Sms::class)->send(['01012345678'], str_repeat('가', 45));
 
@@ -80,6 +84,7 @@ class SmsTest extends BaseTestCase
     {
         $this->fakeSuccess();
 
+        // 이모지와 CP949 에만 있는 확장 한글(똠)도 바꾼다. SENS 는 EUC-KR 로 보낸다
         app(Sms::class)->send(['01012345678'], '💪똠방짐에서 연동을 요청했어요.');
 
         Http::assertSent(fn (Request $request) => $request['content'] === '??방짐에서 연동을 요청했어요.');

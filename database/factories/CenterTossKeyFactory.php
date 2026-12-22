@@ -10,6 +10,7 @@ class CenterTossKeyFactory extends BaseFactory
 {
     protected $model = CenterTossKey::class;
 
+    // 대표가 등록하는 주문서형, 결제창형 연동 라이브 키 모양의 값이다. 실제 키가 아니다 (테스트는 토스 API 를 Http::fake 로 바꾼다)
     public function definition(): array
     {
         return [

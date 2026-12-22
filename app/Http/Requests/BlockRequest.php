@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+// 회원 채팅 설정의 차단 목록과 대화 머리줄의 차단
 class BlockRequest extends BaseFormRequest
 {
     public function index()

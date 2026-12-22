@@ -9,16 +9,21 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 
+// 기기(토큰) 하나에 푸시 하나. 실패하면 3번까지 돌고 그래도 안 되면 failed_jobs 에 남는다
 class SendPush implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable;
 
     public $tries = 3;
 
+    // FCM 이 잠깐 넘쳤을 때(429, 503) 바로 다시 보내지 않는다
     public $backoff = 60;
 
+    // 알림 화면에 남긴 이 계정의 알림 (푸시를 열면 읽음으로 바꾼다). 남기지 않는 알림은 null.
+    // 생성자 승격이 아닌 기본값이 있는 칸으로 두어, 이 칸이 생기기 전에 큐에 쌓인 잡을 풀어도 null 로 읽힌다
     public ?int $notificationId = null;
 
+    // 푸시가 여는 화면을 열기 전에 트레이너앱이 고를 지금 센터 (NotificationType::getCenterId). 고르지 않는 알림은 null. notificationId 와 같은 까닭으로 기본값이 있는 칸이다
     public ?int $centerId = null;
 
     public function __construct(
@@ -37,6 +42,7 @@ class SendPush implements ShouldQueue
 
     public function handle(Fcm $fcm): void
     {
+        // 잡이 도는 사이 로그아웃했거나 다른 계정으로 옮겨진 기기에는 보내지 않는다
         $pushToken = PushToken::query()
             ->whereKey($this->pushTokenId)
             ->where('account_type', $this->accountType)
@@ -47,6 +53,7 @@ class SendPush implements ShouldQueue
             return;
         }
 
+        // FCM 이 없어진 토큰이라고 답하면 지우고 끝낸다 (정해야할것 15-F8)
         if (!$fcm->send($pushToken->token, $this->title, $this->body, $this->url, $this->notificationId, $this->centerId)) {
             $pushToken->delete();
         }

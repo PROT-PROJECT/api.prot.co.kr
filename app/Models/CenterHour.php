@@ -15,6 +15,7 @@ class CenterHour extends BaseModel
     protected $casts = [
     ];
 
+    // 대표 웹 요일별 시간의 처음 값 (프론트 components/owner/ownerHours.js initialOwnerHours). 운영 시간과 상담 시간이 같이 쓴다
     const DEFAULT_HOURS = [
         ['day' => Weekday::MON, 'start_time' => '06:00', 'end_time' => '23:00', 'is_closed' => 0],
         ['day' => Weekday::TUE, 'start_time' => '06:00', 'end_time' => '23:00', 'is_closed' => 0],
@@ -26,6 +27,7 @@ class CenterHour extends BaseModel
         ['day' => Weekday::HOLIDAY, 'start_time' => '09:00', 'end_time' => '18:00', 'is_closed' => 1],
     ];
 
+    // MON ~ SUN, HOLIDAY 순서. FIELD() 는 MySQL 전용이라 PHP 에서 정렬한다
     public static function sortByWeekday(Collection $hours): Collection
     {
         $weekdays = Weekday::getValues();

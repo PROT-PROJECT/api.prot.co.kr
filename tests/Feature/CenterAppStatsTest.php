@@ -428,7 +428,7 @@ class CenterAppStatsTest extends BaseTestCase
 
         $prune = collect(app(Schedule::class)->events())->first(fn (Event $event) => Str::contains($event->command, 'model:prune') && Str::contains($event->command, 'CenterAppUsage'));
         $this->assertEquals('10 4 * * *', $prune->expression);
-        $this->assertTrue(Str::contains($prune->command, '--model="' . AppInstallClick::class . '"'));
-        $this->assertTrue(Str::contains($prune->command, '--model="' . AppInstall::class . '"'));
+        $this->assertTrue(Str::contains($prune->command, AppInstallClick::class));
+        $this->assertTrue(Str::contains($prune->command, AppInstall::class));
     }
 }

@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Models\Routine;
 use App\Models\Workout;
 
+// 기본은 지금 시작해 끝나지 않은 운동이다. 센터와 회원은 루틴 값을 따른다
 class WorkoutFactory extends BaseFactory
 {
     protected $model = Workout::class;

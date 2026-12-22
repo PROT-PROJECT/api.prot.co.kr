@@ -9,6 +9,7 @@ use App\Models\Message;
 use App\Models\Owner;
 use App\Models\Trainer;
 
+// 기본은 읽지 않은 글 메시지다. 보낸 사람을 주지 않으면 대화 트레이너, 트레이너가 없는 대화(대표와 회원)는 센터 대표다. 보낸 사람은 ->for($account, 'sender') 로 바꾼다
 class MessageFactory extends BaseFactory
 {
     protected $model = Message::class;

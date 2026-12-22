@@ -8,8 +8,13 @@ use App\Enums\NoticeType;
 use App\Models\Notice;
 use Illuminate\Validation\Rule;
 
+// 공지, 이벤트 저장 (대표 작성, 수정 Owner\NoticeRequest, 관리자 수정 NoticeRequest)이 같이 쓰는 검증 규칙
 trait ValidatesNotices
 {
+    /*
+     * 게시 상태(status)는 작성 화면 선택지 세 개(게시중, 예약, 임시저장)만 받는다. 예약이면 발행 시각이 있어야 하고, 지금 이후인지는 저장할 때 본다 (Notice::saveFrom).
+     * 임시저장은 본문을 비워도 된다. 센터, 작성자는 받지 않는다. imgs 는 새 이미지 파일과 남길 이미지 {id, name, url} 의 배열이다
+     */
     protected function noticeWriteRules(): array
     {
         return [

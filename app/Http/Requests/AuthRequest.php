@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Utils\Regex;
 
+// 회원 가입, 로그인, 계정 복구 (휴대폰 인증)
 class AuthRequest extends BaseFormRequest
 {
     public function signUp()

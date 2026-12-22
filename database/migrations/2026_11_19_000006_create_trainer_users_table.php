@@ -17,6 +17,7 @@ return new class extends Migration {
             $table->timestamps();
 
             $table->unique(['trainer_id', 'center_user_id']);
+            // 이번 달 담당 회원 증감
             $table->index(['trainer_id', 'created_at']);
         });
     }

@@ -12,16 +12,29 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 
+/*
+ * 회원앱의 휴대폰 인증 (회원 가입, 로그인, 계정 복구).
+ * 인증은 계정 표(ACCOUNT_CLASS)마다 따로 둔다. 트레이너앱은 /api/trainer/contact-verifications (Trainer\ContactVerificationController),
+ * 대표 웹은 /api/owner/contact-verifications (Owner\ContactVerificationController) 를 쓴다
+ */
 class ContactVerificationController extends ApiController
 {
+    // 인증을 쓸 계정 표. 같은 번호의 회원, 트레이너, 대표 계정이 서로의 인증번호와 인증을 쓰지 않게 나눈다
     protected const ACCOUNT_CLASS = User::class;
 
+    // 인증번호 문자 (인증번호, 유효 시간 분)
     const CODE_MESSAGE = '[PROT] 인증번호는 %s입니다. %d분 안에 입력해주세요.';
 
+    /** 연락처 인증번호 발송
+     */
     public function store(ContactVerificationRequest $request, Sms $sms)
     {
         $contact = str_replace('-', '', $request->contact);
 
+        /*
+         * 행 수가 아니라 RateLimiter 로 발송 횟수를 센다.
+         * updateOrCreate 라 같은 연락처 재발송은 행이 늘지 않아 행 수 기준으로는 반복 발송을 막을 수 없다
+         */
         $limiterKey = 'contact-verification:' . $request->ip();
 
         if (RateLimiter::tooManyAttempts($limiterKey, ContactVerification::MAX_SENDS_PER_MINUTE)) {
@@ -30,9 +43,13 @@ class ContactVerificationController extends ApiController
 
         RateLimiter::hit($limiterKey, 60);
 
+        // 로컬과 개발서버는 고정 코드(123456)를 쓰고 실제 발송하지 않는다. 개발서버는 테스트 휴대폰에서 바로 인증하려고 고정한다 (사용자 결정 12-01)
+        //   개발서버 주소를 아는 사람은 아무 번호로나 가입, 로그인할 수 있다. 개발서버에는 테스트 데이터만 둔다
+        // 스토어 심사용 번호는 어느 환경이든 .env 에 정한 인증번호를 쓰고 문자를 보내지 않는다 (사용자 결정 12-02)
         $reviewCode = ContactVerification::reviewCode($contact);
         $code = $reviewCode ?? (Environment::isProd() ? (string) random_int(100000, 999999) : '123456');
 
+        // 문자를 보내지 못하면 저장을 되돌려 먼저 받은 인증번호를 그대로 쓸 수 있게 한다
         try {
             DB::transaction(function () use ($request, $sms, $contact, $code, $reviewCode) {
                 ContactVerification::updateOrCreate(
@@ -46,6 +63,7 @@ class ContactVerificationController extends ApiController
                     ]
                 );
 
+                // 운영에서만 문자로 보낸다. 심사용 번호($reviewCode 가 있는 번호)에는 보내지 않는다
                 if (Environment::isProd() && $reviewCode === null) {
                     $sms->send([$contact], sprintf(self::CODE_MESSAGE, $code, ContactVerification::CODE_TTL_MINUTES));
                 }
@@ -57,6 +75,8 @@ class ContactVerificationController extends ApiController
         return $this->success();
     }
 
+    /** 연락처 인증번호 확인
+     */
     public function verify(ContactVerificationRequest $request)
     {
         $contact = str_replace('-', '', $request->contact);
@@ -70,6 +90,7 @@ class ContactVerificationController extends ApiController
             return $this->failed('유효하지 않은 인증번호입니다.');
         }
 
+        // 캐스트를 쓰지 않으므로 expires_at 은 문자열, Carbon 변환 후 비교
         if ($verification->expires_at && Carbon::parse($verification->expires_at)->isPast()) {
             return $this->failed('인증번호가 만료되었습니다. 다시 발송해주세요.');
         }

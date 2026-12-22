@@ -6,6 +6,7 @@ use App\Enums\NotificationType;
 use App\Models\Notification;
 use App\Models\User;
 
+// 기본은 방금 만든 읽지 않은 공지 알림이다 (알림 카드 문구)
 class NotificationFactory extends BaseFactory
 {
     protected $model = Notification::class;
@@ -13,6 +14,7 @@ class NotificationFactory extends BaseFactory
     public function definition(): array
     {
         return [
+            // 받는 계정은 ->for($account, 'account') 로 바꾼다 (트레이너 Trainer)
             'account_type' => (new User())->getMorphClass(),
             'account_id' => User::factory(),
             'type' => NotificationType::NOTICE_PUBLISHED,
@@ -29,6 +31,7 @@ class NotificationFactory extends BaseFactory
         return $this->state(fn () => ['read_at' => now()]);
     }
 
+    // 며칠 전에 만든 알림 (30일 정리, 오늘과 지난 날 묶음 확인)
     public function daysAgo(int $days): static
     {
         return $this->state(fn () => [

@@ -10,6 +10,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\BaseTestCase;
 
+/*
+ * 15 알림: 회원, 트레이너 알림설정 6항목 조회와 켜고 끄기. 행이 없는 항목은 켜짐이고 프로모션은 마케팅 수신 동의 시각으로 정한다.
+ * 꺼 둔 항목이 알림을 거르는 것은 NotificationsTest, 역할 거부는 NotificationsTest 의 역할 거부 테스트에 같이 둔다
+ */
 class NotificationSettingsTest extends BaseTestCase
 {
     private Trainer $trainer;
@@ -36,8 +40,10 @@ class NotificationSettingsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_알림_설정을_조회할_수_있다()
     {
+        // 다른 사람의 설정은 내 값에 영향이 없다
         NotificationSetting::factory()->for($this->other, 'account')->create(['type' => NotificationSettingType::NEWS, 'is_enabled' => 0]);
 
+        // 회원 화면 순서. 행이 없는 항목은 켜짐, 프로모션은 마케팅 수신 동의가 없어 꺼짐 (Figma 처음 값)
         $this->assertSame([
             NotificationSettingType::PUSH => 1,
             NotificationSettingType::NEWS => 1,
@@ -53,10 +59,12 @@ class NotificationSettingsTest extends BaseTestCase
     {
         $response = $this->changeSetting(NotificationSettingType::NEWS, false)->assertStatus(200);
 
+        // 바뀐 6항목을 돌려준다
         $this->assertCount(6, $response->json('data'));
         $this->assertEquals(0, collect($response->json('data'))->firstWhere('type', NotificationSettingType::NEWS)['is_enabled']);
         $this->assertEquals(0, $this->user->notificationSettings()->where('type', NotificationSettingType::NEWS)->sole()->is_enabled);
 
+        // 같은 항목을 두 번 바꿔도 행은 하나다
         $this->changeSetting(NotificationSettingType::NEWS, true)->assertStatus(200);
 
         $this->assertEquals(1, $this->user->notificationSettings()->count());
@@ -66,6 +74,10 @@ class NotificationSettingsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원이_같은_항목을_처음_바꾸는_요청이_겹쳐도_행은_하나다()
     {
+        /*
+         * 실제 동시 요청은 테스트 DB(SQLite)에서 재현되지 않는다. MySQL 에서 같은 항목을 처음 바꾸는 두 요청을 동시에 보내 행이 하나인지 확인한다.
+         * 여기서는 이 요청이 저장하기 직전에 다른 요청이 같은 항목 행을 먼저 넣은 경우를 만들어, 그래도 500 없이 이 요청 값으로 행 하나가 남는지 본다
+         */
         $isOtherRequestSaved = false;
 
         DB::beforeExecuting(function (string $query) use (&$isOtherRequestSaved) {
@@ -103,6 +115,7 @@ class NotificationSettingsTest extends BaseTestCase
         $agreedAt = now()->format('Y-m-d H:i:s');
         $this->assertEquals($agreedAt, Carbon::parse($this->user->refresh()->marketing_agreed_at)->format('Y-m-d H:i:s'));
 
+        // 이미 동의했으면 동의 시각은 그대로다
         $this->travel(1)->hours();
         $this->changeSetting(NotificationSettingType::PROMOTION, true)->assertStatus(200);
         $this->assertEquals($agreedAt, Carbon::parse($this->user->refresh()->marketing_agreed_at)->format('Y-m-d H:i:s'));
@@ -163,6 +176,7 @@ class NotificationSettingsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너와_같은_id의_회원_알림_설정은_따로다()
     {
+        // 회원과 트레이너는 id 가 겹쳐도 다른 계정이라 한쪽에서 끈 항목이 다른 쪽에 보이지 않는다
         $this->assertEquals($this->user->id, $this->trainer->id);
 
         $this->actingAs($this->trainer)
@@ -173,6 +187,7 @@ class NotificationSettingsTest extends BaseTestCase
         $this->assertEquals(1, $this->getSettings('/api/notification-settings')[NotificationSettingType::NEWS]);
         $this->assertEquals(0, $this->user->notificationSettings()->count());
 
+        // 같은 항목을 회원이 꺼도 트레이너 행과 따로 한 행씩이다 (unique account_type, account_id, type)
         $this->changeSetting(NotificationSettingType::NEWS, false)->assertStatus(200);
         $this->assertEquals(2, NotificationSetting::query()->where('type', NotificationSettingType::NEWS)->count());
 

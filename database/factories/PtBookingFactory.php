@@ -9,6 +9,7 @@ use App\Models\PtBooking;
 use App\Models\Trainer;
 use Carbon\Carbon;
 
+// 기본은 내일 10:00 ~ 11:00 대기 신청이다. 센터는 명부 행 값을 따르고, 상품과 이용권은 테스트가 넣는다
 class PtBookingFactory extends BaseFactory
 {
     protected $model = PtBooking::class;
@@ -35,6 +36,7 @@ class PtBookingFactory extends BaseFactory
         ];
     }
 
+    // 그 시각에 시작하는 신청 (끝은 시작 + lesson_minutes)
     public function startingAt(Carbon $scheduledStartedAt): static
     {
         return $this->state(['scheduled_started_at' => $scheduledStartedAt->format('Y-m-d H:i:s')]);
