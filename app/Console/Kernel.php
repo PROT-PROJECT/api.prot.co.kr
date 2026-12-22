@@ -37,6 +37,8 @@ class Kernel extends ConsoleKernel
 
         $schedule->command('model:prune', ['--model' => [LocationUsage::class, ContactVerification::class, ClientError::class, CenterAppUsage::class, AppInstallClick::class, AppInstall::class]])->dailyAt('04:10');
 
+        $schedule->call(fn () => \App\Services\JwtBlacklistStorage::prune())->name('jwt-blacklist-prune')->dailyAt('04:20');
+
         $schedule->command('notifications:lesson-reminders')->everyMinute()->withoutOverlapping(self::LESSON_REMINDERS_LOCK_MINUTES);
 
         $schedule->command('notifications:routine-reminders')->everyMinute()->withoutOverlapping(self::ROUTINE_REMINDERS_LOCK_MINUTES);
