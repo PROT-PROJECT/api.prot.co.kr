@@ -11,7 +11,7 @@ use App\Models\NoticeView;
 use Illuminate\Http\Exceptions\HttpResponseException;
 
 /*
- * 트레이너앱 헬스장 소식과 게시글. 지금 센터의 게시중 글 가운데 노출 대상에 트레이너가 있는 글만 본다 (정해야할것 13-C).
+ * 트레이너앱 헬스장 소식과 게시글. 지금 센터의 게시중 글 가운데 노출 대상에 전체 회원이나 트레이너가 있는 글만 본다 (정해야할것 13-C).
  * 근무하는 다른 센터 글은 그 센터를 지금 센터로 고르면 본다
  */
 class NoticeController extends ApiController
@@ -23,7 +23,7 @@ class NoticeController extends ApiController
         $center = $this->getCurrentCenterOrFail();
 
         $notices = Notice::query()
-            ->visibleIn($center->id, [NoticeAudience::TRAINER])
+            ->visibleIn($center->id, NoticeAudience::getTrainerValues())
             ->filterBy($request->validated())
             ->orderByDesc('published_at')
             ->orderByDesc('id')
@@ -57,7 +57,7 @@ class NoticeController extends ApiController
 
         $isViewable = Notice::query()
             ->whereKey($notice->id)
-            ->visibleIn($center->id, [NoticeAudience::TRAINER])
+            ->visibleIn($center->id, NoticeAudience::getTrainerValues())
             ->exists();
 
         if (!$isViewable) {
