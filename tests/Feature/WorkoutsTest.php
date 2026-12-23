@@ -956,7 +956,10 @@ class WorkoutsTest extends BaseTestCase
             ->assertJsonPath('data.workout', null)
             ->assertJsonPath('data.ended_workout_id', $lastEndedWorkout->id)
             ->assertJsonPath('data.ended_workout_routine_id', $lastEndedWorkout->routine_id)
-            ->assertJsonPath('data.ended_workout_has_types', 0);
+            ->assertJsonPath('data.ended_workout_has_types', 0)
+            // 오늘 끝낸 운동 전부를 시작한 순서로 (어제, 다른 회원 것은 없다)
+            ->assertJsonCount(2, 'data.ended_workouts')
+            ->assertJsonPath('data.ended_workouts.0.id', $lastEndedWorkout->id);
 
         // 운동 기록에서 운동 부위, 유형을 저장한 운동이면 1 이다 ([기록 보기] 가 루틴 기록으로 간다. 0 이면 운동 기록으로 가서 다시 남긴다)
         $lastEndedWorkout->update(['types' => [WorkoutType::LOWER]]);
