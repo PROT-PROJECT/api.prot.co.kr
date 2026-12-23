@@ -8,6 +8,7 @@ use App\Traits\FiltersByDays;
 use App\Traits\TracksPausedTime;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 
 /*
@@ -55,6 +56,18 @@ class Workout extends BaseModel
     public static function findTodayInProgress(CenterUser $centerUser): ?self
     {
         return self::query()->latestInProgressToday($centerUser)->first();
+    }
+
+    // 운동 기록 화면에서 골라 보는 오늘 끝낸 운동 전부 (시작한 순서)
+    public static function getTodayEnded(CenterUser $centerUser): Collection
+    {
+        return self::query()
+            ->where('center_user_id', $centerUser->id)
+            ->startedOn(today())
+            ->whereNotNull('ended_at')
+            ->orderBy('started_at')
+            ->orderBy('id')
+            ->get();
     }
 
     // 회원 홈 운동 카드 [기록 보기] 의 운동. 그 명부 행이 오늘 시작해 끝낸 운동 중 마지막에 끝낸 운동이다

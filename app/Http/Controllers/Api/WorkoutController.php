@@ -101,7 +101,7 @@ class WorkoutController extends ApiController
         $centerUser = $this->findCurrentCenterUser();
 
         if ($centerUser === null) {
-            return $this->success(['status' => WorkoutStatus::BEFORE, 'workout' => null, 'ended_workout_id' => null, 'ended_workout_routine_id' => null, 'ended_workout_has_types' => null, 'is_checked_in' => 0]);
+            return $this->success(['status' => WorkoutStatus::BEFORE, 'workout' => null, 'ended_workout_id' => null, 'ended_workout_routine_id' => null, 'ended_workout_has_types' => null, 'ended_workouts' => [], 'is_checked_in' => 0]);
         }
 
         $todayInProgressWorkout = Workout::findTodayInProgress($centerUser);
@@ -115,6 +115,12 @@ class WorkoutController extends ApiController
             'ended_workout_routine_id' => $todayEndedWorkout?->routine_id,
             // 운동 기록에서 운동 부위, 유형을 저장했는지. 루틴 운동을 저장하지 않고 나왔으면 [기록 보기] 가 운동 기록으로 가서 다시 남긴다 (체크인 최근 출석의 부위 칩)
             'ended_workout_has_types' => $todayEndedWorkout === null ? null : (int) ($todayEndedWorkout->types !== null),
+            'ended_workouts' => Workout::getTodayEnded($centerUser)->map(fn (Workout $workout) => [
+                'id' => $workout->id,
+                'routine_id' => $workout->routine_id,
+                'has_types' => (int) ($workout->types !== null),
+                'started_at' => $workout->started_at,
+            ]),
             'is_checked_in' => (int) $centerUser->hasCheckedInToday(),
         ]);
     }
