@@ -22,7 +22,7 @@ class CheckInRewardResource extends JsonResource
         $center = $this->resource['center'];
 
         $today = today();
-        $growth = MemberGrowth::of($user, $today);
+        $growth = MemberGrowth::of($user, $today, $center->id);
         $nextBonus = $growth->getNextBonus();
         $isPointEnabled = $center->isPointEnabled();
 

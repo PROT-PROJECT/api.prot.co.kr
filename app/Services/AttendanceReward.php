@@ -41,7 +41,7 @@ class AttendanceReward
             return new static(0, null, 0, $isPointEnabled, 0, 0, $previousXp, $previousXp, $isPointEnabled ? $wallet->getBalance($today) : null, false, false);
         }
 
-        $dates = MemberGrowth::getAttendanceDates($user->id);
+        $dates = MemberGrowth::getAttendanceDates($user->id, $center->id);
         $previousDate = $dates->filter(fn (string $date) => $date < $today->toDateString())->last();
         $bonusWeeks = MemberGrowth::countStreak($dates, $today)['today_bonus_weeks'];
 

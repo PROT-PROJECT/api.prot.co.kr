@@ -48,10 +48,11 @@ class MemberGrowth
     ) {
     }
 
-    public static function of(User $user, ?Carbon $today = null): static
+    // centerId 를 주면 출석(누적, 이번 주, 연속)은 그 지점 것만 센다. 경험치와 칭호는 계정 단위
+    public static function of(User $user, ?Carbon $today = null, ?int $centerId = null): static
     {
         $today ??= today();
-        $dates = static::getAttendanceDates($user->id)->filter(fn (string $date) => $date <= $today->toDateString());
+        $dates = static::getAttendanceDates($user->id, $centerId)->filter(fn (string $date) => $date <= $today->toDateString());
         $streak = static::countStreak($dates, $today);
 
         $todayHistories = static::getRewardHistories($user, $today, $today, self::REWARD_REASONS);
@@ -97,10 +98,11 @@ class MemberGrowth
         });
     }
 
-    public static function getAttendanceDates(int $userId): Collection
+    public static function getAttendanceDates(int $userId, ?int $centerId = null): Collection
     {
         return CheckIn::query()
-            ->whereIn('center_user_id', CenterUser::withTrashed()->where('user_id', $userId)->select('id'))
+            ->whereIn('center_user_id', CenterUser::withTrashed()->where('user_id', $userId)
+                ->when($centerId !== null, fn ($query) => $query->where('center_id', $centerId))->select('id'))
             ->pluck('checked_in_on')
             ->map(fn ($date) => Carbon::parse($date)->toDateString())
             ->unique()
