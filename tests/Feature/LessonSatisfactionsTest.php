@@ -629,5 +629,11 @@ class LessonSatisfactionsTest extends BaseTestCase
         $otherCenter = Center::factory()->create();
         $otherCenter->owner->update(['center_id' => $otherCenter->id]);
         $this->actingAs($otherCenter->owner)->json('get', '/api/owner/center-trainers/satisfaction')->assertJsonPath('data.respondent_count', 0);
+
+        // 마지막 응답이 좋아요면 지난 아쉬운 점은 보이지 않는다
+        $this->createCompletedLesson(['satisfaction' => LessonSatisfaction::LIKE, 'satisfaction_responded_at' => '2026-05-03 09:00:00']);
+        $data = $this->actingAs($center->owner)->json('get', '/api/owner/center-trainers/satisfaction')->json('data');
+        $row = collect($data['trainers'])->firstWhere('name', '김민수');
+        $this->assertEquals([1, 0, []], [$row['satisfied_count'], $row['dissatisfied_count'], $row['opinions']]);
     }
 }

@@ -90,7 +90,7 @@ class CenterTrainerController extends ApiController
                     'name' => $centerTrainer->trainer->name,
                     'satisfied_count' => $latest->where('satisfaction', LessonSatisfaction::LIKE)->count(),
                     'dissatisfied_count' => $latest->where('satisfaction', LessonSatisfaction::DISLIKE)->count(),
-                    'opinions' => $lessons->pluck('satisfaction_opinion')->filter()->values(),
+                    'opinions' => $latest->pluck('satisfaction_opinion')->filter()->values(),
                 ];
             })
             ->sortByDesc(fn (array $row) => [$row['satisfied_count'] + $row['dissatisfied_count'], $row['satisfied_count']])
