@@ -15,6 +15,10 @@ class RouteServiceProvider extends ServiceProvider
 
     public const AUTH_REQUESTS_PER_MINUTE = 20;
 
+    public const VERIFY_REQUESTS_PER_MINUTE = 30;
+
+    public const CLIENT_ERROR_REQUESTS_PER_MINUTE = 30;
+
     public const UPLOAD_REQUESTS_PER_MINUTE = 30;
 
     public const VIEW_REQUESTS_PER_MINUTE = 30;
@@ -49,6 +53,14 @@ class RouteServiceProvider extends ServiceProvider
 
         RateLimiter::for('auth', function (Request $request) {
             return $this->limitByIp($request, self::AUTH_REQUESTS_PER_MINUTE);
+        });
+
+        RateLimiter::for('verify', function (Request $request) {
+            return $this->limitByIp($request, self::VERIFY_REQUESTS_PER_MINUTE);
+        });
+
+        RateLimiter::for('client-error', function (Request $request) {
+            return $this->limitByIp($request, self::CLIENT_ERROR_REQUESTS_PER_MINUTE);
         });
 
         RateLimiter::for('upload', function (Request $request) {

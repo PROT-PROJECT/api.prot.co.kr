@@ -7,6 +7,7 @@ use Carbon\Carbon;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Str;
+use App\Providers\RouteServiceProvider;
 use Tests\BaseTestCase;
 
 class ClientErrorsTest extends BaseTestCase
@@ -42,5 +43,26 @@ class ClientErrorsTest extends BaseTestCase
         $this->artisan('model:prune', ['--model' => [ClientError::class]])->assertSuccessful();
 
         $this->assertEquals(1, ClientError::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 긴_오류는_앞부분만_남기고_글이_아닌_값은_받지_않는다()
+    {
+        $this->json('post', '/api/client-errors', ['message' => str_repeat('가', 300), 'url' => '/' . str_repeat('a', 300)])->assertStatus(200);
+
+        $clientError = ClientError::query()->sole();
+        $this->assertEquals([255, 255], [mb_strlen($clientError->message), mb_strlen($clientError->url)]);
+
+        $this->json('post', '/api/client-errors', ['message' => ['배열'], 'url' => '/home'])->assertStatus(422);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 같은_IP는_1분에_정해진_횟수까지만_오류를_보낼_수_있다()
+    {
+        for ($i = 0; $i < RouteServiceProvider::CLIENT_ERROR_REQUESTS_PER_MINUTE; $i++) {
+            $this->json('post', '/api/client-errors', ['message' => '오류', 'url' => '/home'])->assertStatus(200);
+        }
+
+        $this->json('post', '/api/client-errors', ['message' => '오류', 'url' => '/home'])->assertStatus(403);
     }
 }

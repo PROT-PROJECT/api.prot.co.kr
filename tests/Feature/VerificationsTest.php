@@ -12,6 +12,8 @@ use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use App\Providers\RouteServiceProvider;
+use Illuminate\Support\Facades\RateLimiter;
 use Tests\BaseTestCase;
 
 class VerificationsTest extends BaseTestCase
@@ -412,5 +414,53 @@ class VerificationsTest extends BaseTestCase
 
         $prune = collect(app(Schedule::class)->events())->first(fn (Event $event) => Str::contains($event->command, 'model:prune') && Str::contains($event->command, 'ContactVerification'));
         $this->assertEquals('10 4 * * *', $prune->expression);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 운영에서_같은_번호는_하루_한도까지만_발송한다()
+    {
+        config(['app.client_url' => 'https://app.prot.co.kr']);
+        $paths = ['/api/contact-verifications', '/api/trainer/contact-verifications', '/api/owner/contact-verifications'];
+
+        // 1분 한도와 IP 를 피해 가며 보내도 번호로 막는다
+        for ($i = 0; $i < ContactVerification::MAX_SENDS_PER_DAY_BY_CONTACT; $i++) {
+            $this->withServerVariables(['REMOTE_ADDR' => "10.0.0.{$i}"])
+                ->json('post', $paths[$i % 3], ['contact' => '01012345678'])->assertStatus(200);
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '10.0.1.1'])
+            ->json('post', '/api/contact-verifications', ['contact' => '010-1234-5678'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '하루에 받을 수 있는 인증번호 횟수를 초과했습니다. 내일 다시 시도해주세요.');
+        $this->assertCount(ContactVerification::MAX_SENDS_PER_DAY_BY_CONTACT, $this->sms->sentMessages);
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01099998888'])->assertStatus(200);
+
+        $this->travel(25)->hours();
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 운영에서_같은_IP는_하루_한도까지만_발송한다()
+    {
+        config(['app.client_url' => 'https://app.prot.co.kr']);
+        RateLimiter::increment('contact-verification-day:ip:127.0.0.1', 60 * 60 * 24, ContactVerification::MAX_SENDS_PER_DAY_BY_IP - 1);
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+        $this->json('post', '/api/contact-verifications', ['contact' => '01099998888'])->assertStatus(403);
+        $this->assertCount(1, $this->sms->sentMessages);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 같은_IP는_1분에_정해진_횟수까지만_인증번호를_확인할_수_있다()
+    {
+        for ($i = 0; $i < RouteServiceProvider::VERIFY_REQUESTS_PER_MINUTE; $i++) {
+            $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '000000'])
+                ->assertJsonPath('message', '유효하지 않은 인증번호입니다.');
+        }
+
+        $this->json('post', '/api/trainer/contact-verifications/verify', ['contact' => '01012345678', 'code' => '000000'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.');
     }
 }

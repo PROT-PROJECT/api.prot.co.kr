@@ -19,6 +19,11 @@ class ContactVerification extends BaseModel
     // 같은 IP 가 1분 안에 발송을 요청할 수 있는 최대 횟수 (발송 폭탄 방지)
     const MAX_SENDS_PER_MINUTE = 10;
 
+    // 운영에서 하루 동안 같은 번호, 같은 IP 로 발송할 수 있는 최대 횟수 (문자 요금과 인증번호 대입 방지)
+    // 통신사나 헬스장 와이파이는 여러 사람이 한 IP 를 쓰므로 IP 한도는 넉넉히 둔다
+    const MAX_SENDS_PER_DAY_BY_CONTACT = 10;
+    const MAX_SENDS_PER_DAY_BY_IP = 200;
+
     // 인증 완료 후 소비까지의 유효시간(분): 인증만 해 두고 한참 뒤에 쓰는 것을 막는다
     const VERIFIED_TTL_MINUTES = 30;
 

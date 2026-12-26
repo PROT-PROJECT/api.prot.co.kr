@@ -124,11 +124,11 @@ Route::middleware('throttle:auth')->group(function () {
 });
 
 Route::post("/contact-verifications", [\App\Http\Controllers\Api\ContactVerificationController::class, "store"]);
-Route::post("/contact-verifications/verify", [\App\Http\Controllers\Api\ContactVerificationController::class, "verify"]);
+Route::post("/contact-verifications/verify", [\App\Http\Controllers\Api\ContactVerificationController::class, "verify"])->middleware('throttle:verify');
 Route::post("/trainer/contact-verifications", [\App\Http\Controllers\Api\Trainer\ContactVerificationController::class, "store"]);
-Route::post("/trainer/contact-verifications/verify", [\App\Http\Controllers\Api\Trainer\ContactVerificationController::class, "verify"]);
+Route::post("/trainer/contact-verifications/verify", [\App\Http\Controllers\Api\Trainer\ContactVerificationController::class, "verify"])->middleware('throttle:verify');
 Route::post("/owner/contact-verifications", [\App\Http\Controllers\Api\Owner\ContactVerificationController::class, "store"]);
-Route::post("/owner/contact-verifications/verify", [\App\Http\Controllers\Api\Owner\ContactVerificationController::class, "verify"]);
+Route::post("/owner/contact-verifications/verify", [\App\Http\Controllers\Api\Owner\ContactVerificationController::class, "verify"])->middleware('throttle:verify');
 
 Route::middleware(['user', 'record-app-usage'])->group(function () {
     Route::post("/logout", [\App\Http\Controllers\Api\AuthController::class, "logout"]);
@@ -441,7 +441,7 @@ Route::middleware(['owner', 'usable-center'])->prefix("/owner")->group(function 
 
 Route::post('/images', [\App\Http\Controllers\Api\ImageController::class, 'store'])->middleware('throttle:upload');
 
-Route::post('/client-errors', [ClientErrorController::class, "store"]);
+Route::post('/client-errors', [ClientErrorController::class, "store"])->middleware('throttle:client-error');
 
 Route::post('/app-install-clicks', [\App\Http\Controllers\Api\AppInstallClickController::class, "store"])->middleware('throttle:install-click');
 Route::post('/app-installs', [\App\Http\Controllers\Api\AppInstallController::class, "store"])->middleware('throttle:app-install');

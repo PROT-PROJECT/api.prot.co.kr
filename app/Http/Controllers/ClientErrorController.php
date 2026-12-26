@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\ClientErrorRequest;
 use App\Models\ClientError;
 use App\Utils\AuthUtils;
+use Illuminate\Support\Str;
 
 class ClientErrorController extends ApiController
 {
@@ -16,8 +17,9 @@ class ClientErrorController extends ApiController
         $account = AuthUtils::getAccount();
 
         ClientError::create([
-            'message' => $request->message,
-            'url' => $request->url,
+            // 칸 길이(255)를 넘는 오류도 앞부분을 남긴다
+            'message' => Str::substr((string) $request->message, 0, 255),
+            'url' => Str::substr((string) $request->url, 0, 255),
             'account_type' => $account?->getMorphClass(),
             'account_id' => $account?->getKey(),
             'ip' => $request->ip()

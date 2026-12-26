@@ -41,7 +41,23 @@ class ContactVerificationController extends ApiController
             return $this->failed('잠시 후 다시 시도해주세요.');
         }
 
+        // 하루 한도는 문자가 실제로 나가는 운영에서만 본다. 번호 한도는 세 앱을 합쳐 센다
+        $dailyLimits = Environment::isProd() ? [
+            'contact-verification-day:contact:' . $contact => ContactVerification::MAX_SENDS_PER_DAY_BY_CONTACT,
+            'contact-verification-day:ip:' . $request->ip() => ContactVerification::MAX_SENDS_PER_DAY_BY_IP,
+        ] : [];
+
+        foreach ($dailyLimits as $dailyKey => $maxSends) {
+            if (RateLimiter::tooManyAttempts($dailyKey, $maxSends)) {
+                return $this->failed('하루에 받을 수 있는 인증번호 횟수를 초과했습니다. 내일 다시 시도해주세요.');
+            }
+        }
+
         RateLimiter::hit($limiterKey, 60);
+
+        foreach (array_keys($dailyLimits) as $dailyKey) {
+            RateLimiter::hit($dailyKey, 60 * 60 * 24);
+        }
 
         // 로컬과 개발서버는 고정 코드(123456)를 쓰고 실제 발송하지 않는다. 개발서버는 테스트 휴대폰에서 바로 인증하려고 고정한다 (사용자 결정 12-01)
         //   개발서버 주소를 아는 사람은 아무 번호로나 가입, 로그인할 수 있다. 개발서버에는 테스트 데이터만 둔다

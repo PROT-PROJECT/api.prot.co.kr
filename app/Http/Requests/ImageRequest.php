@@ -2,11 +2,25 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Admin;
 use App\Models\Image;
+use App\Models\Owner;
+use App\Utils\AuthUtils;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Support\Arr;
 
 class ImageRequest extends BaseFormRequest
 {
+    // 에디터를 쓰는 대표 웹과 관리자 웹만 올린다
+    public function authorize(): Response
+    {
+        $account = AuthUtils::getAccount();
+
+        return $account instanceof Owner || $account instanceof Admin
+            ? Response::allow()
+            : Response::deny('로그인한 뒤 이미지를 올릴 수 있습니다.');
+    }
+
     public function store()
     {
         $extensions = Arr::join(Image::UPLOAD_EXTENSIONS, ',');

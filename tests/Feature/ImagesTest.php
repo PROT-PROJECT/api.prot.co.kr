@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\Image;
+use App\Models\Owner;
+use App\Models\Trainer;
 use App\Providers\RouteServiceProvider;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Tymon\JWTAuth\Facades\JWTAuth;
 use Tests\BaseTestCase;
 
 class ImagesTest extends BaseTestCase
@@ -16,8 +19,7 @@ class ImagesTest extends BaseTestCase
 
         Storage::fake('s3');
 
-        // 에디터 업로드는 로그인 없이도 쓰이므로 비로그인 상태로 검증한다
-        $this->logout();
+        $this->actingAs(Owner::factory()->create());
     }
 
     private function upload(UploadedFile $file)
@@ -35,6 +37,37 @@ class ImagesTest extends BaseTestCase
         $this->assertEquals('photo.jpg', $media->name);
         $this->assertStringEndsWith('/' . $media->file_name, $response->json());
         $this->assertStringNotContainsString('photo', $response->json());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표와_관리자만_올릴_수_있다()
+    {
+        $this->actingAs($this->admin);
+        $this->upload(UploadedFile::fake()->image('photo.jpg'))->assertStatus(200);
+
+        foreach ([$this->user, Trainer::factory()->create()] as $account) {
+            $this->actingAs($account);
+            $this->upload(UploadedFile::fake()->image('photo.jpg'))->assertStatus(403);
+        }
+
+        $this->logout();
+        $this->upload(UploadedFile::fake()->image('photo.jpg'))
+            ->assertStatus(403)
+            ->assertJsonPath('message', '로그인한 뒤 이미지를 올릴 수 있습니다.');
+
+        $this->assertEquals(1, Image::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 화면처럼_토큰_헤더만_보내도_대표와_관리자를_알아본다()
+    {
+        foreach ([Owner::factory()->create(), $this->admin] as $account) {
+            $token = JWTAuth::fromUser($account);
+            $this->forgetLogin();
+
+            $this->json('post', '/api/images', ['file' => UploadedFile::fake()->image('photo.jpg')], ['Authorization' => "Bearer {$token}"])
+                ->assertStatus(200);
+        }
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

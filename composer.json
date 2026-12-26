@@ -17,7 +17,6 @@
         "opcodesio/log-viewer": "^3.24",
         "pusher/pusher-php-server": "^7.2",
         "spatie/laravel-medialibrary": "^11.23",
-        "srmklive/paypal": "^3.1",
         "tymon/jwt-auth": "^2.3"
     },
     "require-dev": {
