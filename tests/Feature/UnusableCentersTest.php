@@ -535,6 +535,7 @@ class UnusableCentersTest extends BaseTestCase
             'DELETE api/owner/subscription/cancel',
             'GET api/owner/center',
             'GET api/owner/centers',
+            'GET api/owner/hq-notices',
             'GET api/owner/notifications',
             'GET api/owner/notifications/summary',
             'GET api/owner/owners/me',

@@ -23,6 +23,9 @@ Route::middleware("admin")->prefix("/admin")->group(function () {
     });
 
     Route::middleware("admin-role:SUPER,GENERAL")->group(function () {
+        Route::get("/hq-notices", [\App\Http\Controllers\Api\HqNoticeController::class, "index"]);
+        Route::post("/hq-notices", [\App\Http\Controllers\Api\HqNoticeController::class, "store"]);
+        Route::delete("/hq-notices/{hqNotice}", [\App\Http\Controllers\Api\HqNoticeController::class, "destroy"]);
         Route::patch("/sequence", [\App\Http\Controllers\Api\Admin\AdminUtilController::class, "sequence"]);
         Route::patch("/order", [\App\Http\Controllers\Api\Admin\AdminUtilController::class, "order"]);
         Route::patch("/update", [\App\Http\Controllers\Api\Admin\AdminUtilController::class, "update"]);
@@ -344,6 +347,7 @@ Route::middleware(['owner', 'usable-center'])->prefix("/owner")->group(function 
         Route::patch("/centers/{center}/select", [\App\Http\Controllers\Api\Owner\CenterController::class, "select"]);
         Route::get("/center", [\App\Http\Controllers\Api\Owner\CenterController::class, "show"]);
 
+        Route::get("/hq-notices", [\App\Http\Controllers\Api\HqNoticeController::class, "index"]);
         Route::get("/notifications", [\App\Http\Controllers\Api\Owner\NotificationController::class, "index"]);
         Route::get("/notifications/summary", [\App\Http\Controllers\Api\Owner\NotificationController::class, "summary"]);
         Route::patch("/notifications/read-all", [\App\Http\Controllers\Api\Owner\NotificationController::class, "readAll"]);
