@@ -42,6 +42,13 @@ final class NotificationType extends Enum
     const CENTER_USAGE = 'CENTER_USAGE';
     const POINT_EXPIRING = 'POINT_EXPIRING';
     const COUPON_EXPIRING = 'COUPON_EXPIRING';
+    const PT_CANCEL_RULE_CHANGED = 'PT_CANCEL_RULE_CHANGED';
+    const LESSON_CONFIRM_REQUESTED = 'LESSON_CONFIRM_REQUESTED';
+    const LESSON_CONFIRM_DISPUTED = 'LESSON_CONFIRM_DISPUTED';
+    const LESSON_NO_SHOW = 'LESSON_NO_SHOW';
+    const LESSON_RESTORED = 'LESSON_RESTORED';
+    const OWNER_LESSON_DISPUTED = 'OWNER_LESSON_DISPUTED';
+    const OWNER_LESSON_RESTORED = 'OWNER_LESSON_RESTORED';
     // 대표 웹 알림 목록. 가리키는 행은 일이 난 센터(Center)이고 푸시는 보내지 않는다
     const OWNER_INQUIRY_RECEIVED = 'OWNER_INQUIRY_RECEIVED';
     const OWNER_CONSULTATION_REQUESTED = 'OWNER_CONSULTATION_REQUESTED';
@@ -76,6 +83,13 @@ final class NotificationType extends Enum
             self::CENTER_USAGE => '헬스장 이용 안내',
             self::POINT_EXPIRING => '포인트 소멸 예정',
             self::COUPON_EXPIRING => '쿠폰 만료 예정',
+            self::PT_CANCEL_RULE_CHANGED => 'PT 취소 규정 변경',
+            self::LESSON_CONFIRM_REQUESTED => '수업 확인 요청',
+            self::LESSON_CONFIRM_DISPUTED => '수업 확인 보류',
+            self::LESSON_NO_SHOW => '노쇼 처리',
+            self::LESSON_RESTORED => '회차 복구',
+            self::OWNER_LESSON_DISPUTED => '수업 확인',
+            self::OWNER_LESSON_RESTORED => '회차 복구',
             self::OWNER_INQUIRY_RECEIVED => '회원 문의',
             self::OWNER_CONSULTATION_REQUESTED => '상담 신청',
             self::OWNER_NOTICE_PUBLISHED => '공지',
@@ -288,6 +302,13 @@ final class NotificationType extends Enum
             self::CENTER_USAGE => $rule(null, null),
             self::POINT_EXPIRING => $rule(null, null),
             self::COUPON_EXPIRING => $rule(null, null),
+            self::PT_CANCEL_RULE_CHANGED => $rule(null, null),
+            self::LESSON_CONFIRM_REQUESTED => $rule(null, null),
+            self::LESSON_CONFIRM_DISPUTED => $rule(null, null),
+            self::LESSON_NO_SHOW => $rule(null, null),
+            self::LESSON_RESTORED => $rule(null, null),
+            self::OWNER_LESSON_DISPUTED => $rule(null, null),
+            self::OWNER_LESSON_RESTORED => $rule(null, null),
             self::OWNER_INQUIRY_RECEIVED => $rule(null, null),
             self::OWNER_CONSULTATION_REQUESTED => $rule(null, null),
             self::OWNER_NOTICE_PUBLISHED => $rule(null, null),

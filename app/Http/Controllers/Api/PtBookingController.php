@@ -126,7 +126,12 @@ class PtBookingController extends ApiController
         $centerUser = $this->getBookingCenterUserOrFail($trainer);
         $cancelHours = $request->filled('cancel_hours') ? $request->integer('cancel_hours') : null;
 
-        if (!$centerUser->center->hasBookingCancelPolicy($request->cancel_policy, $cancelHours)) {
+        $ptTicket = $request->filled('pt_ticket_id') ? PtTicket::query()->usableFor($centerUser->id, $trainer->id)->find($request->pt_ticket_id) : null;
+        $isSameRule = $ptTicket
+            ? $ptTicket->getCancelPolicy($centerUser->center) === [$request->cancel_policy, $cancelHours]
+            : $centerUser->center->hasBookingCancelPolicy($request->cancel_policy, $cancelHours);
+
+        if (!$isSameRule) {
             return $this->failed(PtBooking::CANCEL_POLICY_CHANGED_MESSAGE);
         }
 

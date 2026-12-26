@@ -62,7 +62,11 @@ class AvailabilityController extends ApiController
 
         $days = Availability::getBookingDays($trainer, $centerUser->center, $choice->lesson_minutes, null, $ptTicket);
 
-        return $this->success(Availability::withCancelDeadlines($days, $centerUser->center->booking_cancel_policy, $centerUser->center->booking_cancel_hours));
+        // 이용권은 산 때의 규정, 새 결제는 지금 규정
+        $rule = $centerUser->center->getCancelRule();
+        [$cancelPolicy, $cancelHours] = $ptTicket?->getCancelPolicy($centerUser->center) ?? [$rule['booking_cancel_policy'], $rule['booking_cancel_hours']];
+
+        return $this->success(Availability::withCancelDeadlines($days, $cancelPolicy, $cancelHours));
     }
 
     // 바쁜 시간 한 칸 { date, start_time, end_time }. 다음 날 0시에 끝나면 끝 시간은 24:00 이다

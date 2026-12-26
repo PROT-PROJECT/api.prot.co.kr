@@ -1538,6 +1538,8 @@ class PtBookingsTest extends BaseTestCase
         $this->assertDatabaseHas('pt_bookings', ['id' => $firstId, 'cancel_policy' => PtCancelPolicy::PREVIOUS_DAY, 'cancel_hours' => null]);
 
         $this->gangnam->update(['booking_cancel_policy' => PtCancelPolicy::HOURS_BEFORE, 'booking_cancel_hours' => 3]);
+        // 바뀐 규정은 새로 산 이용권에 붙는다
+        $this->summerTicket->update(['cancel_policy' => PtCancelPolicy::HOURS_BEFORE, 'cancel_hours' => 3]);
         $secondId = $this->storeBooking(['pt_product_id' => null, 'pt_ticket_id' => $this->summerTicket->id, 'date' => '2026-05-15', 'start_time' => '09:00', 'cancel_policy' => PtCancelPolicy::HOURS_BEFORE, 'cancel_hours' => 3])->assertStatus(200)->json('data.id');
         $this->assertDatabaseHas('pt_bookings', ['id' => $secondId, 'cancel_policy' => PtCancelPolicy::HOURS_BEFORE, 'cancel_hours' => 3]);
         $this->assertDatabaseHas('pt_bookings', ['id' => $firstId, 'cancel_policy' => PtCancelPolicy::PREVIOUS_DAY, 'cancel_hours' => null]);
@@ -1614,6 +1616,7 @@ class PtBookingsTest extends BaseTestCase
     {
         $this->fakeFcm();
         $this->gangnam->update(['booking_cancel_policy' => PtCancelPolicy::HOURS_BEFORE, 'booking_cancel_hours' => 3]);
+        $this->summerTicket->update(['cancel_policy' => PtCancelPolicy::HOURS_BEFORE, 'cancel_hours' => 3]);
         $ticketBooking = ['pt_product_id' => null, 'pt_ticket_id' => $this->summerTicket->id, 'date' => '2026-05-14', 'start_time' => '09:00'];
 
         $this->storeBooking($ticketBooking)
