@@ -25,7 +25,8 @@ class HqNoticesTest extends BaseTestCase
         $this->json('get', '/api/owner/notifications')->assertStatus(200)
             ->assertJsonPath('data.0.type', 'OWNER_HQ_NOTICE')
             ->assertJsonPath('data.0.url', '/owner/notices')
-            ->assertJsonPath('data.0.center_id', null);
+            ->assertJsonPath('data.0.center_id', null)
+            ->assertJsonPath('data.0.message', str_repeat('가', 497) . '...');
 
         $this->actingAs(User::factory()->create())->json('get', '/api/owner/hq-notices')->assertStatus(401);
         $this->actingAs($admin, 'admin')->json('delete', "/api/admin/hq-notices/{$id}")->assertStatus(200);

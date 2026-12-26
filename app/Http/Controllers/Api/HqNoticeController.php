@@ -22,7 +22,7 @@ class HqNoticeController extends ApiController
     {
         $notice = DB::transaction(function () use ($request) {
             $notice = HqNotice::query()->create($request->only(['title', 'body']));
-            Notifier::send(Owner::query()->get(), NotificationType::OWNER_HQ_NOTICE, $notice->title, $notice->body);
+            Notifier::send(Owner::query()->get(), NotificationType::OWNER_HQ_NOTICE, $notice->title, mb_strlen($notice->body) > 500 ? mb_substr($notice->body, 0, 497) . '...' : $notice->body);
 
             return $notice;
         });
