@@ -74,7 +74,7 @@ class AvailabilityController extends ApiController
 
     public function destroy(Availability $availability)
     {
-        if ($availability->trainer_id !== auth()->id()) {
+        if ($availability->trainer_id !== auth()->id() || $availability->center_id !== auth()->user()->getCurrentCenter()?->id) {
             return $this->failed(self::NOT_MY_AVAILABILITY_MESSAGE);
         }
 

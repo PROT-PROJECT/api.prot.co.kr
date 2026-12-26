@@ -636,6 +636,12 @@ class AvailabilitiesTest extends BaseTestCase
         $this->json('patch', "/api/trainer/availabilities/{$availability->id}", [...$data, 'start_time' => '07:00']);
         $this->assertEquals('09:00', $availability->fresh()->start_time);
 
+        // 지금 센터가 아닌 내 가능시간은 지우지 않는다
+        $elsewhere = $this->createAvailability(Weekday::TUE, '08:00', '10:00', ['center_id' => $this->seolleung->id]);
+        $this->actingAs($this->kimMinsu)->json('delete', "/api/trainer/availabilities/{$elsewhere->id}")->assertJsonPath('message', '지금 센터의 내 가능시간이 아닙니다.');
+        $this->assertNotNull($elsewhere->fresh());
+        $elsewhere->delete();
+
         $this->actingAs($this->kimMinsu)->json('delete', "/api/trainer/availabilities/{$availability->id}")->assertStatus(200);
         $this->assertEquals([$other->id], Availability::query()->pluck('id')->all());
         $this->assertNotNull($lesson->fresh());
