@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\NotificationType;
+use App\Services\Notifier;
 use App\Enums\CouponTarget;
 use App\Enums\PointReason;
 use App\Enums\UserCouponStatus;
@@ -212,6 +214,8 @@ class UserCoupon extends BaseModel
     public function markUsed(Payment $payment): void
     {
         $this->update(['used_at' => now()->format('Y-m-d H:i:s'), 'payment_id' => $payment->id]);
+
+        Notifier::sendToOwner($this->center, NotificationType::OWNER_COUPON_USED, "{$this->name} 쿠폰을 사용했습니다.", $this->user->name);
     }
 
     public function markUnused(): void

@@ -1035,9 +1035,9 @@ class NotificationsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 알림_종류_25개는_모두_분류와_설정_항목과_목록_저장이_정해져_있다()
+    public function 알림_종류_36개는_모두_분류와_설정_항목과_목록_저장이_정해져_있다()
     {
-        $this->assertCount(25, NotificationType::getValues());
+        $this->assertCount(36, NotificationType::getValues());
 
         foreach (NotificationType::getValues() as $type) {
             $category = NotificationType::getCategory($type);

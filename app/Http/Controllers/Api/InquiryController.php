@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\NotificationType;
+use App\Services\Notifier;
 use App\Enums\LocationUsageType;
 use App\Http\Requests\InquiryRequest;
 use App\Http\Resources\CenterResource;
@@ -93,7 +95,7 @@ class InquiryController extends ApiController
             return $this->failed(Center::UNUSABLE_MESSAGE);
         }
 
-        $inquiry = DB::transaction(function () use ($data, $request, $centerUser) {
+        $inquiry = DB::transaction(function () use ($data, $request, $centerUser, $center) {
             /*
              * 대표의 명부 삭제와 줄을 서게 명부 행을 잡고 지워지지 않았는지 다시 본다 (지운 행이면 접수하지 않는다).
              * 잠그는 순서는 명부 행, 센터다. 문의를 넣으면 외래 키 검사가 센터 행에 공유 잠금을 거는데 명부 행을 먼저 잡아 두어 체크인, 상담 신청과 같은 순서가 된다
@@ -112,6 +114,8 @@ class InquiryController extends ApiController
             ]);
 
             $inquiry->photoImgs()->syncMedia($data['photo_imgs'] ?? null);
+
+            Notifier::sendToOwner($center, NotificationType::OWNER_INQUIRY_RECEIVED, "{$inquiry->title} 문의가 도착했습니다.", $inquiry->is_anonymous ? '익명' : $centerUser->name);
 
             return $inquiry;
         });

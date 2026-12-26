@@ -43,6 +43,18 @@ final class NotificationType extends Enum
     const POINT_EXPIRING = 'POINT_EXPIRING';
     const COUPON_EXPIRING = 'COUPON_EXPIRING';
     const PT_CANCEL_RULE_CHANGED = 'PT_CANCEL_RULE_CHANGED';
+    const LESSON_CONFIRM_REQUESTED = 'LESSON_CONFIRM_REQUESTED';
+    const LESSON_CONFIRM_DISPUTED = 'LESSON_CONFIRM_DISPUTED';
+    const LESSON_NO_SHOW = 'LESSON_NO_SHOW';
+    const LESSON_RESTORED = 'LESSON_RESTORED';
+    const OWNER_LESSON_DISPUTED = 'OWNER_LESSON_DISPUTED';
+    const OWNER_LESSON_RESTORED = 'OWNER_LESSON_RESTORED';
+    // 대표 웹 알림 목록. 가리키는 행은 일이 난 센터(Center)이고 푸시는 보내지 않는다
+    const OWNER_INQUIRY_RECEIVED = 'OWNER_INQUIRY_RECEIVED';
+    const OWNER_CONSULTATION_REQUESTED = 'OWNER_CONSULTATION_REQUESTED';
+    const OWNER_NOTICE_PUBLISHED = 'OWNER_NOTICE_PUBLISHED';
+    const OWNER_COUPON_USED = 'OWNER_COUPON_USED';
+    const OWNER_SUBSCRIPTION_PAID = 'OWNER_SUBSCRIPTION_PAID';
 
     public static function getLabel($value)
     {
@@ -72,6 +84,17 @@ final class NotificationType extends Enum
             self::POINT_EXPIRING => '포인트 소멸 예정',
             self::COUPON_EXPIRING => '쿠폰 만료 예정',
             self::PT_CANCEL_RULE_CHANGED => 'PT 취소 규정 변경',
+            self::LESSON_CONFIRM_REQUESTED => '수업 확인 요청',
+            self::LESSON_CONFIRM_DISPUTED => '수업 확인 보류',
+            self::LESSON_NO_SHOW => '노쇼 처리',
+            self::LESSON_RESTORED => '회차 복구',
+            self::OWNER_LESSON_DISPUTED => '수업 확인',
+            self::OWNER_LESSON_RESTORED => '회차 복구',
+            self::OWNER_INQUIRY_RECEIVED => '회원 문의',
+            self::OWNER_CONSULTATION_REQUESTED => '상담 신청',
+            self::OWNER_NOTICE_PUBLISHED => '공지',
+            self::OWNER_COUPON_USED => '쿠폰',
+            self::OWNER_SUBSCRIPTION_PAID => '센터 이용 요금',
         ];
         return $items[$value] ?? null;
     }
@@ -108,6 +131,10 @@ final class NotificationType extends Enum
      */
     public static function getUrl(string $type, string $appPath, ?string $notifiableType, ?int $notifiableId, ?Model $notifiable): ?string
     {
+        if (self::getOwnerUrl($type) !== null) {
+            return self::getOwnerUrl($type);
+        }
+
         $isTrainerApp = self::isTrainerApp($appPath);
 
         return match (true) {
@@ -146,8 +173,13 @@ final class NotificationType extends Enum
      * 받는 트레이너($account)가 퇴사했거나 지운 센터도 null 이다. 지금 센터로 고를 수 없어(센터 고르기가 거절한다) 고르지 않고 그 화면을 연다
      *   수업 예약 승인은 다른 센터 신청도 읽기 전용으로 보여 주고, 다른 화면은 그 화면이 안내한다 (회원 상세의 '담당 회원이 아닙니다.' 등)
      */
-    public static function getCenterId(string $type, string $appPath, ?string $url, ?Model $notifiable, Model $account): ?int
+    public static function getCenterId(string $type, string $appPath, ?string $url, ?Model $notifiable, Model $account, ?int $notifiableId = null): ?int
     {
+        // 대표 알림은 가리키는 행이 센터라 그 id 를 센터로 고른다
+        if (self::getOwnerUrl($type) !== null) {
+            return $account->canUseCenterId($notifiableId) ? $notifiableId : null;
+        }
+
         if (!self::opensTrainerCenterScreen($type, $appPath) || $url === null || $notifiable === null) {
             return null;
         }
@@ -164,6 +196,18 @@ final class NotificationType extends Enum
         $readsForUrl = in_array($type, [self::LESSON_REMINDER, self::CHECK_IN, self::USER_ASSIGNED, self::AVAILABILITY_CHANGED], true);
 
         return $readsForUrl || self::opensTrainerCenterScreen($type, $appPath);
+    }
+
+    // 대표 알림을 누르면 여는 화면. 대표 알림이 아니면 null. 상수로 두면 getValues 가 값으로 읽어 함수로 둔다
+    private static function getOwnerUrl(string $type): ?string
+    {
+        return [
+            self::OWNER_INQUIRY_RECEIVED => '/owner/dashboard',
+            self::OWNER_CONSULTATION_REQUESTED => '/owner/consultations',
+            self::OWNER_NOTICE_PUBLISHED => '/owner/notices',
+            self::OWNER_COUPON_USED => '/owner/points',
+            self::OWNER_SUBSCRIPTION_PAID => '/owner/settings/billing',
+        ][$type] ?? null;
     }
 
     // 받는 사람 앱이 트레이너앱인지 ($appPath 는 getUrl 과 같다)
@@ -259,6 +303,17 @@ final class NotificationType extends Enum
             self::POINT_EXPIRING => $rule(null, null),
             self::COUPON_EXPIRING => $rule(null, null),
             self::PT_CANCEL_RULE_CHANGED => $rule(null, null),
+            self::LESSON_CONFIRM_REQUESTED => $rule(null, null),
+            self::LESSON_CONFIRM_DISPUTED => $rule(null, null),
+            self::LESSON_NO_SHOW => $rule(null, null),
+            self::LESSON_RESTORED => $rule(null, null),
+            self::OWNER_LESSON_DISPUTED => $rule(null, null),
+            self::OWNER_LESSON_RESTORED => $rule(null, null),
+            self::OWNER_INQUIRY_RECEIVED => $rule(null, null),
+            self::OWNER_CONSULTATION_REQUESTED => $rule(null, null),
+            self::OWNER_NOTICE_PUBLISHED => $rule(null, null),
+            self::OWNER_COUPON_USED => $rule(null, null),
+            self::OWNER_SUBSCRIPTION_PAID => $rule(null, null),
         ];
     }
 }
