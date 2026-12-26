@@ -67,7 +67,7 @@ class AdminController extends ApiController
             $lockedAdmin->update([
                 'name' => $request->name,
                 ...($request->filled('role') ? ['role' => $request->role] : []),
-                ...($request->filled('password') ? ['password' => $request->password] : []),
+                ...($request->filled('password') ? ['password' => $request->password, 'password_changed_at' => now()] : []),
             ]);
 
             if (!$lockedAdmin->canTakeCase()) {
