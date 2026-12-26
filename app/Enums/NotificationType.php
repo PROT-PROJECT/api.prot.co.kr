@@ -207,13 +207,15 @@ final class NotificationType extends Enum
     // 대표 알림을 누르면 여는 화면. 대표 알림이 아니면 null. 상수로 두면 getValues 가 값으로 읽어 함수로 둔다
     private static function getOwnerUrl(string $type): ?string
     {
-        return [
+        // 배열은 `A, B => 주소` 에서 B 에만 주소가 붙어 match 로 쓴다
+        return match ($type) {
             self::OWNER_INQUIRY_RECEIVED, self::OWNER_LESSON_DISPUTED, self::OWNER_LESSON_RESTORED => '/owner/dashboard',
             self::OWNER_CONSULTATION_REQUESTED => '/owner/consultations',
             self::OWNER_NOTICE_PUBLISHED, self::OWNER_HQ_NOTICE => '/owner/notices',
             self::OWNER_COUPON_USED => '/owner/points',
             self::OWNER_SUBSCRIPTION_PAID => '/owner/settings/billing',
-        ][$type] ?? null;
+            default => null,
+        };
     }
 
     // 받는 사람 앱이 트레이너앱인지 ($appPath 는 getUrl 과 같다)
