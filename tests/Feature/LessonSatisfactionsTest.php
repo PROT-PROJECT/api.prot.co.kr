@@ -3,6 +3,9 @@
 namespace Tests\Feature;
 
 use App\Enums\CenterTrainerStatus;
+use App\Enums\AvailabilityRepeat;
+use App\Enums\Weekday;
+use App\Models\Availability;
 use App\Enums\LessonSatisfaction;
 use App\Enums\LessonStatus;
 use App\Enums\NotificationType;
@@ -635,5 +638,34 @@ class LessonSatisfactionsTest extends BaseTestCase
         $data = $this->actingAs($center->owner)->json('get', '/api/owner/center-trainers/satisfaction')->json('data');
         $row = collect($data['trainers'])->firstWhere('name', '김민수');
         $this->assertEquals([1, 0, []], [$row['satisfied_count'], $row['dissatisfied_count'], $row['opinions']]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_지금_센터_트레이너의_상세를_본다()
+    {
+        Carbon::setTestNow('2026-05-12 12:00:00');
+        $center = Center::query()->findOrFail($this->kimMinsu->center_id);
+        $centerTrainer = CenterTrainer::query()->where('center_id', $center->id)->where('trainer_id', $this->kimMinsu->id)->firstOrFail();
+        $this->kimMinsu->trainerProfile()->updateOrCreate([], ['specialties' => ['REHAB'], 'career_started_year' => 2019]);
+        Availability::query()->where('trainer_id', $this->kimMinsu->id)->delete();
+        Availability::query()->create([
+            'trainer_id' => $this->kimMinsu->id, 'center_id' => $center->id, 'day' => Weekday::of(today()), 'repeat_type' => AvailabilityRepeat::WEEKLY,
+            'start_time' => '09:00', 'end_time' => '13:00', 'slot_minutes' => 60, 'started_on' => '2026-05-05', 'ended_on' => '2026-06-30',
+        ]);
+        Lesson::query()->where('trainer_id', $this->kimMinsu->id)->delete();
+        $this->createCompletedLesson();
+        $this->createCompletedLesson(['scheduled_started_at' => '2026-05-12 15:00:00', 'status' => LessonStatus::SCHEDULED, 'started_at' => null, 'ended_at' => null]);
+
+        $this->actingAs($center->owner)->json('get', "/api/owner/center-trainers/{$centerTrainer->id}")->assertStatus(200)->assertJsonPath('data', [
+            'specialties' => ['REHAB'],
+            'career_years' => 8,
+            'work_hours' => [['start_time' => '09:00', 'end_time' => '13:00']],
+            'completed_count' => 1,
+            'scheduled_count' => 1,
+        ]);
+
+        $otherCenter = Center::factory()->create();
+        $otherCenter->owner->update(['center_id' => $otherCenter->id]);
+        $this->actingAs($otherCenter->owner)->json('get', "/api/owner/center-trainers/{$centerTrainer->id}")->assertJsonPath('message', '자기 센터 트레이너만 관리할 수 있습니다.');
     }
 }

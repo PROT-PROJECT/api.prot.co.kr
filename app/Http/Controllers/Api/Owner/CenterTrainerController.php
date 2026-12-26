@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\Owner;
 
 use App\Models\Lesson;
+use App\Models\Availability;
+use App\Enums\Weekday;
 use App\Enums\LessonStatus;
 use App\Enums\LessonSatisfaction;
 use App\Enums\CenterTrainerStatus;
@@ -58,6 +60,45 @@ class CenterTrainerController extends ApiController
             ->paginate($request->per_page ?? 10);
 
         return CenterTrainerResource::collection($centerTrainers);
+    }
+
+    /** 트레이너 상세 패널: 프로필(전문 분야, 경력)과 오늘 근무 시간, PT 수. 근무 시간은 대시보드 시간표처럼 오늘 열어 둔 가능시간이다
+     */
+    public function show(CenterTrainer $centerTrainer)
+    {
+        if (!$this->isMyCenterTrainer($centerTrainer)) {
+            return $this->failed(self::NOT_MY_CENTER_TRAINER_MESSAGE);
+        }
+
+        $today = today();
+        $profile = $centerTrainer->trainer->trainerProfile;
+
+        $workHours = Availability::query()
+            ->where('center_id', $centerTrainer->center_id)
+            ->where('trainer_id', $centerTrainer->trainer_id)
+            ->where('day', Weekday::of($today))
+            ->openWithin($today, $today)
+            ->orderBy('start_time')
+            ->get()
+            ->filter(fn (Availability $availability) => $availability->occursOn($today))
+            ->map(fn (Availability $availability) => ['start_time' => $availability->start_time, 'end_time' => $availability->end_time])
+            ->values();
+
+        $lessons = Lesson::query()
+            ->where('center_id', $centerTrainer->center_id)
+            ->where('trainer_id', $centerTrainer->trainer_id)
+            ->notCanceled()
+            ->scheduledOn($today->toDateString())
+            ->get(['id', 'status']);
+        $completedCount = $lessons->where('status', LessonStatus::COMPLETED)->count();
+
+        return $this->success([
+            'specialties' => $profile?->specialties ?? [],
+            'career_years' => $profile?->getCareerYears(),
+            'work_hours' => $workHours,
+            'completed_count' => $completedCount,
+            'scheduled_count' => $lessons->count() - $completedCount,
+        ]);
     }
 
     /** 트레이너별 수업 만족도 (대표만). 회원은 트레이너마다 마지막 응답으로 한 번만 센다. 누가 남겼는지는 내보내지 않는다.

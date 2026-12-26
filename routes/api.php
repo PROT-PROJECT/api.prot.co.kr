@@ -405,6 +405,7 @@ Route::middleware(['owner', 'usable-center'])->prefix("/owner")->group(function 
     Route::get("/center-trainers/summary", [\App\Http\Controllers\Api\Owner\CenterTrainerController::class, "summary"]);
     Route::get("/center-trainers", [\App\Http\Controllers\Api\Owner\CenterTrainerController::class, "index"]);
     Route::get("/center-trainers/satisfaction", [\App\Http\Controllers\Api\Owner\CenterTrainerController::class, "satisfaction"]);
+    Route::get("/center-trainers/{centerTrainer}", [\App\Http\Controllers\Api\Owner\CenterTrainerController::class, "show"]);
     Route::patch("/center-trainers/{centerTrainer}", [\App\Http\Controllers\Api\Owner\CenterTrainerController::class, "update"]);
     Route::delete("/center-trainers/{centerTrainer}", [\App\Http\Controllers\Api\Owner\CenterTrainerController::class, "destroy"]);
     Route::get("/center-trainers/{centerTrainer}/users", [\App\Http\Controllers\Api\Owner\TrainerUserController::class, "index"]);
