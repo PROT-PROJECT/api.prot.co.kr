@@ -37,12 +37,11 @@ class AttendanceReward
         $isPointEnabled = $center->isPointEnabled();
         $wallet = new PointWallet($user->id, $center->id);
 
-        if (MemberGrowth::getRewardHistories($user, $today, $today, [XpReason::CHECK_IN])->isNotEmpty()) {
-            return new static(0, null, 0, $isPointEnabled, 0, 0, $previousXp, $previousXp, $isPointEnabled ? $wallet->getBalance($today) : null, false, false);
-        }
+        // 그날 다른 지점에서 이미 받았으면 기본 보상만 건너뛴다. 연속 보너스는 지점별로 세어 그날에만 계산할 수 있다
+        $isRewardedToday = MemberGrowth::getRewardHistories($user, $today, $today, [XpReason::CHECK_IN])->isNotEmpty();
 
         $dates = MemberGrowth::getAttendanceDates($user->id, $center->id);
-        $previousDate = $dates->filter(fn (string $date) => $date < $today->toDateString())->last();
+        $previousDate = MemberGrowth::getAttendanceDates($user->id)->filter(fn (string $date) => $date < $today->toDateString())->last();
         $bonusWeeks = MemberGrowth::countStreak($dates, $today)['today_bonus_weeks'];
 
         if ($bonusWeeks !== null && MemberGrowth::getRewardHistories($user, $today->copy()->startOfWeek(Carbon::MONDAY), $today, MemberGrowth::STREAK_BONUS_REASONS)->isNotEmpty()) {
@@ -50,7 +49,8 @@ class AttendanceReward
         }
 
         $bonusXp = $bonusWeeks === null ? 0 : MemberGrowth::STREAK_BONUS_XP[$bonusWeeks];
-        $rewards = [[XpReason::CHECK_IN, PointReason::CHECK_IN, MemberGrowth::CHECK_IN_XP, PointHistory::CHECK_IN_POINT]];
+        $checkInXp = $isRewardedToday ? 0 : MemberGrowth::CHECK_IN_XP;
+        $rewards = $isRewardedToday ? [] : [[XpReason::CHECK_IN, PointReason::CHECK_IN, MemberGrowth::CHECK_IN_XP, PointHistory::CHECK_IN_POINT]];
 
         if ($bonusWeeks !== null) {
             $rewards[] = [MemberGrowth::STREAK_BONUS_REASONS[$bonusWeeks], PointHistory::STREAK_BONUS_REASONS[$bonusWeeks], $bonusXp, PointHistory::STREAK_BONUS_POINT[$bonusWeeks]];
@@ -70,20 +70,20 @@ class AttendanceReward
             }
         }
 
-        $xp = $previousXp + MemberGrowth::CHECK_IN_XP + $bonusXp;
+        $xp = $previousXp + $checkInXp + $bonusXp;
 
         return new static(
-            MemberGrowth::CHECK_IN_XP,
+            $checkInXp,
             $bonusWeeks,
             $bonusXp,
             $isPointEnabled,
-            $isPointEnabled ? PointHistory::CHECK_IN_POINT : 0,
+            $isPointEnabled && !$isRewardedToday ? PointHistory::CHECK_IN_POINT : 0,
             $isPointEnabled && $bonusWeeks !== null ? PointHistory::STREAK_BONUS_POINT[$bonusWeeks] : 0,
             $previousXp,
             $xp,
             $isPointEnabled ? $wallet->getBalance($today) : null,
-            $previousXp === 0,
-            $previousDate !== null && (int) Carbon::parse($previousDate)->diffInDays($today) - 1 >= self::RETURN_ABSENT_DAYS,
+            !$isRewardedToday && $previousXp === 0,
+            !$isRewardedToday && $previousDate !== null && (int) Carbon::parse($previousDate)->diffInDays($today) - 1 >= self::RETURN_ABSENT_DAYS,
         );
     }
 
