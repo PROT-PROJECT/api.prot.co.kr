@@ -9,10 +9,11 @@ class AuthorizeLogViewer
 {
     public function handle(Request $request, \Closure $next)
     {
-        $validKey = config('app.log_viewer_key');
+        $validKey = (string) config('app.log_viewer_key');
         $providedKey = $request->query('key') ?? $request->cookie('log_viewer_key');
 
-        if ($providedKey !== $validKey) {
+        // 키를 정하지 않은 서버에서는 아무도 열 수 없다
+        if ($validKey === '' || !is_string($providedKey) || !hash_equals($validKey, $providedKey)) {
             abort(403);
         }
 

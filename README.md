@@ -37,7 +37,7 @@ tests/Feature       기능 테스트
 
 ```bash
 composer install
-cp env.example .env && php artisan key:generate
+cp env.example .env && php artisan key:generate && php artisan jwt:secret
 php artisan migrate:fresh --seed     # 데모 데이터 (SQLite)
 php artisan serve --port=8100
 php artisan reverb:start --port=8180 # 채팅

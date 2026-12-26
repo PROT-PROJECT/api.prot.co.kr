@@ -7,8 +7,8 @@ class ClientErrorRequest extends BaseFormRequest
     public function store()
     {
         return [
-            'url' => ['nullable'],
-            'message' => ['nullable'],
+            'url' => ['nullable', 'string'],
+            'message' => ['nullable', 'string'],
         ];
     }
 

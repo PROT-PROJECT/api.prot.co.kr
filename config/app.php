@@ -83,7 +83,7 @@ return [
 
     'asset_url' => env('ASSET_URL', null),
 
-    'log_viewer_key' => env('LOG_VIEWER_KEY', '12341234'),
+    'log_viewer_key' => env('LOG_VIEWER_KEY'),
 
     /*
     |--------------------------------------------------------------------------
