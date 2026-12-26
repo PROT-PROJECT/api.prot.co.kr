@@ -67,7 +67,7 @@ php -d memory_limit=2G vendor/bin/phpunit
 | 워크플로 | 시점 | 내용 |
 |----------|------|------|
 | `ci.yml` | PR (`dev`, `main` 대상) | **Gate**: main PR 은 dev 에서만, `.env` 커밋 검사 · **API**: PHPUnit |
-| `deploy-dev.yml` | `dev` push | 개발 서버 배포 (api.dev.prot.co.kr), `migrate --force` 포함 |
-| `deploy-prod.yml` | `main` push | 운영 서버 배포 (api.prot.co.kr), `migrate --force` 포함. Reverb `/up` 이 안 되면 실패 |
+| `deploy/server-deploy.sh dev` | 서버 cron (`dev` 새 커밋) | 개발 서버 배포 |
+| `deploy/server-deploy.sh prod` | 서버 cron (`main` 새 커밋 + CI 성공) | 운영 서버 배포. 되돌리기는 `rollback` 인자 |
 
 `dev`/`main` push 는 마이그레이션까지 바로 돌기 때문에 PR 의 CI 가 배포 전 유일한 검사입니다. `main` 브랜치 보호에서 `Gate`, `API` 를 필수 체크로 걸어 두세요.
