@@ -55,6 +55,7 @@ final class NotificationType extends Enum
     const OWNER_NOTICE_PUBLISHED = 'OWNER_NOTICE_PUBLISHED';
     const OWNER_COUPON_USED = 'OWNER_COUPON_USED';
     const OWNER_SUBSCRIPTION_PAID = 'OWNER_SUBSCRIPTION_PAID';
+    const OWNER_HQ_NOTICE = 'OWNER_HQ_NOTICE';
 
     public static function getLabel($value)
     {
@@ -95,6 +96,7 @@ final class NotificationType extends Enum
             self::OWNER_NOTICE_PUBLISHED => '공지',
             self::OWNER_COUPON_USED => '쿠폰',
             self::OWNER_SUBSCRIPTION_PAID => '센터 이용 요금',
+            self::OWNER_HQ_NOTICE => '본사 공지',
         ];
         return $items[$value] ?? null;
     }
@@ -180,7 +182,8 @@ final class NotificationType extends Enum
     {
         // 대표 알림은 가리키는 행이 센터라 그 id 를 센터로 고른다
         if (self::getOwnerUrl($type) !== null) {
-            return $account->canUseCenterId($notifiableId) ? $notifiableId : null;
+            // 본사 공지는 센터가 없다
+            return $notifiableId !== null && $account->canUseCenterId($notifiableId) ? $notifiableId : null;
         }
 
         if (!self::opensTrainerCenterScreen($type, $appPath) || $url === null || $notifiable === null) {
@@ -207,7 +210,7 @@ final class NotificationType extends Enum
         return [
             self::OWNER_INQUIRY_RECEIVED, self::OWNER_LESSON_DISPUTED, self::OWNER_LESSON_RESTORED => '/owner/dashboard',
             self::OWNER_CONSULTATION_REQUESTED => '/owner/consultations',
-            self::OWNER_NOTICE_PUBLISHED => '/owner/notices',
+            self::OWNER_NOTICE_PUBLISHED, self::OWNER_HQ_NOTICE => '/owner/notices',
             self::OWNER_COUPON_USED => '/owner/points',
             self::OWNER_SUBSCRIPTION_PAID => '/owner/settings/billing',
         ][$type] ?? null;
@@ -318,6 +321,7 @@ final class NotificationType extends Enum
             self::OWNER_NOTICE_PUBLISHED => $rule(null, null),
             self::OWNER_COUPON_USED => $rule(null, null),
             self::OWNER_SUBSCRIPTION_PAID => $rule(null, null),
+            self::OWNER_HQ_NOTICE => $rule(null, null),
         ];
     }
 }
