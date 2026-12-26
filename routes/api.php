@@ -399,6 +399,7 @@ Route::middleware(['owner', 'usable-center'])->prefix("/owner")->group(function 
     Route::post("/center-users/link-requests", [\App\Http\Controllers\Api\Owner\CenterUserController::class, "requestLink"]);
     Route::get("/center-users", [\App\Http\Controllers\Api\Owner\CenterUserController::class, "index"]);
     Route::post("/center-users", [\App\Http\Controllers\Api\Owner\CenterUserController::class, "store"]);
+    Route::post("/center-users/{centerUser}/pt-sales", [\App\Http\Controllers\Api\Owner\CenterUserController::class, "sellPt"]);
     Route::patch("/center-users/{centerUser}", [\App\Http\Controllers\Api\Owner\CenterUserController::class, "update"]);
     Route::delete("/center-users/{centerUser}", [\App\Http\Controllers\Api\Owner\CenterUserController::class, "destroy"]);
 
