@@ -84,7 +84,33 @@ class TrainerUser extends BaseModel
                 ->where('lessons.scheduled_started_at', '<=', today()->endOfDay()->format('Y-m-d H:i:s'))
                 ->selectRaw('max(lessons.scheduled_started_at)'),
             'completed_lesson_count' => $this->completedLessonQuery($query)->selectRaw('count(*)'),
+            'next_lesson_at' => $this->nextLessonQuery($query),
         ]);
+    }
+
+    // 일정순: 다음 수업이 가까운 회원부터, 예정 수업이 없는 회원은 맨 뒤에 이름순. MySQL 은 ORDER BY 식 안에서 별칭을 못 써 하위 쿼리를 다시 넣는다
+    public function scopeOrderByNextLesson(Builder $query): void
+    {
+        $nextLesson = $this->nextLessonQuery($query);
+
+        $query->orderByRaw("({$nextLesson->toSql()}) is null", $nextLesson->getBindings())
+            ->orderBy($nextLesson)
+            ->orderByName();
+    }
+
+    public function scopeOrderByName(Builder $query): void
+    {
+        $query->orderBy(CenterUser::query()->select('name')->whereColumn('center_users.id', $query->qualifyColumn('center_user_id')))
+            ->orderByDesc($query->qualifyColumn('id'));
+    }
+
+    // 끝나지 않은 예정, 진행 중 수업 가운데 가장 이른 시작 시각
+    private function nextLessonQuery(Builder $query): QueryBuilder
+    {
+        return $this->pairLessonQuery($query)
+            ->whereIn('lessons.status', Lesson::UNFINISHED_STATUSES)
+            ->where('lessons.scheduled_ended_at', '>', now()->format('Y-m-d H:i:s'))
+            ->selectRaw('min(lessons.scheduled_started_at)');
     }
 
     // 그 트레이너의 그 센터 담당 회원 (트레이너앱 회원 목록, 대표 웹 트레이너의 회원 리스트). 명부 관계가 withTrashed 라 지운 명부 행은 따로 뺀다

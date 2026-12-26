@@ -148,10 +148,10 @@ class ApiController extends Controller
             ->when($request->filled('word'), fn (Builder $wordQuery) => $wordQuery
                 ->whereHas('centerUser', fn (Builder $centerUserQuery) => $centerUserQuery->where('name', 'like', '%' . $request->word . '%')))
             ->when($request->filled('status'), fn (Builder $statusQuery) => $statusQuery->whereUserStatus($request->status))
-            // sort=name 은 회원 이름순, 그 외는 최근 활동순
-            ->when($request->sort === 'name', fn (Builder $sortQuery) => $sortQuery
-                ->orderBy(CenterUser::query()->select('name')->whereColumn('center_users.id', 'trainer_users.center_user_id'))
-                ->orderByDesc('trainer_users.id'), fn (Builder $sortQuery) => $sortQuery
+            // sort=schedule 은 일정순(트레이너앱), name 은 이름순, 그 외는 최근 활동순(대표 웹)
+            ->when($request->sort === 'name', fn (Builder $sortQuery) => $sortQuery->orderByName())
+            ->when($request->sort === 'schedule', fn (Builder $sortQuery) => $sortQuery->orderByNextLesson())
+            ->when(!in_array($request->sort, ['name', 'schedule'], true), fn (Builder $sortQuery) => $sortQuery
                 ->orderByDesc('last_activity_at')
                 ->orderByDesc('trainer_users.id'))
             ->paginate($request->per_page ?? 10);
