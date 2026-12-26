@@ -785,9 +785,10 @@ class NotificationsTest extends BaseTestCase
         $userToken = $this->createPushToken($this->user);
         $trainerToken = $this->createPushToken($this->trainer);
 
+        // 상담 결과 알림은 그 상담의 상세로 간다
         Notifier::send([$this->user], NotificationType::CONSULTATION_ACCEPTED, '스트롱핏 강남점', '상담 신청이 수락됐어요', NotifiableItem::withId(7));
-        $this->assertEquals('/notifications', $this->getSentMessages()[$userToken->token]['data']['url']);
-        $this->assertEquals([null], $this->getListUrls('/api/notifications'));
+        $this->assertEquals('/pt/consult/7', $this->getSentMessages()[$userToken->token]['data']['url']);
+        $this->assertEquals(['/pt/consult/7'], $this->getListUrls('/api/notifications'));
 
         $checkIn = CheckIn::factory()->create(['center_user_id' => $this->centerUser->id]);
         $trainerUser = TrainerUser::factory()->create(['trainer_id' => $this->trainer->id, 'center_user_id' => $this->centerUser->id]);
@@ -808,7 +809,7 @@ class NotificationsTest extends BaseTestCase
         $this->trainer->delete();
 
         $this->actingAs($this->user);
-        $this->assertEquals([null, null], $this->getListUrls('/api/notifications'));
+        $this->assertEquals([null, '/pt/consult/7'], $this->getListUrls('/api/notifications'));
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

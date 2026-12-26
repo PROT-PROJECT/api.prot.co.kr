@@ -118,6 +118,7 @@ final class NotificationType extends Enum
             in_array($type, [self::PT_BOOKING_REQUESTED, self::PT_BOOKING_RESCHEDULED, self::PT_BOOKING_CANCELED], true) => "{$appPath}/schedule/requests/{$notifiableId}",
             $type === self::LESSON_REMINDER && !$isTrainerApp => "{$appPath}/pt",
             $type === self::JOURNAL_MISSING => "{$appPath}/lessons/records",
+            in_array($type, [self::CONSULTATION_ACCEPTED, self::CONSULTATION_REJECTED], true) && $notifiableId !== null => "{$appPath}/pt/consult/{$notifiableId}",
             $type === self::INQUIRY_ANSWERED => "{$appPath}/mypage/inquiry/history",
             $type === self::POINT_EXPIRING => "{$appPath}/mypage/points?center_id={$notifiableId}",
             $type === self::COUPON_EXPIRING => "{$appPath}/mypage/coupons?center_id={$notifiableId}",
