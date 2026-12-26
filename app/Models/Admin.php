@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\AdminRole;
 use App\Traits\HashesPassword;
+use App\Traits\RevokesTokensOnPasswordChange;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -17,7 +18,7 @@ use Tymon\JWTAuth\Contracts\JWTSubject;
  */
 class Admin extends Authenticatable implements JWTSubject
 {
-    use HasFactory, HashesPassword, SoftDeletes;
+    use HasFactory, HashesPassword, RevokesTokensOnPasswordChange, SoftDeletes;
 
     const DUPLICATE_EMAIL_MESSAGE = '이미 등록된 이메일입니다.';
 

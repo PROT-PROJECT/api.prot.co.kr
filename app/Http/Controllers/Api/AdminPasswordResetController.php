@@ -1,0 +1,74 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Requests\AdminPasswordResetRequest;
+use App\Mail\VerificationCode;
+use App\Models\Admin;
+use App\Utils\Mail;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
+
+// 관리자 비밀번호 찾기. 관리자는 휴대폰이 없어 메일 인증번호로 한다. 계정이 있는지는 응답으로 알려주지 않는다
+class AdminPasswordResetController extends ApiController
+{
+    const CODE_MINUTES = 10;
+
+    const MAX_PER_HOUR = 5;
+
+    const WRONG_CODE_MESSAGE = '인증번호가 맞지 않거나 만료됐습니다.';
+
+    const TOO_MANY_MESSAGE = '요청이 많습니다. 1시간 뒤 다시 시도해주세요.';
+
+    public function store(AdminPasswordResetRequest $request)
+    {
+        $email = strtolower($request->email);
+
+        if (!RateLimiter::attempt("admin-password-code:{$email}", self::MAX_PER_HOUR, fn () => true, 3600)) {
+            return $this->failed(self::TOO_MANY_MESSAGE);
+        }
+
+        $admin = Admin::query()->where('email', $email)->first();
+
+        if ($admin) {
+            $code = (string) random_int(100000, 999999);
+            Cache::put($this->cacheKey($admin), Hash::make($code), now()->addMinutes(self::CODE_MINUTES));
+            // 응답 시간으로 계정이 있는지 드러나지 않게 응답 뒤에 보낸다
+            dispatch(fn () => Mail::to($admin->email)->send(new VerificationCode($code)))->afterResponse();
+        }
+
+        return $this->success();
+    }
+
+    public function update(AdminPasswordResetRequest $request)
+    {
+        $email = strtolower($request->email);
+        // 틀린 횟수는 인증번호를 새로 받아도 이어서 센다
+        $failKey = "admin-password-fail:{$email}";
+
+        if (RateLimiter::tooManyAttempts($failKey, self::MAX_PER_HOUR)) {
+            return $this->failed(self::TOO_MANY_MESSAGE);
+        }
+
+        $admin = Admin::query()->where('email', $email)->first();
+        $hash = $admin ? Cache::get($this->cacheKey($admin)) : null;
+
+        if ($hash === null || !Hash::check($request->code, $hash)) {
+            RateLimiter::hit($failKey, 3600);
+
+            return $this->failed(self::WRONG_CODE_MESSAGE);
+        }
+
+        Cache::forget($this->cacheKey($admin));
+        RateLimiter::clear($failKey);
+        $admin->update(['password' => $request->password, 'password_changed_at' => now()]);
+
+        return $this->success();
+    }
+
+    private function cacheKey(Admin $admin): string
+    {
+        return "admin-password-reset:{$admin->id}";
+    }
+}
