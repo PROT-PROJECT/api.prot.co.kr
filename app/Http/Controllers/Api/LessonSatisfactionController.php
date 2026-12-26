@@ -57,6 +57,13 @@ class LessonSatisfactionController extends ApiController
                 ]);
             }
 
+            // 의견은 '아쉬워요' 에만 남는다. 예전 화면은 opinion 을 보내지 않으므로 그때는 그대로 둔다
+            if ($satisfaction === LessonSatisfaction::LIKE) {
+                $lesson->update(['satisfaction_opinion' => null]);
+            } elseif ($request->has('opinion')) {
+                $lesson->update(['satisfaction_opinion' => $request->opinion]);
+            }
+
             if ($satisfaction === LessonSatisfaction::DISLIKE) {
                 $lesson->keywords()->delete();
             } elseif ($request->has('keywords')) {
@@ -114,6 +121,7 @@ class LessonSatisfactionController extends ApiController
             'lesson' => LessonResource::make($lesson),
             'keywords' => $lesson->getKeywordValues(),
             'review' => $lesson->review === null ? null : ReviewResource::make($lesson->review),
+            'opinion' => $lesson->satisfaction_opinion,
             'is_trainer_viewable' => (int) $this->canViewTrainer($lesson->trainer),
         ]);
     }

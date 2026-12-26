@@ -23,6 +23,7 @@ class LessonSatisfactionRequest extends BaseFormRequest
             }],
             'keywords.*' => ['required', 'string', 'distinct', SatisfactionKeyword::ruleIn()],
             'review' => ['sometimes', 'nullable', 'string', 'max:' . Review::MAX_LENGTH],
+            'opinion' => ['sometimes', 'nullable', 'string', 'max:' . Review::MAX_LENGTH],
         ];
     }
 
@@ -32,6 +33,7 @@ class LessonSatisfactionRequest extends BaseFormRequest
             'keywords' => '키워드',
             'keywords.*' => '키워드',
             'review' => '후기',
+            'opinion' => '의견',
         ];
     }
 

@@ -8,6 +8,7 @@ use App\Enums\LessonStatus;
 use App\Enums\NotificationType;
 use App\Enums\SatisfactionKeyword;
 use App\Http\Requests\LessonSatisfactionRequest;
+use App\Models\Center;
 use App\Models\CenterTrainer;
 use App\Models\CenterUser;
 use App\Models\Lesson;
@@ -595,5 +596,44 @@ class LessonSatisfactionsTest extends BaseTestCase
     {
         $this->actingAs($this->user)->json('get', '/api/trainer/satisfaction')->assertStatus(401);
         $this->actingAs($this->user)->json('patch', '/api/trainer/satisfaction/check')->assertStatus(401);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 아쉬워요_의견은_회원에게만_돌려주고_좋아요로_바꾸면_지운다()
+    {
+        $lesson = $this->createCompletedLesson();
+
+        $this->saveSatisfaction($lesson, ['satisfaction' => LessonSatisfaction::DISLIKE, 'opinion' => '시간이 자주 바뀌었어요'])
+            ->assertStatus(200)->assertJsonPath('data.opinion', '시간이 자주 바뀌었어요');
+        // 같은 응답에서 글만 고쳐도 저장한다. opinion 을 보내지 않는 예전 화면은 지우지 않는다
+        $this->saveSatisfaction($lesson, ['satisfaction' => LessonSatisfaction::DISLIKE, 'opinion' => '준비 시간이 더 필요해요'])->assertStatus(200);
+        $this->respond($lesson, LessonSatisfaction::DISLIKE)->assertStatus(200)->assertJsonPath('data.opinion', '준비 시간이 더 필요해요');
+        $this->assertArrayNotHasKey('satisfaction_opinion', $lesson->fresh()->toArray());
+
+        $this->respond($lesson, LessonSatisfaction::LIKE)->assertStatus(200)->assertJsonPath('data.opinion', null);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_지금_센터_트레이너별_만족도를_회원마다_마지막_응답으로_센다()
+    {
+        $this->createCompletedLesson(['satisfaction' => LessonSatisfaction::LIKE, 'satisfaction_responded_at' => '2026-05-01 09:00:00']);
+        $this->createCompletedLesson(['satisfaction' => LessonSatisfaction::DISLIKE, 'satisfaction_responded_at' => '2026-05-02 09:00:00', 'satisfaction_opinion' => '아쉬웠어요']);
+        $center = Center::query()->findOrFail($this->kimMinsu->center_id);
+
+        $data = $this->actingAs($center->owner)->json('get', '/api/owner/center-trainers/satisfaction')->assertStatus(200)->json('data');
+
+        $this->assertEquals([1, 0, 1], [$data['respondent_count'], $data['satisfied_count'], $data['dissatisfied_count']]);
+        $row = collect($data['trainers'])->firstWhere('name', '김민수');
+        $this->assertEquals([0, 1, ['아쉬웠어요']], [$row['satisfied_count'], $row['dissatisfied_count'], $row['opinions']]);
+
+        $otherCenter = Center::factory()->create();
+        $otherCenter->owner->update(['center_id' => $otherCenter->id]);
+        $this->actingAs($otherCenter->owner)->json('get', '/api/owner/center-trainers/satisfaction')->assertJsonPath('data.respondent_count', 0);
+
+        // 마지막 응답이 좋아요면 지난 아쉬운 점은 보이지 않는다
+        $this->createCompletedLesson(['satisfaction' => LessonSatisfaction::LIKE, 'satisfaction_responded_at' => '2026-05-03 09:00:00']);
+        $data = $this->actingAs($center->owner)->json('get', '/api/owner/center-trainers/satisfaction')->json('data');
+        $row = collect($data['trainers'])->firstWhere('name', '김민수');
+        $this->assertEquals([1, 0, []], [$row['satisfied_count'], $row['dissatisfied_count'], $row['opinions']]);
     }
 }

@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Api\Owner;
 
+use App\Models\Lesson;
+use App\Enums\LessonStatus;
+use App\Enums\LessonSatisfaction;
 use App\Enums\CenterTrainerStatus;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\Owner\CenterTrainerRequest;
@@ -55,6 +58,51 @@ class CenterTrainerController extends ApiController
             ->paginate($request->per_page ?? 10);
 
         return CenterTrainerResource::collection($centerTrainers);
+    }
+
+    /** 트레이너별 수업 만족도 (대표만). 회원은 트레이너마다 마지막 응답으로 한 번만 센다. 누가 남겼는지는 내보내지 않는다.
+     * 퇴사한 트레이너는 응답이 있을 때만 넣는다
+     */
+    public function satisfaction()
+    {
+        $center = $this->getCurrentCenterOrFail();
+
+        $lessonsByTrainer = Lesson::query()
+            ->where('center_id', $center->id)
+            ->where('status', LessonStatus::COMPLETED)
+            ->whereNotNull('satisfaction')
+            ->orderByDesc('satisfaction_responded_at')
+            ->orderByDesc('id')
+            ->get(['id', 'trainer_id', 'center_user_id', 'satisfaction', 'satisfaction_opinion'])
+            ->groupBy('trainer_id');
+
+        $trainers = CenterTrainer::query()
+            ->with('trainer')
+            ->where('center_id', $center->id)
+            ->get()
+            ->filter(fn (CenterTrainer $centerTrainer) => $centerTrainer->status !== CenterTrainerStatus::RESIGNED || $lessonsByTrainer->has($centerTrainer->trainer_id))
+            ->map(function (CenterTrainer $centerTrainer) use ($lessonsByTrainer) {
+                $lessons = $lessonsByTrainer->get($centerTrainer->trainer_id, collect());
+                $latest = $lessons->unique('center_user_id');
+
+                return [
+                    'id' => $centerTrainer->id,
+                    'name' => $centerTrainer->trainer->name,
+                    'satisfied_count' => $latest->where('satisfaction', LessonSatisfaction::LIKE)->count(),
+                    'dissatisfied_count' => $latest->where('satisfaction', LessonSatisfaction::DISLIKE)->count(),
+                    'opinions' => $latest->pluck('satisfaction_opinion')->filter()->values(),
+                ];
+            })
+            ->sortByDesc(fn (array $row) => [$row['satisfied_count'] + $row['dissatisfied_count'], $row['satisfied_count']])
+            ->values();
+
+        return $this->success([
+            // 트레이너마다 센 회원 수의 합이라 두 트레이너에게 응답한 회원은 두 번 센다. 만족 + 불만족 = 응답한 회원
+            'respondent_count' => $trainers->sum('satisfied_count') + $trainers->sum('dissatisfied_count'),
+            'satisfied_count' => $trainers->sum('satisfied_count'),
+            'dissatisfied_count' => $trainers->sum('dissatisfied_count'),
+            'trainers' => $trainers,
+        ]);
     }
 
     /** 정보 수정 모달: 트레이너 계정 이름과 이 센터 소속 상태. 이름은 다른 센터와 트레이너앱에서도 바뀐다 (정해야할것 11-J, 11-R).

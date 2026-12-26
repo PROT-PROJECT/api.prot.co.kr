@@ -73,6 +73,7 @@ class User extends Authenticatable implements HasMedia, JWTSubject
             }
         });
         Review::query()->whereIn('center_user_id', $centerUserIds)->delete();
+        Lesson::query()->whereIn('center_user_id', $centerUserIds)->whereNotNull('satisfaction_opinion')->update(['satisfaction_opinion' => null]);
 
         $workouts = Workout::query()->whereIn('center_user_id', $centerUserIds);
         WorkoutSet::query()->whereIn('workout_id', $workouts->clone()->select('id'))->delete();
