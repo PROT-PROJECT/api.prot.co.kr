@@ -1026,4 +1026,24 @@ class ConsultationsTest extends BaseTestCase
         $calendarRows = collect($this->ownerJson('get', '/api/owner/consultations/calendar', ['started_at' => '2026-05-14', 'ended_at' => '2026-05-14'])->assertStatus(200)->json('data'));
         $this->assertEquals(['정태우', '김민지'], $calendarRows->pluck('center_user.name')->all());
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_자기_상담_신청_내역과_한_건을_본다()
+    {
+        $centerUser = CenterUser::query()->where('user_id', $this->user->id)->where('center_id', $this->user->center_id)->sole();
+        $older = Consultation::factory()->create(['center_id' => $centerUser->center_id, 'center_user_id' => $centerUser->id, 'status' => ConsultationStatus::REJECTED, 'reject_reason' => '시간 중복']);
+        $newer = Consultation::factory()->create(['center_id' => $centerUser->center_id, 'center_user_id' => $centerUser->id]);
+        $others = Consultation::factory()->create();
+
+        $this->actingAs($this->user);
+
+        $this->json('get', '/api/consultations')
+            ->assertStatus(200)
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.id', $newer->id)
+            ->assertJsonPath('data.1.reject_reason', '시간 중복')
+            ->assertJsonPath('data.0.center.id', $centerUser->center_id);
+        $this->json('get', "/api/consultations/{$older->id}")->assertStatus(200)->assertJsonPath('data.status', ConsultationStatus::REJECTED);
+        $this->json('get', "/api/consultations/{$others->id}")->assertJsonPath('message', '본인 상담 신청이 아닙니다.');
+    }
 }

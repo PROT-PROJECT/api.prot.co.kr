@@ -190,6 +190,8 @@ Route::middleware(['user', 'record-app-usage'])->group(function () {
 
     Route::get("/consultations/available-times", [\App\Http\Controllers\Api\ConsultationController::class, "availableTimes"]);
     Route::post("/consultations", [\App\Http\Controllers\Api\ConsultationController::class, "store"]);
+    Route::get("/consultations", [\App\Http\Controllers\Api\ConsultationController::class, "index"]);
+    Route::get("/consultations/{consultation}", [\App\Http\Controllers\Api\ConsultationController::class, "show"]);
 
     Route::get("/conversations", [\App\Http\Controllers\Api\ConversationController::class, "index"]);
     Route::get("/conversations/unread-count", [\App\Http\Controllers\Api\ConversationController::class, "unreadCount"]);

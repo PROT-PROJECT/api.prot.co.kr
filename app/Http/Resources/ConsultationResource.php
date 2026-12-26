@@ -26,6 +26,8 @@ class ConsultationResource extends JsonResource
             'reject_reason' => $this->reject_reason,
             'answered_at' => $this->answered_at,
             'created_at' => $this->created_at,
+            // 회원 신청 내역이 헬스장 이름을 그린다
+            'center' => $this->whenLoaded('center', fn () => ['id' => $this->center->id, 'name' => $this->center->name]),
             // 신청한 회원. 탈퇴하거나 명부에서 지운 회원도 이름이 보인다. 대표 경로는 이어진 회원 계정(user, deleted_at 으로 탈퇴 구분)을 같이 싣는다
             'center_user' => CenterUserResource::make($this->whenLoaded('centerUser')),
         ];

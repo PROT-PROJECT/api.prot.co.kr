@@ -9,11 +9,12 @@ use App\Models\Center;
 use App\Models\CenterUser;
 use App\Models\Consultation;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /*
  * 회원 상담신청 (날짜 칸과 시간 버튼, 문의하기). 회원은 지금 센터 명부 행으로 신청하고 요청에서 센터를 받지 않는다.
- * 회원이 자기 신청을 보거나 취소하는 화면이 없어 결과는 수락, 반려 알림으로만 받는다 (정해야할것 05-4)
+ * 회원은 신청 내역에서 자기 신청과 결과(대기, 승인, 반려)를 본다. 취소는 없다
  */
 class ConsultationController extends ApiController
 {
@@ -33,6 +34,28 @@ class ConsultationController extends ApiController
         });
 
         return $this->success($days->all());
+    }
+
+    /** 지금 센터에 넣은 내 상담 신청. 최근에 신청한 것부터
+     */
+    public function index(Request $request)
+    {
+        $consultations = $this->getCurrentCenterUserOrFail()->consultations()
+            ->with('center')
+            ->orderByDesc('id')
+            ->paginate($request->per_page ?? 20);
+
+        return ConsultationResource::collection($consultations);
+    }
+
+    // 알림에서 들어오면 지금 센터가 다를 수 있어 센터가 아니라 내 계정의 신청인지만 본다
+    public function show(Consultation $consultation)
+    {
+        if ($consultation->centerUser->user_id !== auth()->id()) {
+            return $this->failed('본인 상담 신청이 아닙니다.');
+        }
+
+        return $this->success(ConsultationResource::make($consultation->load('center')));
     }
 
     /** 상담 신청. 대표에게는 알림을 만들지 않는다 (대표 웹은 목록의 미응답 점과 대시보드 미응답 칩으로 본다)
