@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Enums\LessonConfirmStatus;
 use App\Enums\LessonRecordStatus;
+use App\Enums\NotificationType;
 use App\Enums\LessonSatisfaction;
 use App\Enums\LessonStatus;
 use App\Enums\SatisfactionKeyword;
+use App\Services\Notifier;
 use App\Traits\FiltersByDays;
 use App\Traits\HasScheduledTime;
 use App\Traits\TracksPausedTime;
@@ -42,6 +45,53 @@ class Lesson extends BaseModel
 
     protected $casts = [
     ];
+
+    protected static function booted(): void
+    {
+        // 수업이 끝나면 (타이머 종료, 진행 확인, 관리자) 회원에게 확인을 요청하고, 끝난 수업이 아니게 되면 요청을 지운다
+        static::updating(function (Lesson $lesson) {
+            if (!$lesson->isDirty('status')) {
+                return;
+            }
+
+            if ($lesson->status !== LessonStatus::COMPLETED) {
+                $lesson->member_confirm_status = null;
+                $lesson->member_confirm_requested_at = null;
+                $lesson->member_confirm_due_at = null;
+                $lesson->member_confirm_resolved_at = null;
+
+                return;
+            }
+
+            // 앱과 연결되지 않은 회원은 답할 사람이 없어 요청하지 않고 바로 차감한다
+            if ($lesson->centerUser->user_id === null) {
+                return;
+            }
+
+            $lesson->member_confirm_status = LessonConfirmStatus::PENDING;
+            $lesson->member_confirm_requested_at = now()->format('Y-m-d H:i:s');
+            // 마감은 요청할 때 정한다. 대표가 기한을 바꿔도 이미 요청한 수업은 그대로다
+            $lesson->member_confirm_due_at = now()->addHours($lesson->center->lesson_confirm_hours ?? 48)->format('Y-m-d H:i:s');
+        });
+
+        static::updated(function (Lesson $lesson) {
+            if ($lesson->wasChanged('member_confirm_status') && $lesson->member_confirm_status === LessonConfirmStatus::PENDING) {
+                Notifier::send([$lesson->centerUser->user], NotificationType::LESSON_CONFIRM_REQUESTED, $lesson->trainer->name, 'PT 수업을 받으셨나요? 확인해 주세요', $lesson);
+            }
+        });
+    }
+
+    // 회원에게 차감으로 보여 주는 수업: 마감 뒤 취소, 노쇼, 그리고 확인 대기와 보류가 아닌 끝난 수업. 예약 가능 횟수는 usesTicket 이 따로 센다
+    public function scopeDeducted(Builder $query): void
+    {
+        $query->where(fn (Builder $deductedQuery) => $deductedQuery
+            ->where($deductedQuery->qualifyColumn('is_late_canceled'), 1)
+            ->orWhere(fn (Builder $completedQuery) => $completedQuery
+                ->where($completedQuery->qualifyColumn('status'), LessonStatus::COMPLETED)
+                ->where(fn (Builder $confirmQuery) => $confirmQuery
+                    ->whereNull($confirmQuery->qualifyColumn('member_confirm_status'))
+                    ->orWhereIn($confirmQuery->qualifyColumn('member_confirm_status'), [LessonConfirmStatus::CONFIRMED, LessonConfirmStatus::AUTO_CONFIRMED]))));
+    }
 
     public function isTakenBy(User $user): bool
     {

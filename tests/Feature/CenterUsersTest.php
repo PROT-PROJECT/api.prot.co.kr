@@ -1477,7 +1477,7 @@ class CenterUsersTest extends BaseTestCase
         $rows = collect($this->getCenterUsers()->assertStatus(200)->json('data'))->keyBy('id');
 
         $this->assertEquals(
-            ['PT 24회', '김민수', 24, 18, null],
+            ['PT 24회', '김민수', 24, 17, null],
             [$rows[$centerUser->id]['pt_ticket']['name'], $rows[$centerUser->id]['pt_ticket']['trainer']['name'], $rows[$centerUser->id]['pt_ticket']['lesson_count'], $rows[$centerUser->id]['pt_ticket']['used_count'], $rows[$centerUser->id]['pt_ticket']['payment']]
         );
         $this->assertNull($rows[$noTicket->id]['pt_ticket']);

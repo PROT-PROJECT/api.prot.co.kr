@@ -32,6 +32,7 @@ class CenterResource extends JsonResource
             'introduction' => $this->introduction,
             ...$this->getCancelRule(),
             'booking_cancel_scheduled' => $this->getPendingCancelRule(),
+            'lesson_confirm_hours' => (int) ($this->lesson_confirm_hours ?? 48),
             'is_point_enabled' => (int) $this->is_point_enabled,
             'can_enable_point' => $this->when($request->is('api/owner/*'), fn () => $this->canEnablePoint() ? 1 : 0),
             'logo_img' => $this->logoImg()->useMedia(),

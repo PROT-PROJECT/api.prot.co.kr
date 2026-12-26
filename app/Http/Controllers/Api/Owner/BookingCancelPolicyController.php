@@ -39,6 +39,11 @@ class BookingCancelPolicyController extends ApiController
             $this->notifyTicketHolders($center, $effectiveOn);
         }
 
+        // 수업 확인 기한은 이용권에 담지 않아 다음에 요청하는 수업부터 적용하고 알리지 않는다
+        if ($request->filled('lesson_confirm_hours')) {
+            $center->update(['lesson_confirm_hours' => $request->integer('lesson_confirm_hours')]);
+        }
+
         return $this->success(CenterResource::make($center));
     }
 

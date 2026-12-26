@@ -858,7 +858,7 @@ class PtBookingsTest extends BaseTestCase
             $this->assertDatabaseHas('lessons', ['id' => $ptBooking->lesson->id, 'status' => $lessonStatus, 'is_late_canceled' => 0]);
         }
 
-        $this->assertEquals(0, Notification::query()->count());
+        $this->assertEquals(0, Notification::query()->where('type', '!=', NotificationType::LESSON_CONFIRM_REQUESTED)->count());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

@@ -66,6 +66,8 @@ class PtBookingController extends ApiController
             ->orderBy('id')
             ->get()
             ->filter(fn (PtTicket $ptTicket) => $ptTicket->getBookableCount() >= 1)
+            // 예약 화면의 남은 횟수는 확인 전 예약도 뺀 값이다
+            ->each(fn (PtTicket $ptTicket) => $ptTicket->deducted_count = $ptTicket->getUsedCount())
             ->values();
 
         /*
