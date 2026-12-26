@@ -167,6 +167,8 @@ Route::middleware(['user', 'record-app-usage'])->group(function () {
 
     Route::get("/lessons", [\App\Http\Controllers\Api\LessonController::class, "index"]);
     Route::get("/lessons/{lesson}", [\App\Http\Controllers\Api\LessonController::class, "show"]);
+    Route::get("/lesson-confirmations", [\App\Http\Controllers\Api\LessonConfirmationController::class, "index"]);
+    Route::patch("/lessons/{lesson}/confirmation", [\App\Http\Controllers\Api\LessonConfirmationController::class, "update"]);
     Route::get("/lessons/{lesson}/link-preview", [\App\Http\Controllers\Api\LessonLinkPreviewController::class, "show"])->middleware('throttle:link-preview');
     Route::get("/lessons/{lesson}/satisfaction", [\App\Http\Controllers\Api\LessonSatisfactionController::class, "show"]);
     Route::patch("/lessons/{lesson}/satisfaction", [\App\Http\Controllers\Api\LessonSatisfactionController::class, "update"]);
@@ -288,6 +290,9 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
 
     Route::get("/lesson-records", [\App\Http\Controllers\Api\Trainer\LessonRecordController::class, "index"]);
     Route::patch("/lesson-records/{lesson}/confirm", [\App\Http\Controllers\Api\Trainer\LessonRecordController::class, "confirm"]);
+    Route::get("/lesson-confirmations", [\App\Http\Controllers\Api\Trainer\LessonAttendanceController::class, "index"]);
+    Route::patch("/lessons/{lesson}/no-show", [\App\Http\Controllers\Api\Trainer\LessonAttendanceController::class, "noShow"]);
+    Route::patch("/lessons/{lesson}/restore", [\App\Http\Controllers\Api\Trainer\LessonAttendanceController::class, "restore"]);
 
     Route::get("/availabilities", [\App\Http\Controllers\Api\Trainer\AvailabilityController::class, "index"]);
     Route::post("/availabilities", [\App\Http\Controllers\Api\Trainer\AvailabilityController::class, "store"]);
@@ -355,6 +360,8 @@ Route::middleware(['owner', 'usable-center'])->prefix("/owner")->group(function 
     Route::get("/dashboard", [\App\Http\Controllers\Api\Owner\DashboardController::class, "index"]);
     Route::get("/dashboard/trainer-timetable", [\App\Http\Controllers\Api\Owner\DashboardController::class, "trainerTimetable"]);
     Route::get("/dashboard/lesson-journals", [\App\Http\Controllers\Api\Owner\DashboardController::class, "lessonJournals"]);
+    Route::get("/lesson-confirmations", [\App\Http\Controllers\Api\Owner\LessonConfirmationController::class, "index"]);
+    Route::patch("/lessons/{lesson}/confirmation", [\App\Http\Controllers\Api\Owner\LessonConfirmationController::class, "update"]);
 
     Route::patch("/center", [\App\Http\Controllers\Api\Owner\CenterController::class, "update"]);
     Route::patch("/center/check-in-code", [\App\Http\Controllers\Api\Owner\CenterController::class, "reissueCheckInCode"]);

@@ -140,7 +140,10 @@ class PtTicket extends BaseModel
     // 목록에서 이용권마다 수업 수를 세지 않게 used_count 를 같이 읽는다 (getUsedCount 와 같은 기준)
     public function scopeWithUsedCount(Builder $query): void
     {
-        $query->withCount(['lessons as used_count' => fn (Builder $lessonQuery) => $lessonQuery->usesTicket()]);
+        $query->withCount([
+            'lessons as used_count' => fn (Builder $lessonQuery) => $lessonQuery->usesTicket(),
+            'lessons as deducted_count' => fn (Builder $lessonQuery) => $lessonQuery->deducted(),
+        ]);
     }
 
     // 회원(명부 행)이 그 트레이너 예약에 쓸 수 있는 이용권: 환불하지 않은 이용권 (07 예약 옵션, 시간 칸, 신청. 환불한 이용권은 쓰지 않는다, 정해야할것 10-B3)
@@ -266,6 +269,12 @@ class PtTicket extends BaseModel
     }
 
     // 진행 횟수를 이미 구했으면 넘겨서 수업 수를 다시 세지 않게 한다
+    // 화면에 사용한 횟수로 보여 주는 수. 예약 가능 횟수는 getUsedCount 를 쓴다
+    public function getDeductedCount(): int
+    {
+        return $this->deducted_count ?? $this->lessons()->deducted()->count();
+    }
+
     public function getRemainingCount(?int $usedCount = null): int
     {
         return $this->lesson_count - ($usedCount ?? $this->getUsedCount());

@@ -143,6 +143,7 @@ final class NotificationType extends Enum
             $type === self::SATISFACTION_RECEIVED => "{$appPath}/mypage/satisfaction",
             $type === self::REVIEW_CREATED => "{$appPath}/mypage/reviews",
             $type === self::ROUTINE_REMINDER => "{$appPath}/routine",
+            $type === self::LESSON_CONFIRM_REQUESTED => "{$appPath}/home",
             in_array($type, [self::PT_BOOKING_ACCEPTED, self::PT_BOOKING_REJECTED], true) => "{$appPath}/pt/requests/{$notifiableId}",
             in_array($type, [self::PT_BOOKING_REQUESTED, self::PT_BOOKING_RESCHEDULED, self::PT_BOOKING_CANCELED], true) => "{$appPath}/schedule/requests/{$notifiableId}",
             $type === self::LESSON_REMINDER && !$isTrainerApp => "{$appPath}/pt",

@@ -136,7 +136,7 @@ class LessonRecordsTest extends BaseTestCase
         // 일지를 쓰기 전이라 목록에는 일지 미작성으로 남는다. 회원에게 수업 종료 카드와 알림은 보내지 않는다
         $this->assertEquals([[$lesson->id, LessonRecordStatus::UNWRITTEN]], collect($this->getRecords()->json('data'))->map(fn (array $record) => [$record['id'], $record['record_status']])->all());
         $this->assertEquals(0, Message::query()->where('type', MessageType::LESSON_ENDED)->count());
-        $this->assertEquals(0, Notification::query()->count());
+        $this->assertEquals([NotificationType::LESSON_CONFIRM_REQUESTED], Notification::query()->pluck('type')->all());
 
         // 회원에게 보내기 전에는 실제 시간을 다시 고칠 수 있고, 처음 확인한 시각은 그대로다
         $this->travel(5)->minutes();

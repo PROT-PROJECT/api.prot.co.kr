@@ -20,6 +20,7 @@ class BookingCancelPolicyRequest extends BaseFormRequest
                 Rule::in(Center::BOOKING_CANCEL_HOURS_OPTIONS),
             ],
             'is_booking_restorable' => ['nullable', 'boolean'],
+            'lesson_confirm_hours' => ['nullable', 'integer', 'min:1', 'max:168'],
             'effective_on' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:today'],
         ];
     }

@@ -896,12 +896,13 @@ class LessonsTest extends BaseTestCase
 
         $push = $this->getSentMessages()[$pushToken->token];
         $this->assertEquals(['PT 수업이 끝났어요', '김민수 트레이너와의 수업은 어땠나요?', "/messages/{$conversation->id}"], [$push['notification']['title'], $push['notification']['body'], $push['data']['url']]);
-        $notification = Notification::query()->sole();
+        $notification = Notification::query()->where('type', NotificationType::LESSON_ENDED)->sole();
         $this->assertEquals(
             [NotificationType::LESSON_ENDED, 'PT 수업이 끝났어요', '김민수 트레이너와의 수업은 어땠나요?', $conversation->getMorphClass(), $conversation->id],
             [$notification->type, $notification->title, $notification->message, $notification->notifiable_type, $notification->notifiable_id]
         );
-        Http::assertSentCount(1);
+        // 수업 종료 알림과 수업 확인 요청
+        Http::assertSentCount(2);
 
         $leeJiwon = $this->createTrainer('이지원', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
         $leeJiwonLesson = $this->createLesson(['scheduled_started_at' => '2026-05-12 21:00:00'], null, $leeJiwon);
@@ -980,7 +981,8 @@ class LessonsTest extends BaseTestCase
 
         $this->assertEquals(1, Message::query()->where('lesson_id', $lesson->id)->where('type', MessageType::LESSON_ENDED)->count());
         $this->assertEquals(1, Notification::query()->where('type', NotificationType::LESSON_ENDED)->count());
-        Http::assertSentCount(1);
+        // 수업 종료 1번, 다시 끝낼 때마다 수업 확인 요청
+        Http::assertSentCount(3);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

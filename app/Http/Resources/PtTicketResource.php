@@ -12,7 +12,7 @@ class PtTicketResource extends JsonResource
     // 목록과 관계로 싣는 자리에서는 withUsedCount() 로 used_count 를 같이 읽는다. 없으면 이용권마다 수업 수를 세는 쿼리가 하나씩 더 나간다
     public function toArray(Request $request): array
     {
-        $usedCount = $this->getUsedCount();
+        $usedCount = $this->getDeductedCount();
 
         return [
             'id' => $this->id,

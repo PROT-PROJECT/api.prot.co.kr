@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Lesson;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -26,6 +27,15 @@ class LessonResource extends JsonResource
             'status' => $this->status,
             'is_start_missed' => (int) $this->isStartMissed(),
             'is_late_canceled' => $this->is_late_canceled,
+            'is_no_show' => (int) $this->is_no_show,
+            'member_confirm_status' => $this->member_confirm_status,
+            'member_confirm_due_at' => $this->when(
+                $this->member_confirm_requested_at !== null && $this->relationLoaded('center'),
+                fn () => Carbon::parse($this->member_confirm_requested_at)->addHours($this->center->lesson_confirm_hours)->format('Y-m-d H:i:s'),
+            ),
+            'restored_at' => $this->restored_at,
+            'restore_reason' => $this->restore_reason,
+            'is_restorable' => $this->when($this->relationLoaded('ptTicket'), fn () => (int) ((int) $this->is_late_canceled === 1 && $this->restored_at === null && (bool) $this->ptTicket?->is_restorable)),
             'memo' => $this->when($request->is('api/trainer/*'), $this->memo),
             'duration_minutes' => $this->getDurationMinutes(),
             'satisfaction' => $this->when(!$request->is('api/trainer/*') && !$request->is('api/owner/*'), $this->satisfaction),

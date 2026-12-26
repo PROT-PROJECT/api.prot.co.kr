@@ -1,0 +1,148 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\CenterTrainerStatus;
+use App\Enums\LessonConfirmStatus;
+use App\Enums\LessonStatus;
+use App\Models\Center;
+use App\Models\CenterTrainer;
+use App\Models\CenterUser;
+use App\Models\Lesson;
+use App\Models\Owner;
+use App\Models\PtTicket;
+use App\Models\Trainer;
+use App\Models\User;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\BaseTestCase;
+
+// 수업 확인, 자동 완료, 노쇼, 회차 복구
+class LessonConfirmationsTest extends BaseTestCase
+{
+    private Owner $boss;
+
+    private Center $center;
+
+    private Trainer $trainer;
+
+    private User $member;
+
+    private PtTicket $ticket;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo('2026-05-20 15:00:00');
+        $this->owner = Owner::factory()->create();
+        $this->center = Center::factory()->create(['owner_id' => $this->owner->id]);
+        $this->owner->update(['center_id' => $this->center->id]);
+        $this->trainer = Trainer::factory()->create(['center_id' => $this->center->id]);
+        CenterTrainer::query()->create(['center_id' => $this->center->id, 'trainer_id' => $this->trainer->id, 'status' => CenterTrainerStatus::ACTIVE, 'joined_on' => '2026-01-01']);
+        $this->user = User::factory()->create(['center_id' => $this->center->id]);
+        $centerUser = CenterUser::factory()->create(['center_id' => $this->center->id, 'user_id' => $this->user->id]);
+        $this->ticket = PtTicket::factory()->create(['center_id' => $this->center->id, 'center_user_id' => $centerUser->id, 'trainer_id' => $this->trainer->id, 'lesson_count' => 10]);
+    }
+
+    private function createLesson(string $status = LessonStatus::SCHEDULED, int $round = 1): Lesson
+    {
+        return Lesson::factory()->create([
+            'center_id' => $this->center->id,
+            'center_user_id' => $this->ticket->center_user_id,
+            'trainer_id' => $this->trainer->id,
+            'pt_ticket_id' => $this->ticket->id,
+            'round' => $round,
+            'status' => $status,
+            'scheduled_started_at' => '2026-05-20 14:00:00',
+            'scheduled_ended_at' => '2026-05-20 15:00:00',
+        ]);
+    }
+
+    private function counts(): array
+    {
+        $ticket = $this->ticket->fresh();
+
+        return [$ticket->getDeductedCount(), $ticket->getRemainingCount()];
+    }
+
+    #[Test]
+    public function 끝난_수업은_회원이_확인해야_차감되고_확인_전에도_예약_횟수에는_잡힌다()
+    {
+        $lesson = $this->createLesson();
+        $lesson->update(['status' => LessonStatus::COMPLETED]);
+
+        $this->assertSame(LessonConfirmStatus::PENDING, $lesson->member_confirm_status);
+        $this->assertSame([0, 9], $this->counts());
+
+        $this->actingAs($this->user)->json('get', '/api/lesson-confirmations')->assertStatus(200)->assertJsonCount(1, 'data');
+        $this->json('patch', "/api/lessons/{$lesson->id}/confirmation", ['is_received' => true])->assertStatus(200);
+        $this->assertSame([1, 9], $this->counts());
+
+        // 두 번은 안 되고, 자동 완료가 회원의 답을 덮지 않는다
+        $this->json('patch', "/api/lessons/{$lesson->id}/confirmation", ['is_received' => false])->assertStatus(403);
+        $this->travel(3)->days();
+        $this->artisan('lessons:auto-confirm')->assertSuccessful();
+        $this->assertSame(LessonConfirmStatus::CONFIRMED, $lesson->fresh()->member_confirm_status);
+    }
+
+    #[Test]
+    public function 기한이_지나면_자동_완료한다()
+    {
+        $lesson = $this->createLesson();
+        $lesson->update(['status' => LessonStatus::COMPLETED]);
+
+        $this->travel(47)->hours();
+        $this->artisan('lessons:auto-confirm');
+        $this->assertSame(LessonConfirmStatus::PENDING, $lesson->fresh()->member_confirm_status);
+
+        $this->travel(1)->hours();
+        $this->artisan('lessons:auto-confirm');
+        $this->assertSame(LessonConfirmStatus::AUTO_CONFIRMED, $lesson->fresh()->member_confirm_status);
+        $this->assertSame([1, 9], $this->counts());
+    }
+
+    #[Test]
+    public function 받지_않았다고_하면_보류하고_센터가_차감하지_않으면_회차가_돌아온다()
+    {
+        $lesson = $this->createLesson();
+        $lesson->update(['status' => LessonStatus::COMPLETED]);
+        $later = $this->createLesson(LessonStatus::SCHEDULED, 2);
+
+        $this->actingAs($this->user)->json('patch', "/api/lessons/{$lesson->id}/confirmation", ['is_received' => false])->assertStatus(200);
+        $this->assertSame([0, 8], $this->counts());
+
+        $this->actingAs($this->owner)->json('get', '/api/owner/lesson-confirmations')->assertStatus(200)->assertJsonCount(1, 'data');
+        $this->json('patch', "/api/owner/lessons/{$lesson->id}/confirmation", ['is_deducted' => false])->assertStatus(200);
+        $this->assertSame([0, 9], $this->counts());
+        $this->assertSame(1, $later->fresh()->round);
+    }
+
+    #[Test]
+    public function 노쇼는_차감하고_트레이너는_사유를_남겨_한_번만_복구한다()
+    {
+        $lesson = $this->createLesson();
+        $this->actingAs($this->trainer)->withHeader(Center::REQUEST_HEADER, $this->center->id);
+
+        $this->json('patch', "/api/trainer/lessons/{$lesson->id}/no-show")->assertStatus(200);
+        $this->assertSame([1, 9], $this->counts());
+        $this->json('get', '/api/trainer/lesson-confirmations')->assertStatus(200)->assertJsonPath('data.0.is_restorable', 1);
+
+        $this->json('patch', "/api/trainer/lessons/{$lesson->id}/restore", [])->assertStatus(422);
+        $this->json('patch', "/api/trainer/lessons/{$lesson->id}/restore", ['reason' => '병원 진료'])->assertStatus(200);
+        $this->assertSame([0, 10], $this->counts());
+        $this->assertSame(10, $this->ticket->fresh()->lesson_count);
+        $this->json('patch', "/api/trainer/lessons/{$lesson->id}/restore", ['reason' => '또'])->assertStatus(403);
+    }
+
+    #[Test]
+    public function 복구를_허용하지_않은_이용권은_복구할_수_없다()
+    {
+        $this->ticket->update(['is_restorable' => false]);
+        $lesson = $this->createLesson();
+        $this->actingAs($this->trainer)->withHeader(Center::REQUEST_HEADER, $this->center->id);
+
+        $this->json('patch', "/api/trainer/lessons/{$lesson->id}/no-show")->assertStatus(200);
+        $this->json('patch', "/api/trainer/lessons/{$lesson->id}/restore", ['reason' => '사정'])->assertStatus(403);
+        $this->assertSame([1, 9], $this->counts());
+    }
+}
