@@ -104,12 +104,13 @@ class TrainerUser extends BaseModel
             ->orderByDesc($query->qualifyColumn('id'));
     }
 
-    // 끝나지 않은 예정, 진행 중 수업 가운데 가장 이른 시작 시각
+    // 진행 중 수업(끝낼 때까지)과 끝나지 않은 예정 수업 가운데 가장 이른 시작 시각
     private function nextLessonQuery(Builder $query): QueryBuilder
     {
         return $this->pairLessonQuery($query)
             ->whereIn('lessons.status', Lesson::UNFINISHED_STATUSES)
-            ->where('lessons.scheduled_ended_at', '>', now()->format('Y-m-d H:i:s'))
+            ->where(fn (QueryBuilder $lessons) => $lessons->where('lessons.status', LessonStatus::IN_PROGRESS)
+                ->orWhere('lessons.scheduled_ended_at', '>', now()->format('Y-m-d H:i:s')))
             ->selectRaw('min(lessons.scheduled_started_at)');
     }
 

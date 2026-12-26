@@ -395,6 +395,11 @@ class TrainerUsersTest extends BaseTestCase
 
         $this->assertEquals([$tonight->id, $tomorrow->id, $canceled->id, $past->id], $rows->pluck('id')->all());
         $this->assertEquals(['2026-11-19 23:00:00', '2026-11-20 08:00:00', null, null], $rows->pluck('next_lesson_at')->all());
+
+        // 예정 종료 시각이 지나도 진행 중인 수업은 남는다
+        $this->createLessonAt($this->giveTicket($past->centerUser), today()->setTime(8, 0), LessonStatus::IN_PROGRESS);
+        $rows = collect($this->getTrainerUsers(['sort' => 'schedule'])->json('data'));
+        $this->assertEquals([$past->id, '2026-11-19 08:00:00'], [$rows[0]['id'], $rows[0]['next_lesson_at']]);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
