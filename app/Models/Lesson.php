@@ -32,6 +32,9 @@ class Lesson extends BaseModel
 
     protected $guarded = ['id'];
 
+    // 대표만 보는 의견은 트레이너나 공개 응답에 섞이지 않게 모델 직렬화에서 뺀다
+    protected $hidden = ['satisfaction_opinion'];
+
     protected $attributes = [
         'is_late_canceled' => 0,
         'paused_seconds' => 0,
