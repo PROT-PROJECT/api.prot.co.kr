@@ -194,13 +194,14 @@ class Availability extends BaseModel
             ->values();
     }
 
-    public static function getWeekCells(Builder $query, Carbon $monday): array
+    // $isEditable: 트레이너 일정은 칸을 눌러 고치므로 행의 값도 함께 내려준다
+    public static function getWeekCells(Builder $query, Carbon $monday, bool $isEditable = false): array
     {
         $sunday = $monday->copy()->addDays(6);
         $availabilities = $query->openWithin($monday, $sunday)->orderBy('start_time')->get();
 
         return collect(range(0, 6))
-            ->flatMap(function (int $offset) use ($monday, $availabilities) {
+            ->flatMap(function (int $offset) use ($monday, $availabilities, $isEditable) {
                 $date = $monday->copy()->addDays($offset);
 
                 return $availabilities
@@ -209,6 +210,7 @@ class Availability extends BaseModel
                         'date' => $date->toDateString(),
                         'start_time' => $availability->start_time,
                         'end_time' => $availability->end_time,
+                        ...($isEditable ? $availability->only(['id', 'day', 'repeat_type', 'slot_minutes', 'ended_on']) : []),
                     ]);
             })
             ->values()

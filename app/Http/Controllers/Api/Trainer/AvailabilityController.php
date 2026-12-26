@@ -24,10 +24,12 @@ use Illuminate\Support\Facades\DB;
 
 /*
  * 트레이너 일정 (주간 일정, 가능시간 등록 시트, 등록 완료 모달). 지금 센터의 가능시간을 다룬다.
- * 가능시간 수정, 삭제는 화면이 없어 두지 않는다 (정해야할것 07-7)
+ * 수정, 삭제는 이미 잡힌 수업과 신청에 손대지 않는다. 새 신청만 바뀐 시간을 따른다
  */
 class AvailabilityController extends ApiController
 {
+    const NOT_MY_AVAILABILITY_MESSAGE = '지금 센터의 내 가능시간이 아닙니다.';
+
     /** 그 주 월 ~ 일의 가능 칸(지금 센터 가능시간을 날짜별로 펼친 칸)과 수업 마감 칸(지금 센터의 CANCELED 가 아닌 수업, 회원 이름). 머리 "5월 12일 ~ 18일" 은 started_on, ended_on 이다
      */
     public function index(AvailabilityRequest $request)
@@ -53,7 +55,7 @@ class AvailabilityController extends ApiController
         return $this->success([
             'started_on' => $monday->toDateString(),
             'ended_on' => $sunday->toDateString(),
-            'availabilities' => Availability::getWeekCells($availabilityQuery, $monday),
+            'availabilities' => Availability::getWeekCells($availabilityQuery, $monday, true),
             'lessons' => LessonResource::collection($lessons),
         ]);
     }
@@ -62,7 +64,28 @@ class AvailabilityController extends ApiController
      */
     public function store(AvailabilityRequest $request)
     {
-        $result = DB::transaction(function () use ($request) {
+        return $this->saveAvailability($request, null);
+    }
+
+    public function update(AvailabilityRequest $request, Availability $availability)
+    {
+        return $this->saveAvailability($request, $availability);
+    }
+
+    public function destroy(Availability $availability)
+    {
+        if ($availability->trainer_id !== auth()->id()) {
+            return $this->failed(self::NOT_MY_AVAILABILITY_MESSAGE);
+        }
+
+        $availability->delete();
+
+        return $this->success();
+    }
+
+    private function saveAvailability(AvailabilityRequest $request, ?Availability $saved)
+    {
+        $result = DB::transaction(function () use ($request, $saved) {
             // 같은 트레이너의 동시 등록이 줄을 서게 계정 행을 잡은 뒤 겹침을 확인한다
             $trainer = Trainer::query()->lockForUpdate()->findOrFail(auth()->id());
             $center = $trainer->getCurrentCenter();
@@ -76,9 +99,14 @@ class AvailabilityController extends ApiController
                 return '끝 시간은 시작 시간보다 늦어야 합니다.';
             }
 
-            $availability = new Availability([
-                'trainer_id' => $trainer->id,
-                'center_id' => $center->id,
+            if ($saved !== null && ($saved->trainer_id !== $trainer->id || $saved->center_id !== $center->id)) {
+                return self::NOT_MY_AVAILABILITY_MESSAGE;
+            }
+
+            // 요일과 반복이 그대로면 첫 날짜를 지킨다 (격주의 주 순서가 바뀌지 않게)
+            $isSameCycle = $saved !== null && $saved->day === $request->day && $saved->repeat_type === $request->repeat_type;
+            $availability = $saved ?? new Availability(['trainer_id' => $trainer->id, 'center_id' => $center->id]);
+            $availability->fill([
                 'day' => $request->day,
                 'start_time' => $request->start_time,
                 'end_time' => $request->end_time,
@@ -91,7 +119,7 @@ class AvailabilityController extends ApiController
             }
 
             $isThisWeek = $request->repeat_type === AvailabilityRepeat::THIS_WEEK;
-            $startedOn = Availability::getFirstDate($request->day, $request->repeat_type)->toDateString();
+            $startedOn = $isSameCycle ? $availability->started_on : Availability::getFirstDate($request->day, $request->repeat_type)->toDateString();
 
             if ($isThisWeek && $startedOn < today()->toDateString()) {
                 return '이번 주에 이미 지난 요일입니다.';
@@ -111,6 +139,7 @@ class AvailabilityController extends ApiController
                 ->where('trainer_id', $trainer->id)
                 ->where('day', $availability->day)
                 ->where('ended_on', '>=', today()->toDateString())
+                ->when($availability->exists, fn (Builder $query) => $query->whereKeyNot($availability->id))
                 ->get()
                 ->contains(fn (Availability $other) => $availability->overlaps($other));
 

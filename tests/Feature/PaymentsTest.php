@@ -619,7 +619,8 @@ class PaymentsTest extends BaseTestCase
 
         $response->assertJsonPath('data.0.center_user', ['id' => $this->leeJihoon->id, 'name' => '이지훈'])
             ->assertJsonPath('data.0.paid_at', '2026-05-12 10:00:00')
-            ->assertJsonPath('data.0.amount', 90000);
+            ->assertJsonPath('data.0.amount', 90000)
+            ->assertJsonPath('data.0.lesson_minutes', 60);
 
         $this->actingAs(Trainer::factory()->create(['center_id' => null]))
             ->json('get', '/api/trainer/payments')
