@@ -10,6 +10,7 @@ use App\Exceptions\SmsException;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\Owner\CenterUserRequest;
 use App\Http\Resources\CenterUserResource;
+use App\Http\Resources\PaymentResource;
 use App\Models\Center;
 use App\Models\CenterTrainer;
 use App\Models\CenterUser;
@@ -137,6 +138,62 @@ class CenterUserController extends ApiController
         }
 
         return $this->success(CenterUserResource::make($this->findBoardRow($result->id)));
+    }
+
+    /** 현장 결제 등록: 회원에게 PT 상품을 팔아 이용권과 결제를 만든다. 판매 담당자를 결제에 남긴다
+     */
+    public function sellPt(CenterUserRequest $request, CenterUser $centerUser)
+    {
+        $center = $this->getCurrentCenterOrFail();
+
+        if ($centerUser->center_id !== $center->id) {
+            return $this->failed(self::NOT_MY_CENTER_USER_MESSAGE);
+        }
+
+        $ptProduct = PtProduct::query()->where('center_id', $center->id)->find($request->pt_product_id);
+
+        if (!$ptProduct) {
+            return $this->failed(self::NOT_CENTER_PRODUCT_MESSAGE);
+        }
+
+        if ((int) $ptProduct->price === 0) {
+            return $this->failed('0원 상품은 결제를 등록하지 않습니다.');
+        }
+
+        $installmentRejectedMessage = Payment::getInstallmentRejectedMessage($request->input('method'), (int) $request->installment_months);
+
+        if ($installmentRejectedMessage) {
+            return $this->failed($installmentRejectedMessage);
+        }
+
+        $result = DB::transaction(function () use ($request, $center, $centerUser, $ptProduct) {
+            // 잠그는 순서는 update() 와 같다 (트레이너, 명부 행)
+            $trainer = $this->lockTrainer((int) $ptProduct->trainer_id);
+            $seller = $this->lockTrainer((int) $request->seller_trainer_id);
+            $rejectedMessage = $this->getTrainerRejectedMessage($center, $trainer, $ptProduct)
+                ?? $this->getUnavailableTrainerMessage($center, $seller);
+
+            if ($rejectedMessage) {
+                return $rejectedMessage;
+            }
+
+            $centerUser = CenterUser::query()->lockForUpdate()->find($centerUser->id);
+
+            if (!$centerUser) {
+                return self::NOT_MY_CENTER_USER_MESSAGE;
+            }
+
+            $payment = $this->register($centerUser, $request, null, $ptProduct, $trainer);
+            $payment->update(['seller_trainer_id' => $seller->id]);
+
+            return $payment;
+        });
+
+        if (is_string($result)) {
+            return $this->failed($result);
+        }
+
+        return $this->success(PaymentResource::make($result->refresh()->load(['centerUser', 'trainer', 'ptBooking'])));
     }
 
     public function update(CenterUserRequest $request, CenterUser $centerUser)
@@ -402,8 +459,10 @@ class CenterUserController extends ApiController
         return null;
     }
 
-    private function register(CenterUser $centerUser, CenterUserRequest $request, ?MembershipProduct $membershipProduct, ?PtProduct $ptProduct, ?Trainer $trainer): void
+    private function register(CenterUser $centerUser, CenterUserRequest $request, ?MembershipProduct $membershipProduct, ?PtProduct $ptProduct, ?Trainer $trainer): ?Payment
     {
+        $ptPayment = null;
+
         $method = $request->input('method');
         $installmentMonths = (int) ($request->installment_months ?? 0);
 
@@ -439,9 +498,11 @@ class CenterUserController extends ApiController
                 'expired_on' => today()->addMonthsNoOverflow($ptProduct->valid_months)->subDay()->toDateString(),
             ]);
 
-            Payment::createPaid($ptTicket, (string) $method, $installmentMonths);
+            $ptPayment = Payment::createPaid($ptTicket, (string) $method, $installmentMonths);
             $this->assignTrainer($trainer, $centerUser);
         }
+
+        return $ptPayment;
     }
 
     private function assignTrainer(Trainer $trainer, CenterUser $centerUser): void

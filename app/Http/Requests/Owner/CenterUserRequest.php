@@ -32,6 +32,17 @@ class CenterUserRequest extends BaseFormRequest
         return [...self::userRules(), ...self::registrationRules()];
     }
 
+    // 현장 결제 등록 (결제 내역). PT 상품만, 담당 트레이너는 상품의 트레이너다
+    public function sellPt()
+    {
+        return [
+            'pt_product_id' => ['required', 'integer'],
+            'seller_trainer_id' => ['required', 'integer'],
+            'method' => ['required', PaymentMethod::ruleIn()],
+            'installment_months' => ['nullable', 'integer', Rule::in(Payment::INSTALLMENT_MONTHS)],
+        ];
+    }
+
     // 고른 행 id. 지금 센터 행인지와 앱과 이어졌는지는 컨트롤러가 본다
     public function requestLink()
     {
