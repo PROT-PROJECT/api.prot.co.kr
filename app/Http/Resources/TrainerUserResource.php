@@ -23,6 +23,7 @@ class TrainerUserResource extends JsonResource
             'status' => $this->whenHas('has_completed_lesson', fn () => $this->getUserStatus()),
             // 회원 목록 행 시각 "오늘 19:00" 과 회원 상세 "11번째". withActivityValues 로 읽은 응답에만 넣는다 (11)
             'last_activity_at' => $this->whenHas('last_activity_at'),
+            'next_lesson_at' => $this->whenHas('next_lesson_at'),
             'lesson_number' => $this->whenHas('completed_lesson_count', fn () => $this->getLessonNumber()),
             // 트레이너 회원 상세의 오늘의 PT 카드. 없으면 null 이다
             'today_lesson' => LessonResource::make($this->whenLoaded('todayLesson')),

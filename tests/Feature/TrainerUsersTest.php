@@ -378,6 +378,31 @@ class TrainerUsersTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_일정순으로_다음_수업이_가까운_회원부터_받는다()
+    {
+        \Carbon\Carbon::setTestNow('2026-11-19 10:00:00');
+        // 내일 수업, 오늘 저녁 수업, 지난 수업만, 취소한 수업만
+        $tomorrow = $this->connect($this->createJoinedCenterUser('박내일'));
+        $this->createLessonAt($this->giveTicket($tomorrow->centerUser), today()->addDay()->setTime(8, 0), LessonStatus::SCHEDULED);
+        $tonight = $this->connect($this->leeJihoon);
+        $this->createLessonAt($this->giveTicket($this->leeJihoon), today()->setTime(23, 0), LessonStatus::SCHEDULED);
+        $past = $this->connect($this->createJoinedCenterUser('하지난'));
+        $this->createLessonAt($this->giveTicket($past->centerUser), today()->subDay()->setTime(9, 0), LessonStatus::COMPLETED);
+        $canceled = $this->connect($this->createJoinedCenterUser('가취소'));
+        $this->createLessonAt($this->giveTicket($canceled->centerUser), today()->addDay()->setTime(7, 0), LessonStatus::CANCELED);
+
+        $rows = collect($this->getTrainerUsers(['sort' => 'schedule'])->assertStatus(200)->json('data'));
+
+        $this->assertEquals([$tonight->id, $tomorrow->id, $canceled->id, $past->id], $rows->pluck('id')->all());
+        $this->assertEquals(['2026-11-19 23:00:00', '2026-11-20 08:00:00', null, null], $rows->pluck('next_lesson_at')->all());
+
+        // 예정 종료 시각이 지나도 진행 중인 수업은 남는다
+        $this->createLessonAt($this->giveTicket($past->centerUser), today()->setTime(8, 0), LessonStatus::IN_PROGRESS);
+        $rows = collect($this->getTrainerUsers(['sort' => 'schedule'])->json('data'));
+        $this->assertEquals([$past->id, '2026-11-19 08:00:00'], [$rows[0]['id'], $rows[0]['next_lesson_at']]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_상태별_인원을_같이_받는다()
     {
         $this->createStatusConnections();
