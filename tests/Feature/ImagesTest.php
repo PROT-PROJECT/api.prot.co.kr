@@ -8,6 +8,7 @@ use App\Models\Trainer;
 use App\Providers\RouteServiceProvider;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Tymon\JWTAuth\Facades\JWTAuth;
 use Tests\BaseTestCase;
 
 class ImagesTest extends BaseTestCase
@@ -55,6 +56,18 @@ class ImagesTest extends BaseTestCase
             ->assertJsonPath('message', '로그인한 뒤 이미지를 올릴 수 있습니다.');
 
         $this->assertEquals(1, Image::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 화면처럼_토큰_헤더만_보내도_대표와_관리자를_알아본다()
+    {
+        foreach ([Owner::factory()->create(), $this->admin] as $account) {
+            $token = JWTAuth::fromUser($account);
+            $this->forgetLogin();
+
+            $this->json('post', '/api/images', ['file' => UploadedFile::fake()->image('photo.jpg')], ['Authorization' => "Bearer {$token}"])
+                ->assertStatus(200);
+        }
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
