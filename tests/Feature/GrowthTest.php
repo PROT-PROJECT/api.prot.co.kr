@@ -12,6 +12,7 @@ use App\Models\CheckIn;
 use App\Models\PointHistory;
 use App\Models\User;
 use App\Models\XpHistory;
+use App\Services\MemberGrowth;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Schema;
 use Tests\BaseTestCase;
@@ -290,7 +291,7 @@ class GrowthTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 헬스장을_바꾸기_전_출석과_오늘보다_뒤_날짜의_출석은_출석일로_이렇게_센다()
+    public function 다른_지점의_출석과_오늘보다_뒤_날짜의_출석은_출석일에_넣지_않고_경험치는_합친다()
     {
         $this->attend('2026-05-04', $this->yeoksamCenterUser);
         $this->yeoksamCenterUser->delete();
@@ -300,8 +301,8 @@ class GrowthTest extends BaseTestCase
 
         $this->getGrowth()
             ->assertJsonPath('data.xp', 20)
-            ->assertJsonPath('data.attendance_count', 2)
-            ->assertJsonPath('data.this_week_attendance_count', 2);
+            ->assertJsonPath('data.attendance_count', 1)
+            ->assertJsonPath('data.this_week_attendance_count', 1);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -432,5 +433,57 @@ class GrowthTest extends BaseTestCase
         $checkIn = $this->attend('2026-05-13', $this->yeoksamCenterUser);
         $this->assertFalse($checkIn->reward->isRewarded());
         $this->getGrowth()->assertJsonPath('data.xp', 80)->assertJsonPath('data.today_xp', 30);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 지점을_옮기면_출석은_처음부터_세고_경험치와_칭호는_유지하며_홈과_마이가_같다()
+    {
+        $this->attendDays($this->weekDates('2026-05-04'));
+        $this->travelTo(Carbon::parse('2026-05-11 09:00:00'));
+        $this->user->update(['center_id' => $this->yeoksam->id]);
+
+        $this->getGrowth()
+            ->assertJsonPath('data.attendance_count', 0)
+            ->assertJsonPath('data.this_week_attendance_count', 0)
+            ->assertJsonPath('data.streak_weeks', 0)
+            ->assertJsonPath('data.xp', 30)
+            ->assertJsonPath('data.xp_title', MemberTitle::HELLINI);
+        $this->json('get', '/api/mypage')->assertJsonPath('data.check_in_count', 0);
+
+        $this->attend('2026-05-11', $this->yeoksamCenterUser);
+
+        $this->getGrowth()->assertJsonPath('data.attendance_count', 1)->assertJsonPath('data.xp', 40);
+        $this->json('get', '/api/mypage')->assertJsonPath('data.check_in_count', 1);
+
+        // 다시 등록해도 같은 지점의 예전 출석은 이어서 센다
+        $this->user->update(['center_id' => $this->gangnam->id]);
+        $this->centerUser->delete();
+        CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'user_id' => $this->user->id]);
+
+        $this->getGrowth()->assertJsonPath('data.attendance_count', 3);
+        $this->json('get', '/api/mypage')->assertJsonPath('data.check_in_count', 3);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 같은_날_다른_지점에_먼저_출석해도_그_지점의_연속_보너스는_받는다()
+    {
+        $this->attendDays([...$this->weekDates('2026-05-04'), ...$this->weekDates('2026-05-11', 2)], $this->yeoksamCenterUser);
+        $this->attend('2026-05-13');
+
+        $checkIn = $this->attend('2026-05-13', $this->yeoksamCenterUser);
+
+        $this->assertEquals(0, $checkIn->reward->checkInXp);
+        $this->assertEquals(2, $checkIn->reward->bonusWeeks);
+        // 출석 6일 + 2주 보너스
+        $this->getGrowth()->assertJsonPath('data.xp', 60 + MemberGrowth::STREAK_BONUS_XP[2]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 복귀_출석은_모든_지점의_출석으로_판단한다()
+    {
+        $this->attend('2026-05-04', $this->yeoksamCenterUser);
+        $this->attend('2026-05-18');
+
+        $this->assertFalse($this->attend('2026-05-19', $this->yeoksamCenterUser)->reward->isReturn);
     }
 }

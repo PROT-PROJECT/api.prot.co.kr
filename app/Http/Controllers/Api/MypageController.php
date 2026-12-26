@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Enums\LessonStatus;
+use App\Services\MemberGrowth;
 
 /*
  * 회원앱 마이의 숫자 칸 (16). 다른 묶음이 만든 값을 지금 센터 명부 행 기준으로 모아 준다 (헬스장을 바꾸면 새 센터 기준, 정해야할것 16-3).
@@ -17,7 +18,7 @@ class MypageController extends ApiController
         $centerUser = $this->getCurrentCenterUserOrFail();
 
         return $this->success([
-            'check_in_count' => $centerUser->checkIns()->count(),
+            'check_in_count' => MemberGrowth::getAttendanceDates($centerUser->user_id, $centerUser->center_id)->count(),
             // 이용권(지운 것, 환불한 것 포함)과 상관없이 완료한 수업을 모두 센다
             'completed_lesson_count' => $centerUser->lessons()->where('status', LessonStatus::COMPLETED)->count(),
         ]);
