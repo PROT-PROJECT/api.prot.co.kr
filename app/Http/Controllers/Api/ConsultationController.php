@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\NotificationType;
+use App\Services\Notifier;
 use App\Enums\ConsultationStatus;
 use App\Http\Requests\ConsultationRequest;
 use App\Http\Resources\ConsultationResource;
@@ -58,7 +60,7 @@ class ConsultationController extends ApiController
         return $this->success(ConsultationResource::make($consultation->load('center')));
     }
 
-    /** 상담 신청. 대표에게는 알림을 만들지 않는다 (대표 웹은 목록의 미응답 점과 대시보드 미응답 칩으로 본다)
+    /** 상담 신청. 대표 웹 알림 목록에도 남긴다
      */
     public function store(ConsultationRequest $request)
     {
@@ -96,6 +98,8 @@ class ConsultationController extends ApiController
             if ($centerUser->consultations()->occupyingSlot()->upcoming()->exists()) {
                 return '이미 신청한 상담이 있습니다.';
             }
+
+            Notifier::sendToOwner($center, NotificationType::OWNER_CONSULTATION_REQUESTED, 'PT 상담 신청이 들어왔습니다.', $centerUser->name);
 
             return Consultation::query()->create([
                 'center_id' => $centerUser->center_id,

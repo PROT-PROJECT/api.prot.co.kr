@@ -22,12 +22,12 @@ final class AuthUtils
      *   morph: morph 칸(*_type)에 넣는 값 (AppServiceProvider 의 enforceMorphMap)
      *   guard: 로그인 토큰을 만들고 읽는 가드 (config/auth.php)
      *   key, resource: 로그인 응답의 계정 키와 Resource, 다른 응답에 딸려 가는 계정(메시지 보낸 사람)의 Resource
-     *   app_path: 알림 푸시를 누르면 열 앱 주소 앞부분. 알림을 받지 않는 계정(대표, 관리자)은 두지 않는다
+     *   app_path: 알림 푸시를 누르면 열 앱 주소 앞부분. 대표는 푸시 없이 웹 알림 목록만 쓴다. 알림을 받지 않는 계정(관리자)은 두지 않는다
      */
     private const ACCOUNTS = [
         User::class => ['morph' => 'user', 'guard' => 'api', 'key' => 'user', 'resource' => UserResource::class, 'app_path' => ''],
         Trainer::class => ['morph' => 'trainer', 'guard' => 'trainer', 'key' => 'trainer', 'resource' => TrainerResource::class, 'app_path' => '/trainer'],
-        Owner::class => ['morph' => 'owner', 'guard' => 'owner', 'key' => 'owner', 'resource' => OwnerResource::class],
+        Owner::class => ['morph' => 'owner', 'guard' => 'owner', 'key' => 'owner', 'resource' => OwnerResource::class, 'app_path' => '/owner'],
         Admin::class => ['morph' => 'admin', 'guard' => 'admin', 'key' => 'admin', 'resource' => AdminResource::class],
     ];
 

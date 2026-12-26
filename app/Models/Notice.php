@@ -259,6 +259,8 @@ class Notice extends BaseModel implements HasMedia
             [$type, $message] = self::PUBLISHED_NOTIFICATIONS[$notice->type];
 
             Notifier::send($notice->getRecipients(), $type, $notice->title, $message, $notice);
+            // 센터 행은 커밋 뒤에 읽는다 (이 트랜잭션은 그 글 행만 잡는다)
+            DB::afterCommit(fn () => Notifier::sendToOwner($notice->center, NotificationType::OWNER_NOTICE_PUBLISHED, "{$notice->title} 게시가 완료되었습니다.", $notice->center->name));
         });
     }
 

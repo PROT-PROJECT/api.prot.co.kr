@@ -32,7 +32,7 @@ class NotificationResource extends JsonResource
             'url' => $url,
             // 그 화면이 트레이너의 지금 센터만 여는 화면이면 그 센터 (NotificationType::getCenterId). 지금 센터가 다르면 앱이 이 센터로 고른 뒤 연다. 아니면 null
             // 받는 계정(account)은 목록(Notification::getPageOf)이 붙여 둔다
-            'center_id' => NotificationType::getCenterId($this->type, $appPath, $url, $notifiable, $this->account),
+            'center_id' => NotificationType::getCenterId($this->type, $appPath, $url, $notifiable, $this->account, $this->notifiable_id),
         ];
     }
 }
