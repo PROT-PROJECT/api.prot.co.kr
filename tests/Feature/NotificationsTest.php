@@ -1344,4 +1344,15 @@ class NotificationsTest extends BaseTestCase
         $this->assertTrue(Str::contains($pruneFailed->command, '--hours=720'));
         $this->assertEquals('0 0 * * *', $pruneFailed->expression);
     }
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표_알림은_모두_누르면_열_주소가_있다()
+    {
+        $types = array_filter(NotificationType::getValues(), fn (string $type) => str_starts_with($type, 'OWNER_'));
+        $this->assertCount(8, $types);
+
+        foreach ($types as $type) {
+            $this->assertStringStartsWith('/owner/', (string) NotificationType::getUrl($type, '', null, null, null), $type);
+        }
+    }
+
 }
