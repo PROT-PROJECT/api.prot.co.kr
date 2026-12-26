@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Notifier;
 use App\Enums\NotificationType;
 use App\Enums\SubscriptionEndReason;
 use App\Enums\SubscriptionPaymentStatus;
@@ -349,6 +350,9 @@ class SubscriptionBilling
                 'end_reason' => null,
                 ...($subscription->isScheduledPriceApplied($payment->period_started_on) ? $subscription->getScheduledPriceValues() : []),
             ]);
+
+            $month = Carbon::parse($payment->period_started_on)->month;
+            Notifier::sendToOwner($subscription->center, NotificationType::OWNER_SUBSCRIPTION_PAID, "{$month}월 구독료 결제가 완료되었습니다.", $subscription->center->name);
         });
     }
 

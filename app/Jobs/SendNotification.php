@@ -6,6 +6,7 @@ use App\Enums\NotificationSettingType;
 use App\Enums\NotificationType;
 use App\Models\Notice;
 use App\Models\Notification;
+use App\Models\Owner;
 use App\Models\PushToken;
 use App\Utils\AuthUtils;
 use App\Utils\StringUtils;
@@ -71,6 +72,11 @@ class SendNotification implements ShouldQueue
 
         // 알림 화면에 남긴 알림 (받는 계정 id => 알림 id). 메시지처럼 남기지 않는 종류는 비어 있다
         $notificationIds = NotificationType::isListed($this->type) ? $this->saveNotifications($accounts) : collect();
+
+        // 대표는 웹 알림 목록만 쓴다. 푸시 기기와 알림 설정이 없다
+        if ($this->accountType === (new Owner())->getMorphClass()) {
+            return;
+        }
 
         // 밤에 게시한 이벤트는 Notice::pushIfPublished 가 아침까지 미룬다. 여기는 21시 직전에 큐에 넣은 알림이 21시를 넘겨 처리될 때를 막는다
         if (NotificationType::isMarketing($this->type) && self::isQuietTime(now())) {

@@ -216,7 +216,8 @@ class InquiriesTest extends BaseTestCase
             'answered_at' => null,
         ]);
         $this->assertFalse(Schema::hasColumn('inquiries', 'user_id'));
-        $this->assertEquals(0, Notification::query()->count());
+        // 접수하면 대표 웹 알림만 생긴다. 익명 문의는 이름을 싣지 않는다
+        $this->assertSame([['owner', 'OWNER_INQUIRY_RECEIVED', '샤워실 수압 문의 문의가 도착했습니다.', '익명']], Notification::query()->get()->map(fn (Notification $notification) => [$notification->account_type, $notification->type, $notification->title, $notification->message])->all());
 
         $this->storeInquiry()->assertStatus(200)->assertJsonPath('data.is_anonymous', 0);
     }

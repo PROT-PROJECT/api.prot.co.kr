@@ -51,7 +51,7 @@ class Notification extends BaseModel
     // 알림 화면 목록 (회원, 트레이너가 같이 쓴다). $category 가 null 이면 칩 "전체" 다
     // 가리키는 행의 값으로 카드 주소나 센터를 만드는 알림(NotificationType::readsNotifiable)은 그 행과 그 행의 회원, 트레이너(getNotifiableRelations)를 같이 받는다 (NotificationResource 의 url, center_id)
     // 목록의 알림은 모두 $account 의 것이라 받는 계정으로 $account 를 붙여 둔다. center_id 가 그 계정이 쓸 수 있는 센터인지 볼 때 같은 센터는 한 번만 조회한다 (canUseCenterId)
-    public static function getPageOf(Model $account, ?string $category, int $perPage): LengthAwarePaginator
+    public static function getPageOf(Model $account, ?string $category, int $perPage, bool $unreadOnly = false): LengthAwarePaginator
     {
         $page = static::query()
             ->whereMorphedTo('account', $account)
@@ -59,6 +59,7 @@ class Notification extends BaseModel
             ->when($category !== null, function (Builder $query) use ($category) {
                 $query->ofCategory($category);
             })
+            ->when($unreadOnly, fn (Builder $query) => $query->whereNull('read_at'))
             ->latest()
             ->latest('id')
             ->paginate($perPage);

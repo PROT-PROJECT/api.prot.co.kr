@@ -339,6 +339,11 @@ Route::middleware(['owner', 'usable-center'])->prefix("/owner")->group(function 
         Route::patch("/centers/{center}/select", [\App\Http\Controllers\Api\Owner\CenterController::class, "select"]);
         Route::get("/center", [\App\Http\Controllers\Api\Owner\CenterController::class, "show"]);
 
+        Route::get("/notifications", [\App\Http\Controllers\Api\Owner\NotificationController::class, "index"]);
+        Route::get("/notifications/summary", [\App\Http\Controllers\Api\Owner\NotificationController::class, "summary"]);
+        Route::patch("/notifications/read-all", [\App\Http\Controllers\Api\Owner\NotificationController::class, "readAll"]);
+        Route::patch("/notifications/{notification}/read", [\App\Http\Controllers\Api\Owner\NotificationController::class, "read"]);
+
         Route::get("/subscription", [\App\Http\Controllers\Api\Owner\SubscriptionController::class, "show"]);
         Route::post("/subscription/card", [\App\Http\Controllers\Api\Owner\SubscriptionController::class, "registerCard"]);
         Route::post("/subscription/pay", [\App\Http\Controllers\Api\Owner\SubscriptionController::class, "pay"]);

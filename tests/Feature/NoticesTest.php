@@ -1132,7 +1132,7 @@ class NoticesTest extends BaseTestCase
         $this->assertEquals('2026-05-20 10:00:00', Notice::query()->findOrFail($ptNoticeId)->pushed_at);
         $this->assertEquals([['user', $this->user->id]], $this->getNotifiedAccounts($ptNoticeId));
 
-        $notification = Notification::query()->where('notifiable_id', $ptNoticeId)->sole();
+        $notification = Notification::query()->where('notifiable_type', 'notice')->where('notifiable_id', $ptNoticeId)->sole();
         $this->assertEquals(
             [NotificationType::NOTICE_PUBLISHED, NotificationCategory::NOTICE, '5월 휴무 안내 (어린이날)', '새 공지가 등록됐어요'],
             [$notification->type, NotificationType::getCategory($notification->type), $notification->title, $notification->message]
@@ -1151,7 +1151,7 @@ class NoticesTest extends BaseTestCase
         );
         $this->assertEquals(
             [[NotificationType::EVENT_PUBLISHED, NotificationCategory::EVENT, '새 이벤트가 등록됐어요']],
-            Notification::query()->where('notifiable_id', $eventId)->get()
+            Notification::query()->where('notifiable_type', 'notice')->where('notifiable_id', $eventId)->get()
                 ->map(fn (Notification $eventNotification) => [$eventNotification->type, NotificationType::getCategory($eventNotification->type), $eventNotification->message])
                 ->unique()->values()->all()
         );
@@ -1228,7 +1228,7 @@ class NoticesTest extends BaseTestCase
         $this->artisan('notices:push')->assertSuccessful();
 
         $this->assertEquals([['user', $this->user->id]], $this->getNotifiedAccounts($scheduledId));
-        $this->assertEquals(1, Notification::query()->count());
+        $this->assertEquals(2, Notification::query()->count()); // 받는 사람 1 + 대표 1
         $this->assertEquals('2026-05-21 09:00:00', Notice::query()->findOrFail($scheduledId)->pushed_at);
 
         foreach ([$noPush, $draft, $deleted, $endedBeforePublish] as $notice) {
@@ -1277,7 +1277,7 @@ class NoticesTest extends BaseTestCase
         $this->artisan('notices:push')->assertSuccessful();
 
         $this->assertEquals([['trainer', $this->kimMinsu->id]], $this->getNotifiedAccounts($notice->id));
-        $notification = Notification::query()->sole();
+        $notification = Notification::query()->where('notifiable_type', 'notice')->sole();
         $this->assertEquals(
             [NotificationType::EVENT_PUBLISHED, '바꾼 이벤트 제목', '새 이벤트가 등록됐어요'],
             [$notification->type, $notification->title, $notification->message]
@@ -1304,7 +1304,7 @@ class NoticesTest extends BaseTestCase
     {
         $this->fakeFcm();
         $notice = Notice::query()->findOrFail($this->storeNotice(['is_push' => 1])->assertStatus(200)->json('data.id'));
-        $this->assertEquals(1, Notification::query()->count());
+        $this->assertEquals(2, Notification::query()->count()); // 받는 사람 1 + 대표 1
 
         // pushed_at 이 있는 글을 status PUBLISHED, is_push 1 로 다시 저장해도, 임시저장으로 내렸다가 다시 게시해도 알림이 늘지 않는다
         $this->updateNotice($notice, ['title' => '다시 고친 공지', 'is_push' => 1])->assertStatus(200);
@@ -1312,11 +1312,11 @@ class NoticesTest extends BaseTestCase
         $this->updateNotice($notice, ['is_push' => 1])->assertStatus(200);
         $this->artisan('notices:push')->assertSuccessful();
 
-        $this->assertEquals(1, Notification::query()->count());
+        $this->assertEquals(2, Notification::query()->count()); // 받는 사람 1 + 대표 1
 
         // 게시중으로 바꾸는 수정(임시저장 글을 게시)에서 is_push 1 이고 pushed_at 이 null 이면 그때 보낸다
         $draft = Notice::query()->findOrFail($this->storeNotice(['status' => NoticeStatus::DRAFT, 'is_push' => 1])->assertStatus(200)->json('data.id'));
-        $this->assertEquals(1, Notification::query()->count());
+        $this->assertEquals(2, Notification::query()->count()); // 받는 사람 1 + 대표 1
 
         $this->updateNotice($draft, ['is_push' => 1])->assertStatus(200);
 
@@ -1434,7 +1434,7 @@ class NoticesTest extends BaseTestCase
         ], $this->getSentMessages()[$pushToken->token]['notification']);
 
         // 앱 안 알림 목록에는 붙이지 않는다
-        $notification = Notification::query()->where('notifiable_id', $eventId)->sole();
+        $notification = Notification::query()->where('notifiable_type', 'notice')->where('notifiable_id', $eventId)->sole();
         $this->assertEquals(['여름맞이 특별 할인!', '새 이벤트가 등록됐어요'], [$notification->title, $notification->message]);
 
         // 전화번호가 없는 헬스장은 주소를 쓰고, 대표가 제목에 직접 쓴 (광고)는 겹쳐 붙이지 않는다

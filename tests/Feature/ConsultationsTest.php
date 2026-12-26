@@ -229,7 +229,7 @@ class ConsultationsTest extends BaseTestCase
             'status' => ConsultationStatus::PENDING,
         ]);
         $this->assertFalse(Schema::hasColumn('consultations', 'user_id'));
-        $this->assertEquals(0, Notification::query()->count());
+        $this->assertSame(['OWNER_CONSULTATION_REQUESTED'], Notification::query()->pluck('type')->all());
 
         $this->assertEquals(array_values(array_diff(self::hours(6, 22), ['10:00'])), $this->getHoursOf('2026-05-14'));
     }

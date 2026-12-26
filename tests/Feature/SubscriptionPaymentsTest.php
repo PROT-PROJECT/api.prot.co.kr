@@ -60,8 +60,9 @@ class SubscriptionPaymentsTest extends BaseTestCase
             && $request['amount'] === 174900
             && $request['customerKey'] === $subscription->customer_key
             && $request['orderId'] === $payment->order_id);
-        // 결제됐다는 문자는 보내지 않는다
+        // 결제됐다는 문자는 보내지 않는다. 대표 웹 알림에는 남긴다
         $this->assertSame([], $this->sms->sentMessages);
+        $this->assertDatabaseHas('notifications', ['account_type' => 'owner', 'type' => 'OWNER_SUBSCRIPTION_PAID', 'title' => '1월 구독료 결제가 완료되었습니다.']);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

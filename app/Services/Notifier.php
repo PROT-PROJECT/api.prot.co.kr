@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\NotificationType;
 use App\Jobs\SendNotification;
+use App\Models\Center;
 use App\Models\Notification;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -42,6 +43,12 @@ class Notifier
                 dispatch($job);
             }
         });
+    }
+
+    // 센터의 대표에게 가는 알림. 가리키는 행은 그 센터다
+    public static function sendToOwner(Center $center, string $type, string $title, string $message): void
+    {
+        self::send([$center->owner], $type, $title, $message, $center);
     }
 
     /*

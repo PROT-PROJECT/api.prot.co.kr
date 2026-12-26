@@ -483,6 +483,7 @@ class CouponsTest extends BaseTestCase
         $payment = Payment::query()->sole();
         $this->assertEquals([47000, 3000, $userCoupon->id, PaymentStatus::PAID], [$payment->amount, $payment->discount_amount, $payment->user_coupon_id, $payment->status]);
         $this->assertEquals([UserCouponStatus::USED, $payment->id, '2026-05-13 10:00:00'], [$userCoupon->refresh()->getStatus(), $userCoupon->payment_id, $userCoupon->used_at]);
+        $this->assertDatabaseHas('notifications', ['account_type' => 'owner', 'type' => 'OWNER_COUPON_USED', 'notifiable_id' => $userCoupon->center_id]);
 
         $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/pt-bookings/{$ptBookingId}/accept")->assertStatus(200);
         $this->assertEquals(50000, PtTicket::query()->sole()->price);
