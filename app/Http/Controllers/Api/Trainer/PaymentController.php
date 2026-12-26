@@ -6,7 +6,7 @@ use App\Http\Controllers\Api\ApiController;
 use App\Http\Resources\PaymentResource;
 use App\Models\Payment;
 
-// 트레이너 이번달 PT 현황의 결제 내역 행. 결제 상세 화면이 없어 목록만 둔다
+// 트레이너 이번달 PT 현황의 결제 내역 행과 마이의 결제 내역. 상세는 목록 값으로 화면이 그린다
 class PaymentController extends ApiController
 {
     /** 지금 센터에서 내가 담당인 이번달 결제. 환불한 결제도 status 로 구분해 내려준다.
@@ -22,7 +22,7 @@ class PaymentController extends ApiController
         }
 
         $payments = Payment::query()
-            ->with(['centerUser', 'ptBooking'])
+            ->with(['centerUser', 'ptBooking', 'ptTicket'])
             ->where('trainer_id', auth()->id())
             ->where('center_id', $center->id)
             ->paidWithin(today()->startOfMonth()->toDateString(), today()->endOfMonth()->toDateString())

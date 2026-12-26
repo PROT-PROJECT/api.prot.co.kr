@@ -36,6 +36,11 @@ class AvailabilityRequest extends BaseFormRequest
         ];
     }
 
+    public function update()
+    {
+        return $this->store();
+    }
+
     public function rules(): array
     {
         return parent::rules();

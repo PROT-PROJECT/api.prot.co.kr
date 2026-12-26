@@ -21,6 +21,7 @@ class PaymentResource extends JsonResource
             'membership_id' => $this->membership_id,
             'pt_ticket_id' => $this->pt_ticket_id,
             'product_name' => $this->product_name,
+            'lesson_minutes' => $this->whenLoaded('ptTicket', fn () => $this->ptTicket->lesson_minutes),
             'amount' => $this->amount,
             'discount_amount' => (int) $this->discount_amount,
             'method' => $this->method,

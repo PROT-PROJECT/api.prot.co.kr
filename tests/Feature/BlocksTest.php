@@ -307,4 +307,17 @@ class BlocksTest extends BaseTestCase
 
         $this->assertEquals(0, TrainerBlock::query()->count());
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_차단한_회원_목록을_조회할_수_있다()
+    {
+        $this->createConversation($this->leeJihoon, $this->kimMinsu);
+        $block = TrainerBlock::factory()->create(['trainer_id' => $this->kimMinsu->id, 'user_id' => $this->user->id]);
+        TrainerBlock::factory()->create(['user_id' => $this->other->id]);
+
+        $data = $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/blocks')->assertStatus(200)->json('data');
+
+        $this->assertEquals([[$block->id, '이지훈']], array_map(fn (array $row) => [$row['id'], $row['name']], $data));
+        $this->assertArrayNotHasKey('user_id', $data[0]);
+    }
 }

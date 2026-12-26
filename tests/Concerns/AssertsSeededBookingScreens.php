@@ -38,6 +38,12 @@ trait AssertsSeededBookingScreens
     }
 
     // 가능시간 [요일, 시작, 끝] 목록을 이번 주 날짜 칸으로 펼친다 (날짜, 시작 순)
+    // 트레이너 일정의 가능 칸은 수정에 쓰는 값이 더 있어 날짜와 시간만 견준다
+    private function toTimes(array $cells): array
+    {
+        return array_map(fn (array $cell) => ['date' => $cell['date'], 'start_time' => $cell['start_time'], 'end_time' => $cell['end_time']], $cells);
+    }
+
     private function toWeekCells(array $availabilities, int $weekOffset = 0): array
     {
         return collect($availabilities)
@@ -93,7 +99,7 @@ trait AssertsSeededBookingScreens
         $data = $this->actingAs($kimMinsu)->json('get', '/api/trainer/availabilities')->assertStatus(200)->json('data');
 
         $this->assertEquals([$monday->toDateString(), $monday->copy()->addDays(6)->toDateString()], [$data['started_on'], $data['ended_on']]);
-        $this->assertEquals($this->toWeekCells([...TestSeeder::KIM_MINSU_AVAILABILITIES, [Weekday::THU, '17:00', '21:00'], [Weekday::SUN, '10:00', '14:00']]), $data['availabilities']);
+        $this->assertEquals($this->toWeekCells([...TestSeeder::KIM_MINSU_AVAILABILITIES, [Weekday::THU, '17:00', '21:00'], [Weekday::SUN, '10:00', '14:00']]), $this->toTimes($data['availabilities']));
 
         $expectedLessons = collect(TestSeeder::KIM_MINSU_WEEK_LESSONS)
             ->map(fn (array $lesson) => [Weekday::getDateInWeek($lesson[0], today())->setTimeFromTimeString($lesson[1]), $lesson[2]])
@@ -119,7 +125,7 @@ trait AssertsSeededBookingScreens
 
         // 다음 주에는 이번 주만 목요일, 격주 일요일이 열리지 않는다
         $nextWeek = $this->json('get', '/api/trainer/availabilities', ['date' => $monday->copy()->addWeek()->toDateString()])->assertStatus(200)->json('data.availabilities');
-        $this->assertEquals($this->toWeekCells(TestSeeder::KIM_MINSU_AVAILABILITIES, 1), $nextWeek);
+        $this->assertEquals($this->toWeekCells(TestSeeder::KIM_MINSU_AVAILABILITIES, 1), $this->toTimes($nextWeek));
     }
 
     // 시간표보기_회원: 이지원 이번 주 가능 칸과 마감 칸 (화요일은 모두 마감, 목 11:00 은 이지훈 무료 체험 수업)

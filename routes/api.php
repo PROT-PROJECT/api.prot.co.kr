@@ -291,6 +291,8 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
 
     Route::get("/availabilities", [\App\Http\Controllers\Api\Trainer\AvailabilityController::class, "index"]);
     Route::post("/availabilities", [\App\Http\Controllers\Api\Trainer\AvailabilityController::class, "store"]);
+    Route::patch("/availabilities/{availability}", [\App\Http\Controllers\Api\Trainer\AvailabilityController::class, "update"]);
+    Route::delete("/availabilities/{availability}", [\App\Http\Controllers\Api\Trainer\AvailabilityController::class, "destroy"]);
     Route::get("/pt-bookings", [\App\Http\Controllers\Api\Trainer\PtBookingController::class, "index"]);
     Route::get("/pt-bookings/{ptBooking}", [\App\Http\Controllers\Api\Trainer\PtBookingController::class, "show"]);
     Route::patch("/pt-bookings/{ptBooking}/accept", [\App\Http\Controllers\Api\Trainer\PtBookingController::class, "accept"]);
@@ -321,6 +323,7 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
     Route::get("/conversations/{conversation}/messages", [\App\Http\Controllers\Api\Trainer\MessageController::class, "index"]);
     Route::post("/conversations/{conversation}/messages", [\App\Http\Controllers\Api\Trainer\MessageController::class, "store"]);
     Route::post("/conversations/{conversation}/reports", [\App\Http\Controllers\Api\Trainer\ConversationController::class, "report"]);
+    Route::get("/blocks", [\App\Http\Controllers\Api\Trainer\BlockController::class, "index"]);
     Route::post("/blocks", [\App\Http\Controllers\Api\Trainer\BlockController::class, "store"]);
     Route::delete("/blocks/{trainerBlock}", [\App\Http\Controllers\Api\Trainer\BlockController::class, "destroy"]);
 });

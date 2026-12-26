@@ -13,11 +13,34 @@ use Illuminate\Database\UniqueConstraintViolationException;
 /*
  * 트레이너앱 대화 머리줄의 회원 차단과 차단 해제 (사용자 지시 12-02 Apple 1.2 심사 대응). 회원이 트레이너를 차단하는 BlockController 와 같은 흐름이다.
  * 차단한 동안 그 회원과의 대화에는 두 쪽 모두 보낼 수 없고, 대화는 목록에 남고 후기 요청은 들어간다 (정해야할것 12-D).
- * 차단 목록 화면이 없어 해제는 대화 머리줄의 [해제] 로만 한다
+ * 해제는 대화 머리줄의 [해제] 와 계정 관리의 차단 목록에서 한다
  */
 class BlockController extends ApiController
 {
     const NOT_CONVERSATION_USER_MESSAGE = '대화한 회원만 차단할 수 있습니다.';
+
+    // 차단 목록. 이름은 대화의 명부 이름이다
+    public function index()
+    {
+        $conversations = Conversation::query()
+            ->with('centerUser')
+            ->where('type', ConversationType::USER_TRAINER)
+            ->where('trainer_id', auth()->id())
+            ->orderBy('id')
+            ->get()
+            ->keyBy(fn (Conversation $conversation) => $conversation->centerUser->user_id);
+
+        return $this->success(TrainerBlock::query()
+            ->with('user')
+            ->where('trainer_id', auth()->id())
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (TrainerBlock $block) => [
+                'id' => $block->id,
+                'name' => $conversations->get($block->user_id)?->centerUser->name ?? $block->user->name,
+                'created_at' => $block->created_at,
+            ]));
+    }
 
     /** 회원 차단. 나와 대화가 있는 명부 행만 받는다 (대화가 없는 명부 행은 있는지도 알려주지 않는다).
      * 예전 센터 대화의 회원도 그 대화에 보낼 수 있어서 지운 명부 행의 회원도 차단한다. 차단은 그 명부 행의 회원 계정으로 남긴다

@@ -166,7 +166,7 @@ class AvailabilitiesTest extends BaseTestCase
             ->assertStatus(200)
             ->assertJsonPath('data.started_on', '2026-05-13');
 
-        $thisWeekCells = $this->json('get', '/api/trainer/availabilities')->assertStatus(200)->json('data.availabilities');
+        $thisWeekCells = $this->toTimes($this->json('get', '/api/trainer/availabilities')->assertStatus(200)->json('data.availabilities'));
         $this->assertContains(['date' => '2026-05-15', 'start_time' => '17:00', 'end_time' => '21:00'], $thisWeekCells);
         $this->assertContains(['date' => '2026-05-14', 'start_time' => '06:00', 'end_time' => '23:00'], $thisWeekCells);
         $this->assertEquals([], $this->json('get', '/api/trainer/availabilities', ['date' => '2026-05-20'])->assertStatus(200)->json('data.availabilities'));
@@ -257,7 +257,7 @@ class AvailabilitiesTest extends BaseTestCase
                 ->assertJsonPath('message', '이미 등록한 가능시간과 겹칩니다.');
         }
 
-        $cellsOf = fn (string $date) => $this->json('get', '/api/trainer/availabilities', ['date' => $date])->assertStatus(200)->json('data.availabilities');
+        $cellsOf = fn (string $date) => $this->toTimes($this->json('get', '/api/trainer/availabilities', ['date' => $date])->assertStatus(200)->json('data.availabilities'));
         $this->assertEquals([['date' => '2026-05-11', 'start_time' => '10:00', 'end_time' => '12:00']], $cellsOf('2026-05-11'));
         $this->assertEquals([['date' => '2026-05-18', 'start_time' => '10:00', 'end_time' => '12:00']], $cellsOf('2026-05-18'));
         $this->assertEquals([['date' => '2026-05-25', 'start_time' => '10:00', 'end_time' => '12:00']], $cellsOf('2026-05-25'));
@@ -368,7 +368,7 @@ class AvailabilitiesTest extends BaseTestCase
         $this->assertEquals([
             ['date' => '2026-05-11', 'start_time' => '08:00', 'end_time' => '10:00'],
             ['date' => '2026-05-14', 'start_time' => '17:00', 'end_time' => '21:00'],
-        ], $response->json('data.availabilities'));
+        ], $this->toTimes($response->json('data.availabilities')));
         $this->assertEquals([$completed->id, $scheduled->id], collect($response->json('data.lessons'))->pluck('id')->all());
 
         $nextWeek = $this->json('get', '/api/trainer/availabilities', ['date' => '2026-05-21'])->assertStatus(200);
@@ -376,7 +376,7 @@ class AvailabilitiesTest extends BaseTestCase
         $this->assertEquals([
             ['date' => '2026-05-18', 'start_time' => '08:00', 'end_time' => '10:00'],
             ['date' => '2026-05-19', 'start_time' => '13:00', 'end_time' => '15:00'],
-        ], $nextWeek->json('data.availabilities'));
+        ], $this->toTimes($nextWeek->json('data.availabilities')));
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -425,7 +425,7 @@ class AvailabilitiesTest extends BaseTestCase
         $this->assertEquals([
             ['date' => '2026-05-11', 'start_time' => '08:00', 'end_time' => '10:00'],
             ['date' => '2026-05-15', 'start_time' => '08:00', 'end_time' => '12:00'],
-        ], $response->json('data.availabilities'));
+        ], $this->toTimes($response->json('data.availabilities')));
         $this->assertEquals([
             ['date' => '2026-05-11', 'start_time' => '09:00', 'end_time' => '10:00'],
             ['date' => '2026-05-15', 'start_time' => '10:00', 'end_time' => '11:00'],
@@ -608,5 +608,42 @@ class AvailabilitiesTest extends BaseTestCase
         $this->actingAs(Owner::factory()->create())->json('get', "/api/trainers/{$this->kimMinsu->id}/availabilities")
             ->assertStatus(401)
             ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+    }
+
+    private function toTimes(array $cells): array
+    {
+        return array_map(fn (array $cell) => ['date' => $cell['date'], 'start_time' => $cell['start_time'], 'end_time' => $cell['end_time']], $cells);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_가능시간을_수정하고_삭제하며_이미_잡힌_수업은_남는다()
+    {
+        $availability = $this->createAvailability(Weekday::MON, '08:00', '10:00');
+        $other = $this->createAvailability(Weekday::MON, '14:00', '16:00');
+        $lesson = $this->createLesson('2026-05-18 09:00:00');
+        $data = ['day' => Weekday::MON, 'start_time' => '09:00', 'end_time' => '11:00', 'repeat_type' => AvailabilityRepeat::WEEKLY, 'slot_minutes' => 60, 'ended_on' => '2026-06-30', 'notify_users' => 0];
+        $this->actingAs($this->kimMinsu);
+
+        // 자기 자신과는 겹침으로 보지 않고, 요일과 반복이 같으면 첫 날짜를 지킨다
+        $this->json('patch', "/api/trainer/availabilities/{$availability->id}", $data)->assertStatus(200)
+            ->assertJsonPath('data.start_time', '09:00')->assertJsonPath('data.started_on', $availability->started_on);
+        $this->json('patch', "/api/trainer/availabilities/{$availability->id}", [...$data, 'start_time' => '15:00', 'end_time' => '17:00'])
+            ->assertJsonPath('message', Availability::OVERLAPPED_MESSAGE);
+        $this->assertEquals('09:00', $availability->fresh()->start_time);
+
+        $this->actingAs($this->createTrainer('장인범', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]));
+        $this->json('delete', "/api/trainer/availabilities/{$availability->id}")->assertJsonPath('message', '지금 센터의 내 가능시간이 아닙니다.');
+        $this->json('patch', "/api/trainer/availabilities/{$availability->id}", [...$data, 'start_time' => '07:00']);
+        $this->assertEquals('09:00', $availability->fresh()->start_time);
+
+        // 지금 센터가 아닌 내 가능시간은 지우지 않는다
+        $elsewhere = $this->createAvailability(Weekday::TUE, '08:00', '10:00', ['center_id' => $this->seolleung->id]);
+        $this->actingAs($this->kimMinsu)->json('delete', "/api/trainer/availabilities/{$elsewhere->id}")->assertJsonPath('message', '지금 센터의 내 가능시간이 아닙니다.');
+        $this->assertNotNull($elsewhere->fresh());
+        $elsewhere->delete();
+
+        $this->actingAs($this->kimMinsu)->json('delete', "/api/trainer/availabilities/{$availability->id}")->assertStatus(200);
+        $this->assertEquals([$other->id], Availability::query()->pluck('id')->all());
+        $this->assertNotNull($lesson->fresh());
     }
 }
