@@ -11,11 +11,12 @@ return new class extends Migration {
         Schema::table('lessons', function (Blueprint $table) {
             $table->string('member_confirm_status')->nullable();
             $table->dateTime('member_confirm_requested_at')->nullable();
+            $table->dateTime('member_confirm_due_at')->nullable();
             $table->dateTime('member_confirm_resolved_at')->nullable();
             $table->boolean('is_no_show')->default(false);
             $table->dateTime('restored_at')->nullable();
             $table->string('restore_reason', 200)->nullable();
-            $table->index(['member_confirm_status', 'member_confirm_requested_at']);
+            $table->index(['member_confirm_status', 'member_confirm_due_at']);
         });
 
         Schema::table('centers', function (Blueprint $table) {
@@ -26,8 +27,8 @@ return new class extends Migration {
     public function down(): void
     {
         Schema::table('lessons', function (Blueprint $table) {
-            $table->dropIndex(['member_confirm_status', 'member_confirm_requested_at']);
-            $table->dropColumn(['member_confirm_status', 'member_confirm_requested_at', 'member_confirm_resolved_at', 'is_no_show', 'restored_at', 'restore_reason']);
+            $table->dropIndex(['member_confirm_status', 'member_confirm_due_at']);
+            $table->dropColumn(['member_confirm_status', 'member_confirm_requested_at', 'member_confirm_due_at', 'member_confirm_resolved_at', 'is_no_show', 'restored_at', 'restore_reason']);
         });
         Schema::table('centers', function (Blueprint $table) {
             $table->dropColumn('lesson_confirm_hours');

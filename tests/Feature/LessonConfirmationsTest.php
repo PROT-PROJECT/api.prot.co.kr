@@ -145,4 +145,27 @@ class LessonConfirmationsTest extends BaseTestCase
         $this->json('patch', "/api/trainer/lessons/{$lesson->id}/restore", ['reason' => '사정'])->assertStatus(403);
         $this->assertSame([1, 9], $this->counts());
     }
+
+    #[Test]
+    public function 앱과_연결되지_않은_회원은_확인_없이_바로_차감한다()
+    {
+        CenterUser::query()->whereKey($this->ticket->center_user_id)->update(['user_id' => null]);
+        $lesson = $this->createLesson();
+        $lesson->update(['status' => LessonStatus::COMPLETED]);
+
+        $this->assertNull($lesson->fresh()->member_confirm_status);
+        $this->assertSame([1, 9], $this->counts());
+    }
+
+    #[Test]
+    public function 기한을_줄여도_이미_요청한_수업의_마감은_그대로다()
+    {
+        $lesson = $this->createLesson();
+        $lesson->update(['status' => LessonStatus::COMPLETED]);
+        $this->center->update(['lesson_confirm_hours' => 1]);
+
+        $this->travel(2)->hours();
+        $this->artisan('lessons:auto-confirm');
+        $this->assertSame(LessonConfirmStatus::PENDING, $lesson->fresh()->member_confirm_status);
+    }
 }
