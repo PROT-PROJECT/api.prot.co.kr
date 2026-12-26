@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\PtCancelPolicy;
 use App\Models\Center;
 use App\Models\Owner;
+use App\Models\PtTicket;
 use App\Models\User;
 use Tests\BaseTestCase;
 
@@ -81,5 +82,36 @@ class OwnerBookingCancelPoliciesTest extends BaseTestCase
         $this->actingAs($member)->json('patch', '/api/owner/center/booking-cancel-policy', ['booking_cancel_policy' => PtCancelPolicy::BEFORE_START])
             ->assertStatus(401);
         $this->assertDatabaseHas('centers', ['id' => $this->gangnam->id, 'booking_cancel_policy' => PtCancelPolicy::PREVIOUS_DAY]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 이미_산_이용권은_예전_규정을_지키고_새_이용권부터_바뀐_규정이_붙는다()
+    {
+        $old = PtTicket::factory()->create(['center_id' => $this->gangnam->id]);
+
+        $this->updateCancelPolicy(['booking_cancel_policy' => PtCancelPolicy::HOURS_BEFORE, 'booking_cancel_hours' => 24, 'is_booking_restorable' => false])->assertStatus(200);
+
+        $new = PtTicket::factory()->create(['center_id' => $this->gangnam->id]);
+        $this->assertEquals([PtCancelPolicy::PREVIOUS_DAY, null, 1], [$old->refresh()->cancel_policy, $old->cancel_hours, (int) $old->is_restorable]);
+        $this->assertEquals([PtCancelPolicy::HOURS_BEFORE, 24, 0], [$new->refresh()->cancel_policy, $new->cancel_hours, (int) $new->is_restorable]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 시행일이_앞날인_규정은_그날부터_적용된다()
+    {
+        $this->travelTo('2026-05-20 10:00:00');
+
+        $this->updateCancelPolicy(['booking_cancel_policy' => PtCancelPolicy::BEFORE_START, 'effective_on' => '2026-06-01'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.booking_cancel_policy', PtCancelPolicy::PREVIOUS_DAY)
+            ->assertJsonPath('data.booking_cancel_scheduled.effective_on', '2026-06-01');
+
+        $this->travelTo('2026-06-01 00:00:00');
+
+        $this->assertSame(PtCancelPolicy::BEFORE_START, PtTicket::factory()->create(['center_id' => $this->gangnam->id])->cancel_policy);
+        $this->actingAs($this->owner->refresh())->json('get', '/api/owner/center')
+            ->assertJsonPath('data.booking_cancel_policy', PtCancelPolicy::BEFORE_START)
+            ->assertJsonPath('data.booking_cancel_scheduled', null);
+        $this->updateCancelPolicy(['booking_cancel_policy' => PtCancelPolicy::BEFORE_START, 'effective_on' => '2026-05-31'])->assertStatus(422);
     }
 }

@@ -72,7 +72,9 @@ class PtBookingOrder extends BaseModel
     public function getCancelPolicyInput(Center $center): array
     {
         if ($this->cancel_policy === null) {
-            return ['cancel_policy' => $center->booking_cancel_policy, 'cancel_hours' => $center->booking_cancel_hours];
+            $rule = $center->getCancelRule();
+
+            return ['cancel_policy' => $rule['booking_cancel_policy'], 'cancel_hours' => $rule['booking_cancel_hours']];
         }
 
         return ['cancel_policy' => $this->cancel_policy, 'cancel_hours' => $this->cancel_hours];

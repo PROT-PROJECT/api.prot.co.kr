@@ -41,6 +41,9 @@ class PtTicket extends BaseModel
             'lesson_count' => $ptProduct->lesson_count,
             'lesson_minutes' => $ptProduct->lesson_minutes,
             'price' => $ptProduct->price,
+            // 결제와 함께 신청한 상품은 신청할 때 동의한 규정이다
+            'cancel_policy' => $ptBooking->cancel_policy,
+            'cancel_hours' => $ptBooking->cancel_hours,
             'started_on' => $startedOn->toDateString(),
             'expired_on' => $startedOn->copy()->addMonthsNoOverflow($ptProduct->valid_months)->toDateString(),
         ]);
@@ -51,6 +54,36 @@ class PtTicket extends BaseModel
         );
 
         return $ptTicket;
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (PtTicket $ptTicket) {
+            $rule = Center::withTrashed()->find($ptTicket->center_id)?->getCancelRule();
+
+            if ($rule === null) {
+                return;
+            }
+
+            if ($ptTicket->cancel_policy === null) {
+                $ptTicket->cancel_policy = $rule['booking_cancel_policy'];
+                $ptTicket->cancel_hours = $rule['booking_cancel_hours'];
+            }
+
+            $ptTicket->is_restorable ??= $rule['is_booking_restorable'];
+        });
+    }
+
+    // 이 이용권으로 예약할 때 적용하는 규정 [정책, 시간]
+    public function getCancelPolicy(Center $center): array
+    {
+        if ($this->cancel_policy !== null) {
+            return [$this->cancel_policy, $this->cancel_hours];
+        }
+
+        $rule = $center->getCancelRule();
+
+        return [$rule['booking_cancel_policy'], $rule['booking_cancel_hours']];
     }
 
     // 살아 있는 PT 이용권: 환불하지 않았고 오늘이 started_on ~ expired_on 안이고 남은 횟수가 1 이상. UserStatus, 체크인, 예약, 공지 노출 대상이 같이 쓴다

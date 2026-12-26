@@ -42,6 +42,7 @@ final class NotificationType extends Enum
     const CENTER_USAGE = 'CENTER_USAGE';
     const POINT_EXPIRING = 'POINT_EXPIRING';
     const COUPON_EXPIRING = 'COUPON_EXPIRING';
+    const PT_CANCEL_RULE_CHANGED = 'PT_CANCEL_RULE_CHANGED';
 
     public static function getLabel($value)
     {
@@ -70,6 +71,7 @@ final class NotificationType extends Enum
             self::CENTER_USAGE => '헬스장 이용 안내',
             self::POINT_EXPIRING => '포인트 소멸 예정',
             self::COUPON_EXPIRING => '쿠폰 만료 예정',
+            self::PT_CANCEL_RULE_CHANGED => 'PT 취소 규정 변경',
         ];
         return $items[$value] ?? null;
     }
@@ -256,6 +258,7 @@ final class NotificationType extends Enum
             self::CENTER_USAGE => $rule(null, null),
             self::POINT_EXPIRING => $rule(null, null),
             self::COUPON_EXPIRING => $rule(null, null),
+            self::PT_CANCEL_RULE_CHANGED => $rule(null, null),
         ];
     }
 }

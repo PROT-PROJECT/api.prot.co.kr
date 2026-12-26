@@ -11,6 +11,7 @@ use App\Utils\StringUtils;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -25,6 +26,7 @@ class Center extends BaseModel implements HasMedia
     protected $guarded = ['id'];
 
     protected $casts = [
+        'scheduled_cancel_rule' => 'array',
     ];
 
     protected $attributes = [
@@ -35,7 +37,33 @@ class Center extends BaseModel implements HasMedia
 
     public function hasBookingCancelPolicy(string $cancelPolicy, ?int $cancelHours): bool
     {
-        return $this->booking_cancel_policy === $cancelPolicy && $this->booking_cancel_hours === $cancelHours;
+        $rule = $this->getCancelRule();
+
+        return $rule['booking_cancel_policy'] === $cancelPolicy && $rule['booking_cancel_hours'] === $cancelHours;
+    }
+
+    // 오늘 결제하는 이용권에 적용하는 취소 규정. 시행일이 된 예정 규정이 있으면 그 값이다
+    public function getCancelRule(): array
+    {
+        $scheduled = $this->scheduled_cancel_rule;
+
+        if ($scheduled !== null && $scheduled['effective_on'] <= today()->toDateString()) {
+            return Arr::except($scheduled, 'effective_on');
+        }
+
+        return [
+            'booking_cancel_policy' => $this->booking_cancel_policy,
+            'booking_cancel_hours' => $this->booking_cancel_hours,
+            'is_booking_restorable' => (int) ($this->is_booking_restorable ?? 1),
+        ];
+    }
+
+    // 아직 시행일이 안 된 규정
+    public function getPendingCancelRule(): ?array
+    {
+        $scheduled = $this->scheduled_cancel_rule;
+
+        return $scheduled !== null && $scheduled['effective_on'] > today()->toDateString() ? $scheduled : null;
     }
 
     const NOT_SELECTED_MESSAGE = '선택한 헬스장이 없습니다.';
