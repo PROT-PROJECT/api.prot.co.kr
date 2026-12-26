@@ -232,6 +232,7 @@ final class NotificationType extends Enum
             self::PT_BOOKING_REQUESTED,
             self::PT_BOOKING_RESCHEDULED,
             self::PT_BOOKING_CANCELED,
+            self::LESSON_CONFIRM_DISPUTED,
         ], true);
     }
 
