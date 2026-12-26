@@ -144,6 +144,8 @@ final class NotificationType extends Enum
             $type === self::REVIEW_CREATED => "{$appPath}/mypage/reviews",
             $type === self::ROUTINE_REMINDER => "{$appPath}/routine",
             $type === self::LESSON_CONFIRM_REQUESTED => "{$appPath}/home",
+            $type === self::LESSON_CONFIRM_DISPUTED => "{$appPath}/mypage/confirmations",
+            in_array($type, [self::LESSON_NO_SHOW, self::LESSON_RESTORED], true) => "{$appPath}/pt",
             in_array($type, [self::PT_BOOKING_ACCEPTED, self::PT_BOOKING_REJECTED], true) => "{$appPath}/pt/requests/{$notifiableId}",
             in_array($type, [self::PT_BOOKING_REQUESTED, self::PT_BOOKING_RESCHEDULED, self::PT_BOOKING_CANCELED], true) => "{$appPath}/schedule/requests/{$notifiableId}",
             $type === self::LESSON_REMINDER && !$isTrainerApp => "{$appPath}/pt",
@@ -203,7 +205,7 @@ final class NotificationType extends Enum
     private static function getOwnerUrl(string $type): ?string
     {
         return [
-            self::OWNER_INQUIRY_RECEIVED => '/owner/dashboard',
+            self::OWNER_INQUIRY_RECEIVED, self::OWNER_LESSON_DISPUTED, self::OWNER_LESSON_RESTORED => '/owner/dashboard',
             self::OWNER_CONSULTATION_REQUESTED => '/owner/consultations',
             self::OWNER_NOTICE_PUBLISHED => '/owner/notices',
             self::OWNER_COUPON_USED => '/owner/points',

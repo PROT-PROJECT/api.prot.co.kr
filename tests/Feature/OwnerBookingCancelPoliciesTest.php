@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Enums\PtCancelPolicy;
+use App\Models\Notification;
+use App\Models\CenterUser;
 use App\Models\Center;
 use App\Models\Owner;
 use App\Models\PtTicket;
@@ -94,6 +96,18 @@ class OwnerBookingCancelPoliciesTest extends BaseTestCase
         $new = PtTicket::factory()->create(['center_id' => $this->gangnam->id]);
         $this->assertEquals([PtCancelPolicy::PREVIOUS_DAY, null, 1], [$old->refresh()->cancel_policy, $old->cancel_hours, (int) $old->is_restorable]);
         $this->assertEquals([PtCancelPolicy::HOURS_BEFORE, 24, 0], [$new->refresh()->cancel_policy, $new->cancel_hours, (int) $new->is_restorable]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 수업_확인_기한만_바꾸면_회원에게_규정_변경을_알리지_않는다()
+    {
+        $member = User::factory()->create(['center_id' => $this->gangnam->id]);
+        PtTicket::factory()->for(CenterUser::factory()->for($member)->create(['center_id' => $this->gangnam->id]))->create(['center_id' => $this->gangnam->id]);
+
+        $this->updateCancelPolicy(['booking_cancel_policy' => PtCancelPolicy::PREVIOUS_DAY, 'lesson_confirm_hours' => 24])->assertStatus(200);
+
+        $this->assertDatabaseHas('centers', ['id' => $this->gangnam->id, 'lesson_confirm_hours' => 24]);
+        $this->assertEquals(0, Notification::query()->count());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

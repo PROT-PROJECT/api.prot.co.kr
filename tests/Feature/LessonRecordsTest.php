@@ -133,7 +133,7 @@ class LessonRecordsTest extends BaseTestCase
             ->assertJsonPath('data.journal.saved_at', null)
             ->assertJsonPath('data.journal.written_at', null);
 
-        // 일지를 쓰기 전이라 목록에는 일지 미작성으로 남는다. 회원에게 수업 종료 카드와 알림은 보내지 않는다
+        // 일지를 쓰기 전이라 목록에는 일지 미작성으로 남는다. 회원에게 수업 종료 카드는 보내지 않고 수업 확인 요청만 보낸다
         $this->assertEquals([[$lesson->id, LessonRecordStatus::UNWRITTEN]], collect($this->getRecords()->json('data'))->map(fn (array $record) => [$record['id'], $record['record_status']])->all());
         $this->assertEquals(0, Message::query()->where('type', MessageType::LESSON_ENDED)->count());
         $this->assertEquals([NotificationType::LESSON_CONFIRM_REQUESTED], Notification::query()->pluck('type')->all());
