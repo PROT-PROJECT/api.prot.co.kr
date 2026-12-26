@@ -69,4 +69,15 @@ class AdminPasswordResetTest extends BaseTestCase
 
         $this->reset($code)->assertJsonPath('message', '요청이 많습니다. 1시간 뒤 다시 시도해주세요.');
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자_관리에서_비밀번호를_바꿔도_변경_시각을_남긴다()
+    {
+        $super = Admin::factory()->create(['role' => \App\Enums\AdminRole::SUPER]);
+        $admin = Admin::factory()->create();
+
+        $this->actingAs($super, 'admin')->json('patch', "/api/admin/admins/{$admin->id}", ['name' => $admin->name, 'password' => 'Newpass12!', 'password_confirmation' => 'Newpass12!'])->assertStatus(200);
+
+        $this->assertNotNull($admin->refresh()->password_changed_at);
+    }
 }
