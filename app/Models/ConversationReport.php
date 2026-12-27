@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 
@@ -26,6 +27,25 @@ class ConversationReport extends BaseModel
     public function scopePending(Builder $query): void
     {
         $query->whereNull($query->qualifyColumn('handled_at'));
+    }
+
+    // 최초 확인 기한: 영업일(주말, 공휴일 제외) 기준 24시간. 쉬는 날 접수하면 다음 영업일 0시부터 센다
+    public static function getFirstCheckDueAt(Carbon $reportedAt): Carbon
+    {
+        $isHoliday = fn (Carbon $date) => $date->isWeekend() || Holiday::query()->where('date', $date->toDateString())->exists();
+        $startedAt = $reportedAt->copy();
+
+        while ($isHoliday($startedAt)) {
+            $startedAt->addDay()->startOfDay();
+        }
+
+        $dueAt = $startedAt->addDay();
+
+        while ($isHoliday($dueAt)) {
+            $dueAt->addDay();
+        }
+
+        return $dueAt;
     }
 
     // 신고한 계정 (회원이나 트레이너)

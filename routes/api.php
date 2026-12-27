@@ -118,6 +118,7 @@ Route::post("/admin/password-reset", [\App\Http\Controllers\Api\AdminPasswordRes
     Route::prefix("/trainer")->group(function () {
         Route::post("/sign-up", [\App\Http\Controllers\Api\Trainer\AuthController::class, "signUp"]);
         Route::post("/sign-in", [\App\Http\Controllers\Api\Trainer\AuthController::class, "signIn"]);
+        Route::post("/sign-in/restore", [\App\Http\Controllers\Api\Trainer\AuthController::class, "restore"]);
     });
 
     Route::prefix("/owner")->group(function () {

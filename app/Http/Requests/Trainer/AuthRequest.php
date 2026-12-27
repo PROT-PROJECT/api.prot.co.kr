@@ -29,6 +29,11 @@ class AuthRequest extends BaseFormRequest
         ];
     }
 
+    public function restore()
+    {
+        return $this->signIn();
+    }
+
     public function rules(): array
     {
         return parent::rules();
