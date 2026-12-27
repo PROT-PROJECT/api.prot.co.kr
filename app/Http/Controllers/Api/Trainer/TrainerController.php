@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api\Trainer;
 
+use App\Enums\TrainerWithdrawReason;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Resources\TrainerResource;
+use Illuminate\Http\Request;
 
 // 트레이너 본인의 내 정보와 탈퇴 (회원의 GET /api/users/me, DELETE /api/users 에 해당). 프로필과 리뷰 값은 TrainerProfileController 의 내 프로필이다
 class TrainerController extends ApiController
@@ -25,12 +27,13 @@ class TrainerController extends ApiController
     }
 
     /** 트레이너 탈퇴 (마이 트레이너 탈퇴 모달의 해지하기, 정해야할것 16-6). 관리자 탈퇴 처리(DELETE /api/admin/trainers)와 같이 soft delete 만 한다.
-     * 트레이너 표에는 탈퇴 사유 칸이 없고 계정 복구도 없다. 소속, 담당 이용권, 예정 수업, 상품, 가능시간은 그대로 남는다 (16-10).
+     * 탈퇴 사유는 골라도 되고 안 골라도 된다. 7일 안에는 계정을 복구할 수 있다 (AuthController::restore). 소속, 담당 이용권, 예정 수업, 상품, 가능시간은 그대로 남는다 (16-10).
      * 기기 토큰은 deleted 이벤트가 지운다 (ReceivesNotifications). 탈퇴 뒤 7일 안에는 같은 번호로 다시 가입할 수 없다 (JoinsByContact)
-     * 받는 값이 없어 FormRequest 를 두지 않는다
      */
-    public function destroy()
+    public function destroy(Request $request)
     {
+        $data = $request->validate(['withdraw_reason' => ['nullable', TrainerWithdrawReason::ruleIn()]]);
+        auth()->user()->update(['withdraw_reason' => $data['withdraw_reason'] ?? null]);
         auth()->user()->delete();
 
         // 요청에 쓴 토큰은 blacklist 로 막는다. 다른 기기의 토큰은 trainer 가드가 지운 계정을 찾지 못해(SoftDeletes 전역 스코프) trainer 미들웨어가 막는다
