@@ -274,6 +274,8 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
     Route::get("/users", [\App\Http\Controllers\Api\Trainer\TrainerUserController::class, "index"]);
     Route::get("/users/{centerUser}", [\App\Http\Controllers\Api\Trainer\TrainerUserController::class, "show"]);
     Route::patch("/users/{centerUser}/coaching-memo", [\App\Http\Controllers\Api\Trainer\TrainerUserController::class, "updateCoachingMemo"]);
+    Route::get("/users/{centerUser}/direct-lesson", [\App\Http\Controllers\Api\Trainer\DirectLessonController::class, "options"]);
+    Route::post("/users/{centerUser}/direct-lesson", [\App\Http\Controllers\Api\Trainer\DirectLessonController::class, "store"]);
 
     Route::get("/routines", [\App\Http\Controllers\Api\Trainer\RoutineController::class, "index"]);
     Route::post("/routines", [\App\Http\Controllers\Api\Trainer\RoutineController::class, "store"]);

@@ -58,6 +58,7 @@ final class NotificationType extends Enum
     const OWNER_HQ_NOTICE = 'OWNER_HQ_NOTICE';
     const PAUSE_DECIDED = 'PAUSE_DECIDED';
     const OWNER_PAUSE_REQUESTED = 'OWNER_PAUSE_REQUESTED';
+    const LESSON_REGISTERED = 'LESSON_REGISTERED';
 
     public static function getLabel($value)
     {
@@ -101,6 +102,7 @@ final class NotificationType extends Enum
             self::OWNER_HQ_NOTICE => '본사 공지',
             self::PAUSE_DECIDED => '휴회 처리 결과',
             self::OWNER_PAUSE_REQUESTED => '휴회 신청',
+            self::LESSON_REGISTERED => '수업 등록',
         ];
         return $items[$value] ?? null;
     }
@@ -151,7 +153,7 @@ final class NotificationType extends Enum
             $type === self::ROUTINE_REMINDER => "{$appPath}/routine",
             $type === self::LESSON_CONFIRM_REQUESTED => "{$appPath}/home",
             $type === self::LESSON_CONFIRM_DISPUTED => "{$appPath}/mypage/confirmations",
-            in_array($type, [self::LESSON_NO_SHOW, self::LESSON_RESTORED], true) => "{$appPath}/pt",
+            in_array($type, [self::LESSON_NO_SHOW, self::LESSON_RESTORED, self::LESSON_REGISTERED], true) => "{$appPath}/pt",
             in_array($type, [self::PT_BOOKING_ACCEPTED, self::PT_BOOKING_REJECTED], true) => "{$appPath}/pt/requests/{$notifiableId}",
             in_array($type, [self::PT_BOOKING_REQUESTED, self::PT_BOOKING_RESCHEDULED, self::PT_BOOKING_CANCELED], true) => "{$appPath}/schedule/requests/{$notifiableId}",
             $type === self::LESSON_REMINDER && !$isTrainerApp => "{$appPath}/pt",
@@ -298,6 +300,7 @@ final class NotificationType extends Enum
             // 회원이 예약 시간을 바꿀 때 트레이너에게 간다 (07 예약 변경). 신청, 취소와 같은 트레이너 PT 예약 알림 설정을 따른다
             self::PT_BOOKING_RESCHEDULED => $rule(NotificationCategory::PT, NotificationSettingType::PT_BOOKING),
             self::PT_BOOKING_ACCEPTED => $rule(NotificationCategory::PT, NotificationSettingType::PT_REQUEST_RESULT),
+            self::LESSON_REGISTERED => $rule(NotificationCategory::PT, NotificationSettingType::PT_REQUEST_RESULT),
             self::PT_BOOKING_REJECTED => $rule(NotificationCategory::PT, NotificationSettingType::PT_REQUEST_RESULT),
             self::AVAILABILITY_CHANGED => $rule(NotificationCategory::PT, null),
             self::CONSULTATION_ACCEPTED => $rule(NotificationCategory::PT, NotificationSettingType::PT_REQUEST_RESULT),
