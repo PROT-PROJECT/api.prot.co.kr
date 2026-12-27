@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Enums\LessonStatus;
 use App\Models\Center;
 use App\Models\CenterUser;
+use App\Models\CheckIn;
 use App\Models\Lesson;
 use App\Models\Membership;
 use App\Models\MembershipPause;
+use App\Models\Notification;
 use App\Models\Owner;
 use App\Models\PtTicket;
 use Tests\BaseTestCase;
@@ -96,6 +98,43 @@ class MembershipPausesTest extends BaseTestCase
         $this->assertSame(today()->addDays(30)->toDateString(), $this->membership->fresh()->ended_on);
     }
 
+    public function test_early_release_adds_only_used_days(): void
+    {
+        $this->register(10)->assertOk();
+        $pause = MembershipPause::query()->firstOrFail();
+
+        $this->travel(3)->days();
+        $this->actingAs($this->centerUser->user)->json('post', "/api/membership-pauses/{$pause->id}/release")->assertJsonPath('data.days', 3);
+
+        $this->travelBack();
+        $this->assertSame(today()->addDays(33)->toDateString(), $this->membership->fresh()->ended_on);
+        $this->assertSame(today()->addDays(33)->toDateString(), $this->ptTicket->fresh()->expired_on);
+    }
+
+    public function test_ended_pause_is_announced_once_and_early_release_is_not_repeated(): void
+    {
+        $this->register(3)->assertOk();
+        $count = fn () => Notification::query()->where('title', '휴회가 끝났어요')->count();
+
+        $this->travel(3)->days();
+        $this->artisan('membership-pauses:notify-ended')->assertSuccessful();
+        $this->assertSame(1, $count());
+
+        MembershipPause::query()->update(['released_at' => now()]);
+        $this->artisan('membership-pauses:notify-ended')->assertSuccessful();
+        $this->assertSame(1, $count());
+    }
+
+    public function test_retroactive_registration_needs_reason_and_no_usage(): void
+    {
+        $form = ['center_user_id' => $this->centerUser->id, 'started_on' => today()->subDays(5)->toDateString(), 'ended_on' => today()->subDays(3)->toDateString()];
+        $this->actingAs($this->owner)->json('post', '/api/owner/membership-pauses', $form)->assertStatus(422);
+
+        CheckIn::factory()->create(['center_id' => $this->centerUser->center_id, 'center_user_id' => $this->centerUser->id, 'created_at' => today()->subDays(4)->setTime(9, 0)]);
+        $this->actingAs($this->owner)->json('post', '/api/owner/membership-pauses', [...$form, 'retro_reason' => '입원'])->assertForbidden();
+        $this->assertSame(0, MembershipPause::query()->count());
+    }
+
     public function test_fully_booked_pt_ticket_is_extended_too(): void
     {
         $this->ptTicket->update(['lesson_count' => 1]);
@@ -108,5 +147,38 @@ class MembershipPausesTest extends BaseTestCase
         $this->register(5)->assertOk();
 
         $this->assertSame(today()->addDays(35)->toDateString(), $this->ptTicket->fresh()->expired_on);
+    }
+
+    public function test_approving_a_past_start_is_held_when_the_member_already_used_it(): void
+    {
+        $form = ['started_on' => today()->toDateString(), 'ended_on' => today()->addDays(4)->toDateString()];
+        $this->actingAs($this->centerUser->user)->json('post', '/api/membership-pauses', $form)->assertOk();
+        $pause = MembershipPause::query()->firstOrFail();
+        CheckIn::factory()->create(['center_id' => $this->centerUser->center_id, 'center_user_id' => $this->centerUser->id, 'created_at' => now()]);
+
+        $this->travel(2)->days();
+        $this->actingAs($this->owner)->json('post', "/api/owner/membership-pauses/{$pause->id}/approve")->assertForbidden();
+
+        $this->travelBack();
+        $this->assertSame(today()->addDays(30)->toDateString(), $this->membership->fresh()->ended_on);
+    }
+
+    public function test_screens_get_limits_cancellations_and_returned_days(): void
+    {
+        Lesson::factory()->create([
+            'center_id' => $this->centerUser->center_id, 'center_user_id' => $this->centerUser->id, 'pt_ticket_id' => $this->ptTicket->id,
+            'status' => LessonStatus::SCHEDULED, 'round' => 1, 'scheduled_started_at' => today()->addDays(2)->setTime(10, 0)->format('Y-m-d H:i:s'),
+            'scheduled_ended_at' => today()->addDays(2)->setTime(11, 0)->format('Y-m-d H:i:s'),
+        ]);
+
+        $this->actingAs($this->centerUser->user)->json('get', '/api/membership-pauses')->assertOk()->assertJsonCount(2, 'limits');
+        $this->register(10)->assertOk();
+
+        $response = $this->actingAs($this->centerUser->user)->json('get', '/api/membership-pauses')->assertOk()
+            ->assertJsonCount(1, 'data.0.cancellations')->assertJsonPath('limits.0.used_count', 1);
+        $pauseId = $response->json('data.0.id');
+
+        $this->actingAs($this->centerUser->user)->json('post', "/api/membership-pauses/{$pauseId}/release")->assertOk()
+            ->assertJsonPath('data.returned_days', 10)->assertJsonPath('data.released_on', today()->toDateString());
     }
 }

@@ -20,6 +20,12 @@ class MembershipPauseResource extends JsonResource
             'days' => MembershipPause::getDays($this->started_on, $this->ended_on),
             'tickets' => $this->items ?? [],
             'reject_reason' => $this->reject_reason,
+            'retro_reason' => $this->retro_reason,
+            'is_released' => (int) ($this->released_at !== null),
+            'released_on' => $this->released_at === null ? null : substr((string) $this->released_at, 0, 10),
+            'returned_days' => $this->returned_days,
+            'cancellations' => $this->cancellations ?? [],
+            'created_at' => (string) $this->created_at,
         ];
     }
 }

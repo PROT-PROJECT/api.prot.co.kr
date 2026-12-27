@@ -162,6 +162,7 @@ Route::middleware(['user', 'record-app-usage'])->group(function () {
     Route::get("/membership-pauses", [\App\Http\Controllers\Api\MembershipPauseController::class, "index"]);
     Route::get("/membership-pauses/preview", [\App\Http\Controllers\Api\MembershipPauseController::class, "preview"]);
     Route::post("/membership-pauses", [\App\Http\Controllers\Api\MembershipPauseController::class, "store"]);
+    Route::post("/membership-pauses/{membershipPause}/release", [\App\Http\Controllers\Api\MembershipPauseController::class, "release"]);
     Route::get("/memberships/current", [\App\Http\Controllers\Api\MembershipController::class, "current"]);
     Route::get("/pt-tickets/current", [\App\Http\Controllers\Api\PtTicketController::class, "current"]);
 
@@ -274,6 +275,9 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
     Route::get("/users", [\App\Http\Controllers\Api\Trainer\TrainerUserController::class, "index"]);
     Route::get("/users/{centerUser}", [\App\Http\Controllers\Api\Trainer\TrainerUserController::class, "show"]);
     Route::patch("/users/{centerUser}/coaching-memo", [\App\Http\Controllers\Api\Trainer\TrainerUserController::class, "updateCoachingMemo"]);
+    Route::get("/users/{centerUser}/direct-lesson", [\App\Http\Controllers\Api\Trainer\DirectLessonController::class, "options"]);
+    Route::post("/users/{centerUser}/direct-lesson", [\App\Http\Controllers\Api\Trainer\DirectLessonController::class, "store"]);
+    Route::delete("/lessons/{lesson}/direct", [\App\Http\Controllers\Api\Trainer\DirectLessonController::class, "destroy"]);
 
     Route::get("/routines", [\App\Http\Controllers\Api\Trainer\RoutineController::class, "index"]);
     Route::post("/routines", [\App\Http\Controllers\Api\Trainer\RoutineController::class, "store"]);

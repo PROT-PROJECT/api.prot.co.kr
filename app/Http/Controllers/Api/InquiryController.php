@@ -115,7 +115,7 @@ class InquiryController extends ApiController
 
             $inquiry->photoImgs()->syncMedia($data['photo_imgs'] ?? null);
 
-            Notifier::sendToOwner($center, NotificationType::OWNER_INQUIRY_RECEIVED, "{$inquiry->title} 문의가 도착했습니다.", $inquiry->is_anonymous ? '익명' : $centerUser->name);
+            Notifier::sendToOwner($center, NotificationType::OWNER_INQUIRY_RECEIVED, "{$inquiry->title} 문의가 도착했습니다.", $inquiry->is_anonymous ? '익명' : $centerUser->name, $inquiry);
 
             return $inquiry;
         });

@@ -30,9 +30,9 @@ class Notifier
      * 사건의 트랜잭션이 커밋된 뒤에 큐에 넣는다. 롤백되면 알림이 생기지 않고, 사건 요청은 저장과 푸시를 기다리지 않는다.
      * 잡의 afterCommit() 은 Laravel 10 sync 큐(테스트, 로컬 기본값)에서 지켜지지 않아 DB::afterCommit 으로 넣는다
      */
-    public static function send(iterable $accounts, string $type, string $title, string $message, ?Model $notifiable = null): void
+    public static function send(iterable $accounts, string $type, string $title, string $message, ?Model $notifiable = null, ?Model $subject = null): void
     {
-        $jobs = self::makeJobs($accounts, $type, $title, $message, $notifiable);
+        $jobs = self::makeJobs($accounts, $type, $title, $message, $notifiable, $subject);
 
         if (empty($jobs)) {
             return;
@@ -46,9 +46,9 @@ class Notifier
     }
 
     // 센터의 대표에게 가는 알림. 가리키는 행은 그 센터다
-    public static function sendToOwner(Center $center, string $type, string $title, string $message): void
+    public static function sendToOwner(Center $center, string $type, string $title, string $message, ?Model $subject = null): void
     {
-        self::send([$center->owner], $type, $title, $message, $center);
+        self::send([$center->owner], $type, $title, $message, $center, $subject);
     }
 
     /*
@@ -73,7 +73,7 @@ class Notifier
 
     // 계정 종류(account_type)마다 받는 사람을 CHUNK_SIZE 씩 나눈 잡
     /** @return SendNotification[] */
-    private static function makeJobs(iterable $accounts, string $type, string $title, string $message, ?Model $notifiable): array
+    private static function makeJobs(iterable $accounts, string $type, string $title, string $message, ?Model $notifiable, ?Model $subject = null): array
     {
         // 알 수 없는 종류면 큐로 넘어가기 전에 사건 요청에서 바로 터지게 한다
         NotificationType::isListed($type);
@@ -98,6 +98,8 @@ class Notifier
                     $message,
                     $notifiable?->getMorphClass(),
                     $notifiable?->getKey(),
+                    $subject?->getMorphClass(),
+                    $subject?->getKey(),
                 )))
             ->values()
             ->all();

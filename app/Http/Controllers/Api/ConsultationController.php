@@ -99,9 +99,7 @@ class ConsultationController extends ApiController
                 return '이미 신청한 상담이 있습니다.';
             }
 
-            Notifier::sendToOwner($center, NotificationType::OWNER_CONSULTATION_REQUESTED, 'PT 상담 신청이 들어왔습니다.', $centerUser->name);
-
-            return Consultation::query()->create([
+            $consultation = Consultation::query()->create([
                 'center_id' => $centerUser->center_id,
                 'center_user_id' => $centerUser->id,
                 'purpose' => $request->purpose,
@@ -109,6 +107,10 @@ class ConsultationController extends ApiController
                 'description' => $request->description,
                 'status' => ConsultationStatus::PENDING,
             ]);
+
+            Notifier::sendToOwner($center, NotificationType::OWNER_CONSULTATION_REQUESTED, 'PT 상담 신청이 들어왔습니다.', $centerUser->name, $consultation);
+
+            return $consultation;
         });
 
         if (is_string($result)) {

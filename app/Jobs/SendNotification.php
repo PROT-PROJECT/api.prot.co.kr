@@ -44,6 +44,10 @@ class SendNotification implements ShouldQueue
     // 다시 돌면 이미 넣은 알림 행이 겹쳐서 한 번만 돈다. 기기 푸시 실패는 SendPush 가 따로 다시 보낸다
     public $tries = 1;
 
+    // 승격 속성이 아니어야 배포 전에 큐에 넣은 작업을 꺼내도 기본값이 있다
+    public ?string $subjectType = null;
+    public ?int $subjectId = null;
+
     // $accountType 은 morph 값(AppServiceProvider), $accountIds 는 그 계정 표의 id 다
     public function __construct(
         public string $accountType,
@@ -53,7 +57,11 @@ class SendNotification implements ShouldQueue
         public string $message,
         public ?string $notifiableType,
         public ?int $notifiableId,
+        ?string $subjectType = null,
+        ?int $subjectId = null,
     ) {
+        $this->subjectType = $subjectType;
+        $this->subjectId = $subjectId;
     }
 
     public function handle(): void
@@ -105,6 +113,8 @@ class SendNotification implements ShouldQueue
             'message' => $this->message,
             'notifiable_type' => $this->notifiableType,
             'notifiable_id' => $this->notifiableId,
+            'subject_type' => $this->subjectType,
+            'subject_id' => $this->subjectId,
             'read_at' => null,
             'created_at' => $now,
             'updated_at' => $now,
