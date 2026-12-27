@@ -63,6 +63,7 @@ class Kernel extends ConsoleKernel
 
         $schedule->command('points:expire')->dailyAt('00:10');
 
+        $schedule->command('membership-pauses:notify-ended')->dailyAt('09:00');
         $schedule->command('points:notify-expiring')->dailyAt('10:00');
         $schedule->command('coupons:notify-expiring')->dailyAt('10:00');
 

@@ -274,7 +274,7 @@ class MembershipPause extends BaseModel
         Notifier::send([$centerUser->user], NotificationType::PAUSE_DECIDED, '휴회가 승인됐어요', "{$this->started_on} ~ {$this->ended_on}" . ($canceledBookings->isNotEmpty() ? ", PT 예약 {$canceledBookings->count()}건 취소" : ''));
         // 담당 트레이너에게도 알린다. 신청 없이 직접 등록한 수업은 여기서 처음 알게 된다
         Notifier::send(
-            PtTicket::query()->with('trainer')->whereIn('id', collect($items)->where('kind', 'pt_ticket')->pluck('id'))->get()->pluck('trainer')->unique('id'),
+            $this->getTrainers($items),
             NotificationType::MEMBER_PAUSED,
             '회원 휴회',
             "{$centerUser->name} 회원 휴회 {$this->started_on} ~ {$this->ended_on}" . ($lessons->count() > 0 ? ", 수업 {$lessons->count()}건 취소" : ''),
@@ -341,16 +341,43 @@ class MembershipPause extends BaseModel
 
         $this->update(['ended_on' => today()->subDay()->toDateString(), 'items' => $items, 'returned_days' => $returnedDays, 'released_at' => now()]);
 
+        $this->notifyMember($centerUser, '휴회를 해제했어요');
         $message = "{$centerUser->name} 회원이 휴회를 해제했어요";
         Notifier::sendToOwner($centerUser->center, NotificationType::OWNER_PAUSE_REQUESTED, '휴회 해제', $message);
-        Notifier::send(
-            PtTicket::query()->with('trainer')->whereIn('id', collect($items)->where('kind', 'pt_ticket')->pluck('id'))->get()->pluck('trainer'),
-            NotificationType::PAUSE_RELEASED,
-            '휴회 해제',
-            $message,
-        );
+        Notifier::send($this->getTrainers($items), NotificationType::PAUSE_RELEASED, '휴회 해제', $message);
 
         return null;
+    }
+
+    // 예정 기간을 다 쓰고 끝난 휴회. 조기 해제는 release 가 알린다
+    public function notifyEnded(): void
+    {
+        $centerUser = CenterUser::query()->find($this->center_user_id);
+
+        if (!$centerUser) {
+            return;
+        }
+
+        $this->notifyMember($centerUser, '휴회가 끝났어요');
+        $message = "{$centerUser->name} 회원의 휴회가 끝났어요";
+        Notifier::sendToOwner($centerUser->center, NotificationType::OWNER_PAUSE_REQUESTED, '휴회 종료', $message);
+        Notifier::send($this->getTrainers($this->items), NotificationType::PAUSE_RELEASED, '휴회 종료', $message);
+    }
+
+    private function notifyMember(CenterUser $centerUser, string $title): void
+    {
+        if (!$centerUser->user) {
+            return;
+        }
+
+        $expiries = collect($this->items)->map(fn (array $item) => "{$item['name']} {$item['new_ended_on']}까지")->implode(', ');
+        Notifier::send([$centerUser->user], NotificationType::PAUSE_DECIDED, $title, $expiries);
+    }
+
+    // PT 이용권 담당 트레이너 (같은 사람은 한 번)
+    public function getTrainers(array $items): Collection
+    {
+        return PtTicket::query()->with('trainer')->whereIn('id', collect($items)->where('kind', 'pt_ticket')->pluck('id'))->get()->pluck('trainer')->filter()->unique('id');
     }
 
     public function centerUser()

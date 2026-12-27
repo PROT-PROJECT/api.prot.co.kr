@@ -9,6 +9,7 @@ use App\Models\CheckIn;
 use App\Models\Lesson;
 use App\Models\Membership;
 use App\Models\MembershipPause;
+use App\Models\Notification;
 use App\Models\Owner;
 use App\Models\PtTicket;
 use Tests\BaseTestCase;
@@ -108,6 +109,20 @@ class MembershipPausesTest extends BaseTestCase
         $this->travelBack();
         $this->assertSame(today()->addDays(33)->toDateString(), $this->membership->fresh()->ended_on);
         $this->assertSame(today()->addDays(33)->toDateString(), $this->ptTicket->fresh()->expired_on);
+    }
+
+    public function test_ended_pause_is_announced_once_and_early_release_is_not_repeated(): void
+    {
+        $this->register(3)->assertOk();
+        $count = fn () => Notification::query()->where('title', '휴회가 끝났어요')->count();
+
+        $this->travel(3)->days();
+        $this->artisan('membership-pauses:notify-ended')->assertSuccessful();
+        $this->assertSame(1, $count());
+
+        MembershipPause::query()->update(['released_at' => now()]);
+        $this->artisan('membership-pauses:notify-ended')->assertSuccessful();
+        $this->assertSame(1, $count());
     }
 
     public function test_retroactive_registration_needs_reason_and_no_usage(): void
