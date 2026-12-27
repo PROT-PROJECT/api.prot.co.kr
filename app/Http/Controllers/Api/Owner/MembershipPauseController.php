@@ -72,6 +72,7 @@ class MembershipPauseController extends ApiController
 
         // 거절되면 방금 만든 행까지 남기지 않는다
         $rejectedMessage = DB::transaction(function () use ($pause) {
+            CenterUser::query()->whereKey($pause->center_user_id)->lockForUpdate()->first();
             $message = MembershipPause::getRejectedMessage($pause->centerUser, $pause->started_on, $pause->ended_on);
 
             if ($message) {

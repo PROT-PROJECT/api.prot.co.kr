@@ -53,7 +53,15 @@ class MembershipPause extends BaseModel
 
         return collect()
             ->concat(Membership::query()->where('center_user_id', $centerUser->id)->endsAfter($dayBefore)->get())
-            ->concat(PtTicket::query()->where('center_user_id', $centerUser->id)->endsAfter($dayBefore)->get());
+            // 남은 회차를 모두 예약해 둔 이용권(남은 횟수 0, 예정 수업 있음)도 쓰는 중이다
+            ->concat(PtTicket::query()
+                ->where('center_user_id', $centerUser->id)
+                ->whereNull('refunded_at')
+                ->where('expired_on', '>', $dayBefore)
+                ->where(fn ($query) => $query
+                    ->where(fn ($remainingQuery) => $remainingQuery->hasRemaining())
+                    ->orWhereHas('lessons', fn ($lessonQuery) => $lessonQuery->whereIn('status', [LessonStatus::SCHEDULED, LessonStatus::IN_PROGRESS])))
+                ->get());
     }
 
     public static function getRejectedMessage(CenterUser $centerUser, string $startedOn, string $endedOn, ?int $exceptId = null): ?string

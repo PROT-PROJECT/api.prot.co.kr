@@ -93,4 +93,18 @@ class MembershipPausesTest extends BaseTestCase
         $this->actingAs($this->owner)->json('post', "/api/owner/membership-pauses/{$pause->id}/approve")->assertForbidden();
         $this->assertSame(today()->addDays(30)->toDateString(), $this->membership->fresh()->ended_on);
     }
+
+    public function test_fully_booked_pt_ticket_is_extended_too(): void
+    {
+        $this->ptTicket->update(['lesson_count' => 1]);
+        Lesson::factory()->create([
+            'center_id' => $this->centerUser->center_id, 'center_user_id' => $this->centerUser->id, 'pt_ticket_id' => $this->ptTicket->id,
+            'status' => LessonStatus::SCHEDULED, 'round' => 1, 'scheduled_started_at' => today()->addDays(2)->setTime(10, 0)->format('Y-m-d H:i:s'),
+            'scheduled_ended_at' => today()->addDays(2)->setTime(11, 0)->format('Y-m-d H:i:s'),
+        ]);
+
+        $this->register(5)->assertOk();
+
+        $this->assertSame(today()->addDays(35)->toDateString(), $this->ptTicket->fresh()->expired_on);
+    }
 }
