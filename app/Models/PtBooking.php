@@ -19,6 +19,11 @@ class PtBooking extends BaseModel
 
     const RESCHEDULE_HOURS = 24;
 
+    // 회원 신청과 트레이너 승인은 수업 시작 이만큼 전에 마감한다
+    const APPROVAL_DEADLINE_MINUTES = 30;
+
+    const APPROVAL_DEADLINE_PASSED_MESSAGE = '승인 마감(수업 30분 전)이 지나 수락할 수 없습니다.';
+
     const NOT_BOOKABLE_TRAINER_MESSAGE = '이 헬스장에서 예약할 수 없는 트레이너입니다.';
 
     const NOT_FREE_TIME_MESSAGE = '예약할 수 없는 시간입니다. 다른 시간을 골라 주세요.';
@@ -203,7 +208,13 @@ class PtBooking extends BaseModel
         return $this->bookableCenterTrainers->contains('center_id', $this->center_id);
     }
 
-    public function reject(): PtBooking|string
+    public static function isApprovalDeadlinePassed(string $startedAt): bool
+    {
+        return Carbon::parse($startedAt)->subMinutes(self::APPROVAL_DEADLINE_MINUTES)->lte(now());
+    }
+
+    // $isExpired: 트레이너가 승인 마감까지 답하지 않아 자동으로 끝내는 신청이다
+    public function reject(bool $isExpired = false): PtBooking|string
     {
         $ptBooking = static::query()->lockForUpdate()->findOrFail($this->id);
 
@@ -211,14 +222,24 @@ class PtBooking extends BaseModel
             return self::ALREADY_RESPONDED_MESSAGE;
         }
 
+        // 잠금을 기다리는 사이 회원이 시간을 뒤로 옮겼으면 끝내지 않는다
+        if ($isExpired && !self::isApprovalDeadlinePassed($ptBooking->scheduled_started_at)) {
+            return self::ALREADY_RESPONDED_MESSAGE;
+        }
+
         $ptBooking->update([
             'status' => PtBookingStatus::REJECTED,
             'responded_at' => now()->format('Y-m-d H:i:s'),
+            'expired_at' => $isExpired ? now()->format('Y-m-d H:i:s') : null,
         ]);
 
-        Notifier::send([$ptBooking->centerUser->user], NotificationType::PT_BOOKING_REJECTED, "{$ptBooking->trainer->name} 트레이너", 'PT 예약이 반려됐어요', $ptBooking);
+        Notifier::send([$ptBooking->centerUser->user], NotificationType::PT_BOOKING_REJECTED, "{$ptBooking->trainer->name} 트레이너", $isExpired ? '승인 마감이 지나 PT 예약 신청이 종료됐어요' : 'PT 예약이 반려됐어요', $ptBooking);
 
-        Payment::refundForBooking($ptBooking, Payment::BOOKING_REJECTED_REFUND_REASON);
+        if ($isExpired) {
+            Notifier::send([$ptBooking->trainer], NotificationType::PT_BOOKING_CANCELED, "{$ptBooking->centerUser->name} 회원", '승인 마감이 지나 PT 예약 신청이 종료됐어요', $ptBooking);
+        }
+
+        Payment::refundForBooking($ptBooking, $isExpired ? Payment::BOOKING_EXPIRED_REFUND_REASON : Payment::BOOKING_REJECTED_REFUND_REASON);
 
         return $ptBooking;
     }

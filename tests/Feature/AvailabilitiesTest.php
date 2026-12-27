@@ -522,19 +522,19 @@ class AvailabilitiesTest extends BaseTestCase
         $days = $this->getSlots(['pt_product_id' => $this->createProduct()->id])->assertStatus(200)->json('data');
 
         $this->assertEquals('2026-05-13', $days[0]['date']);
-        $this->assertEquals(['11:00', '12:00'], $days[0]['slots']);
+        $this->assertEquals(['12:00'], $days[0]['slots']);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 회원은_지금_정각에_시작하는_시각을_고를_수_없다()
+    public function 회원은_30분_안에_시작하는_시각을_고를_수_없다()
     {
         $this->createAvailability(Weekday::WED, '08:00', '13:00');
         $product = $this->createProduct();
 
-        $this->travelTo(Carbon::parse('2026-05-13 09:59:59'));
+        $this->travelTo(Carbon::parse('2026-05-13 09:29:59'));
         $this->assertEquals(['10:00', '11:00', '12:00'], $this->getSlots(['pt_product_id' => $product->id])->assertStatus(200)->json('data.0.slots'));
 
-        $this->travelTo(Carbon::parse('2026-05-13 10:00:00'));
+        $this->travelTo(Carbon::parse('2026-05-13 09:30:00'));
         $this->assertEquals(['11:00', '12:00'], $this->getSlots(['pt_product_id' => $product->id])->assertStatus(200)->json('data.0.slots'));
     }
 

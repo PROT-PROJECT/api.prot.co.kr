@@ -51,6 +51,7 @@ class Kernel extends ConsoleKernel
 
         $schedule->command('queue:prune-failed', ['--hours' => self::FAILED_JOB_KEEP_DAYS * 24])->daily();
 
+        $schedule->command('pt-bookings:close-unapproved')->everyMinute()->withoutOverlapping(5);
         $schedule->command('lessons:auto-confirm')->everyTenMinutes()->withoutOverlapping();
 
         $schedule->command('holidays:sync')->dailyAt('04:30');

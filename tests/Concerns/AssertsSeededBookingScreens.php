@@ -207,7 +207,7 @@ trait AssertsSeededBookingScreens
         }
 
         $past = PtBooking::query()->where('status', PtBookingStatus::PENDING)->where('scheduled_started_at', '<=', now()->format('Y-m-d H:i:s'))->sole();
-        $this->json('patch', "/api/trainer/pt-bookings/{$past->id}/accept")->assertStatus(403)->assertJsonPath('message', '지난 시간은 수락할 수 없습니다.');
+        $this->json('patch', "/api/trainer/pt-bookings/{$past->id}/accept")->assertStatus(403)->assertJsonPath('message', \App\Models\PtBooking::APPROVAL_DEADLINE_PASSED_MESSAGE);
         $this->json('patch', "/api/trainer/pt-bookings/{$past->id}/reject")->assertStatus(200);
     }
 }

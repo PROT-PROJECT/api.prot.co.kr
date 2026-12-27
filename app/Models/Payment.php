@@ -23,6 +23,8 @@ class Payment extends BaseModel
 
     const BOOKING_REJECTED_REFUND_REASON = 'PT 예약 신청 반려';
 
+    const BOOKING_EXPIRED_REFUND_REASON = 'PT 예약 신청 승인 마감';
+
     const BOOKING_CANCELED_REFUND_REASON = 'PT 예약 신청 취소';
 
     const BOOKING_NOT_SAVED_REFUND_REASON = 'PT 예약 신청 실패';

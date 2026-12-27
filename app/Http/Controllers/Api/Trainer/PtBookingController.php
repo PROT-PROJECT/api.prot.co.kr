@@ -81,7 +81,7 @@ class PtBookingController extends ApiController
         return $this->success([
             ...PtBookingResource::make($ptBooking->load(['center', 'centerUser', 'lesson']))->resolve(),
             'is_current_center' => (int) ($currentCenter !== null && $currentCenter->id === $ptBooking->center_id),
-            // 예약 시각 정각부터 지난 신청이다 (수락이 '지난 시간은 수락할 수 없습니다.' 로 막는 기준)
+            // 예약 시각 정각부터 지난 신청이다. 수락은 그보다 30분 앞서 막힌다 (PtBooking::isApprovalDeadlinePassed)
             'is_start_passed' => (int) $ptBooking->hasScheduledStartPassed(),
         ]);
     }
@@ -114,9 +114,8 @@ class PtBookingController extends ApiController
                 return PtBooking::ALREADY_RESPONDED_MESSAGE;
             }
 
-            // 시작 시각 정각부터 지난 신청이다 (응답 대기 목록, 예약 일정 시간 칸과 같은 기준. 정각에 수락한 수업은 처음부터 취소할 수 없어서다)
-            if ($ptBooking->hasScheduledStartPassed()) {
-                return '지난 시간은 수락할 수 없습니다.';
+            if (PtBooking::isApprovalDeadlinePassed($ptBooking->scheduled_started_at)) {
+                return PtBooking::APPROVAL_DEADLINE_PASSED_MESSAGE;
             }
 
             $centerUser = CenterUser::withTrashed()->lockForUpdate()->findOrFail($ptBooking->center_user_id);

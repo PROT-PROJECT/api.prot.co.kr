@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use Carbon\Carbon;
 use App\Models\PtBooking;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -30,6 +31,8 @@ class PtBookingResource extends JsonResource
             'status' => $this->status,
             'responded_at' => $this->responded_at,
             'canceled_at' => $this->canceled_at,
+            // 승인 마감까지 답이 없어 자동으로 끝난 신청. 상태는 반려와 같다
+            'is_expired' => (int) ($this->expired_at !== null),
             // 회원이 예약 시간을 바꾼 시각. 값이 있으면 더 바꿀 수 없다 (한 번만)
             'rescheduled_at' => $this->rescheduled_at,
             // 승인으로 생긴 수업의 상태 (LessonStatus). 수업을 읽어 둔 응답에만 넣고, 승인 전이나 반려된 신청은 수업이 없어 null 이다.
@@ -58,6 +61,7 @@ class PtBookingResource extends JsonResource
                 'is_cancel_deadline_passed' => (int) $this->isCancelDeadlinePassed(),
                 'trainer_allows_reschedule' => (int) !$this->isRescheduleBlockedByTrainer(),
                 'is_start_passed' => (int) $this->hasScheduledStartPassed(),
+                'approval_deadline_at' => Carbon::parse($this->scheduled_started_at)->subMinutes(PtBooking::APPROVAL_DEADLINE_MINUTES)->format('Y-m-d H:i:s'),
             ]),
             /*
              * 아래 회차, 회원은 트레이너 목록과 관리자 응답에 넣는다. 회원 경로는 카드와 예약 변경 화면이 트레이너만 써서, 위 판정이 이용권, 명부 행을 읽어도 넣지 않는다.
