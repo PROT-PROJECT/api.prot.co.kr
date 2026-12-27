@@ -228,6 +228,10 @@ class PtTicket extends BaseModel
             return PtBooking::NO_REMAINING_MESSAGE;
         }
 
+        if ($checksPeriod && $this->isPausedOn(Carbon::parse($scheduledStartedAt)->toDateString())) {
+            return MembershipPause::PAUSED_MESSAGE;
+        }
+
         if ($checksPeriod && !$this->coversDate(Carbon::parse($scheduledStartedAt)->toDateString())) {
             return PtBooking::OUT_OF_TICKET_PERIOD_MESSAGE;
         }
@@ -267,7 +271,17 @@ class PtTicket extends BaseModel
     // 이 날짜가 이용권 기간(started_on ~ expired_on) 안이다
     public function coversDate(string $date): bool
     {
-        return $this->started_on <= $date && $date <= $this->expired_on;
+        return $this->started_on <= $date && $date <= $this->expired_on && !$this->isPausedOn($date);
+    }
+
+    public function isPausedOn(string $date): bool
+    {
+        return $this->pauses->contains(fn (MembershipPause $pause) => $pause->started_on <= $date && $date <= $pause->ended_on);
+    }
+
+    public function pauses()
+    {
+        return $this->hasMany(MembershipPause::class, 'center_user_id', 'center_user_id')->where('status', MembershipPause::APPROVED);
     }
 
     // 이 이용권의 수업 중 횟수를 쓴 수 (예정, 진행 중, 완료와 늦은 취소. 정해야할것 07-17). 다음 수업 회차는 이 값 + 1 이다

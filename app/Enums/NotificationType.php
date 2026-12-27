@@ -56,6 +56,8 @@ final class NotificationType extends Enum
     const OWNER_COUPON_USED = 'OWNER_COUPON_USED';
     const OWNER_SUBSCRIPTION_PAID = 'OWNER_SUBSCRIPTION_PAID';
     const OWNER_HQ_NOTICE = 'OWNER_HQ_NOTICE';
+    const PAUSE_DECIDED = 'PAUSE_DECIDED';
+    const OWNER_PAUSE_REQUESTED = 'OWNER_PAUSE_REQUESTED';
 
     public static function getLabel($value)
     {
@@ -97,6 +99,8 @@ final class NotificationType extends Enum
             self::OWNER_COUPON_USED => '쿠폰',
             self::OWNER_SUBSCRIPTION_PAID => '센터 이용 요금',
             self::OWNER_HQ_NOTICE => '본사 공지',
+            self::PAUSE_DECIDED => '휴회 처리 결과',
+            self::OWNER_PAUSE_REQUESTED => '휴회 신청',
         ];
         return $items[$value] ?? null;
     }
@@ -153,6 +157,7 @@ final class NotificationType extends Enum
             $type === self::LESSON_REMINDER && !$isTrainerApp => "{$appPath}/pt",
             $type === self::JOURNAL_MISSING => "{$appPath}/lessons/records",
             in_array($type, [self::CONSULTATION_ACCEPTED, self::CONSULTATION_REJECTED], true) && $notifiableId !== null => "{$appPath}/pt/consult/{$notifiableId}",
+            $type === self::PAUSE_DECIDED => "{$appPath}/mypage/pause",
             $type === self::INQUIRY_ANSWERED => "{$appPath}/mypage/inquiry/history",
             $type === self::POINT_EXPIRING => "{$appPath}/mypage/points?center_id={$notifiableId}",
             $type === self::COUPON_EXPIRING => "{$appPath}/mypage/coupons?center_id={$notifiableId}",
@@ -213,6 +218,7 @@ final class NotificationType extends Enum
             self::OWNER_CONSULTATION_REQUESTED => '/owner/consultations',
             self::OWNER_NOTICE_PUBLISHED, self::OWNER_HQ_NOTICE => '/owner/notices',
             self::OWNER_COUPON_USED => '/owner/points',
+            self::OWNER_PAUSE_REQUESTED => '/owner/pauses',
             self::OWNER_SUBSCRIPTION_PAID => '/owner/settings/billing',
             default => null,
         };
@@ -324,6 +330,8 @@ final class NotificationType extends Enum
             self::OWNER_COUPON_USED => $rule(null, null),
             self::OWNER_SUBSCRIPTION_PAID => $rule(null, null),
             self::OWNER_HQ_NOTICE => $rule(null, null),
+            self::PAUSE_DECIDED => $rule(null, null),
+            self::OWNER_PAUSE_REQUESTED => $rule(null, null),
         ];
     }
 }

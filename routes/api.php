@@ -158,6 +158,10 @@ Route::middleware(['user', 'record-app-usage'])->group(function () {
     Route::get("/check-ins", [\App\Http\Controllers\Api\CheckInController::class, "index"]);
     Route::get("/check-ins/reward", [\App\Http\Controllers\Api\CheckInController::class, "reward"]);
     Route::post("/check-ins", [\App\Http\Controllers\Api\CheckInController::class, "store"]);
+
+    Route::get("/membership-pauses", [\App\Http\Controllers\Api\MembershipPauseController::class, "index"]);
+    Route::get("/membership-pauses/preview", [\App\Http\Controllers\Api\MembershipPauseController::class, "preview"]);
+    Route::post("/membership-pauses", [\App\Http\Controllers\Api\MembershipPauseController::class, "store"]);
     Route::get("/memberships/current", [\App\Http\Controllers\Api\MembershipController::class, "current"]);
     Route::get("/pt-tickets/current", [\App\Http\Controllers\Api\PtTicketController::class, "current"]);
 
@@ -415,6 +419,13 @@ Route::middleware(['owner', 'usable-center'])->prefix("/owner")->group(function 
     Route::get("/consultations", [\App\Http\Controllers\Api\Owner\ConsultationController::class, "index"]);
     Route::patch("/consultations/{consultation}/accept", [\App\Http\Controllers\Api\Owner\ConsultationController::class, "accept"]);
     Route::patch("/consultations/{consultation}/reject", [\App\Http\Controllers\Api\Owner\ConsultationController::class, "reject"]);
+
+    Route::get("/membership-pauses", [\App\Http\Controllers\Api\Owner\MembershipPauseController::class, "index"]);
+    Route::get("/membership-pauses/preview", [\App\Http\Controllers\Api\Owner\MembershipPauseController::class, "preview"]);
+    Route::get("/membership-pauses/{membershipPause}", [\App\Http\Controllers\Api\Owner\MembershipPauseController::class, "show"]);
+    Route::post("/membership-pauses", [\App\Http\Controllers\Api\Owner\MembershipPauseController::class, "store"]);
+    Route::post("/membership-pauses/{membershipPause}/approve", [\App\Http\Controllers\Api\Owner\MembershipPauseController::class, "approve"]);
+    Route::post("/membership-pauses/{membershipPause}/reject", [\App\Http\Controllers\Api\Owner\MembershipPauseController::class, "reject"]);
 
     Route::get("/center-users/summary", [\App\Http\Controllers\Api\Owner\CenterUserController::class, "summary"]);
     Route::post("/center-users/link-requests", [\App\Http\Controllers\Api\Owner\CenterUserController::class, "requestLink"]);
