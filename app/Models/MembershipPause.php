@@ -96,7 +96,7 @@ class MembershipPause extends BaseModel
             $rule = $ticket->getPauseRule();
 
             if (($rule['is_allowed'] ?? 0) !== 1) {
-                return "{$ticket->name}은(는) 휴회할 수 없는 상품이에요.";
+                return "{$ticket->name} 상품은 휴회할 수 없어요.";
             }
 
             if ($ticket->started_on > $startedOn) {
@@ -112,7 +112,7 @@ class MembershipPause extends BaseModel
             }
 
             if ($rule['max_days'] !== null && $days > $rule['max_days']) {
-                return "{$ticket->name}은(는) 한 번에 {$rule['max_days']}일까지 휴회할 수 있어요.";
+                return "{$ticket->name} 상품은 한 번에 {$rule['max_days']}일까지 휴회할 수 있어요.";
             }
 
             $usedDays = $used->sum(fn (self $pause) => self::getDays($pause->started_on, $pause->ended_on));
