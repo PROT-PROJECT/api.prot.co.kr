@@ -88,7 +88,6 @@ class PtProductController extends ApiController
         return $this->success(PtProductResource::make($ptProduct->refresh()->load('trainer')));
     }
 
-    // 담당 트레이너로 고를 수 없는 이유. 이 센터에서 퇴사하지 않았고 탈퇴하거나 이용이 정지되지 않은 트레이너여야 한다. 휴직 중인 트레이너도 고를 수 있다 (트레이너 API 도 휴직이면 쓸 수 있다)
     public function pauseRule(PauseRuleRequest $request, PtProduct $ptProduct)
     {
         if ($ptProduct->center_id !== $this->getCurrentCenterOrFail()->id) {
@@ -100,6 +99,7 @@ class PtProductController extends ApiController
         return $this->success(PtProductResource::make($ptProduct->refresh()->load('trainer')));
     }
 
+    // 담당 트레이너로 고를 수 없는 이유. 이 센터에서 퇴사하지 않았고 탈퇴하거나 이용이 정지되지 않은 트레이너여야 한다. 휴직 중인 트레이너도 고를 수 있다 (트레이너 API 도 휴직이면 쓸 수 있다)
     private function getTrainerRejectedMessage(Center $center, int $trainerId): ?string
     {
         $trainer = Trainer::query()->find($trainerId);

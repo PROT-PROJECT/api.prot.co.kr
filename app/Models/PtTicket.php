@@ -77,12 +77,12 @@ class PtTicket extends BaseModel
         });
     }
 
-    // 이 이용권으로 예약할 때 적용하는 규정 [정책, 시간]
     public function getPauseRule(): ?array
     {
         return $this->pause_rule ?? $this->ptProduct?->pause_rule;
     }
 
+    // 이 이용권으로 예약할 때 적용하는 규정 [정책, 시간]
     public function getCancelPolicy(Center $center): array
     {
         if ($this->cancel_policy !== null) {

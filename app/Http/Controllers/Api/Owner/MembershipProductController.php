@@ -88,7 +88,6 @@ class MembershipProductController extends ApiController
         return $this->success();
     }
 
-    // 대표의 다른 지점 상품도 지금 센터가 아니면 고칠 수 없다
     public function pauseRule(PauseRuleRequest $request, MembershipProduct $membershipProduct)
     {
         if ($membershipProduct->center_id !== $this->getCurrentCenterOrFail()->id) {
@@ -100,6 +99,7 @@ class MembershipProductController extends ApiController
         return $this->success(MembershipProductResource::make($membershipProduct->refresh()));
     }
 
+    // 대표의 다른 지점 상품도 지금 센터가 아니면 고칠 수 없다
     private function isCurrentCenterProduct(MembershipProduct $membershipProduct): bool
     {
         return $membershipProduct->center_id === $this->getCurrentCenterOrFail()->id;
