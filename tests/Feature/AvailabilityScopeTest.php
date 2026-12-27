@@ -44,4 +44,27 @@ class AvailabilityScopeTest extends BaseTestCase
 
         $this->assertSame(['09:00', '13:00', '09:00'], Availability::query()->orderBy('started_on')->pluck('start_time')->all());
     }
+
+    public function test_following_occurrences_move_to_the_new_weekday(): void
+    {
+        $center = Center::factory()->create();
+        $trainer = Trainer::factory()->create(['center_id' => $center->id]);
+        CenterTrainer::factory()->create(['center_id' => $center->id, 'trainer_id' => $trainer->id, 'status' => CenterTrainerStatus::ACTIVE]);
+        $date = today()->addDays(7);
+        $newDay = Weekday::of($date->copy()->addDay());
+        $availability = Availability::factory()->create([
+            'trainer_id' => $trainer->id, 'center_id' => $center->id, 'day' => Weekday::of($date), 'repeat_type' => 'WEEKLY',
+            'start_time' => '09:00', 'end_time' => '12:00', 'started_on' => today()->toDateString(), 'ended_on' => today()->addDays(60)->toDateString(),
+        ]);
+        $payload = [
+            'day' => $newDay, 'start_time' => '09:00', 'end_time' => '12:00', 'repeat_type' => 'WEEKLY', 'slot_minutes' => 60,
+            'ended_on' => today()->addDays(60)->toDateString(), 'notify_users' => 0, 'occurrence_date' => $date->toDateString(),
+        ];
+        $url = "/api/trainer/availabilities/{$availability->id}";
+
+        $this->actingAs($trainer)->json('patch', $url, [...$payload, 'scope' => 'ONCE'])->assertStatus(403);
+        $this->actingAs($trainer)->json('patch', $url, [...$payload, 'scope' => 'FOLLOWING'])->assertOk();
+
+        $this->assertSame($newDay, Availability::query()->orderByDesc('started_on')->value('day'));
+    }
 }

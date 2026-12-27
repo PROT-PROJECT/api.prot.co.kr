@@ -147,9 +147,23 @@ class AvailabilityController extends ApiController
 
             $isThisWeek = $repeatType === AvailabilityRepeat::THIS_WEEK;
 
+            if ($isOnce && $request->day !== Weekday::of($date)) {
+                return '이번 일정만 고칠 때는 요일을 바꿀 수 없어요.';
+            }
+
             if ($date !== null) {
-                $availability->day = Weekday::of($date);
-                $startedOn = $date->toDateString();
+                // 고른 날짜의 주에서 새 요일을 잡고, 그날이 이미 지난 쪽이면 다음 차례로 넘긴다 (격주의 주 순서를 지킨다)
+                $firstDate = Weekday::getMonday($date);
+
+                while (Weekday::of($firstDate) !== $request->day) {
+                    $firstDate->addDay();
+                }
+
+                if ($firstDate->toDateString() < $date->toDateString()) {
+                    $firstDate->addWeeks($repeatType === AvailabilityRepeat::BIWEEKLY ? 2 : 1);
+                }
+
+                $startedOn = $firstDate->toDateString();
             } else {
                 $startedOn = $isSameCycle ? $availability->started_on : Availability::getFirstDate($request->day, $repeatType)->toDateString();
             }
