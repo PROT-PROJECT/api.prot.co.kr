@@ -17,6 +17,7 @@ class MembershipProduct extends BaseModel
     protected $guarded = ['id'];
 
     protected $casts = [
+        'pause_rule' => 'array',
     ];
 
     public function center()

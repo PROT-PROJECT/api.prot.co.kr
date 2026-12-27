@@ -19,6 +19,7 @@ class PtProduct extends BaseModel
     protected $guarded = ['id'];
 
     protected $casts = [
+        'pause_rule' => 'array',
     ];
 
     // 두 상품 폼에 종류 칸이 없어 판매 가격으로 정한다. 0원이면 무료 체험이다 (정해야할것 10-B1)

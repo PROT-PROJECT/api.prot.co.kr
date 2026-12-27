@@ -397,11 +397,13 @@ Route::middleware(['owner', 'usable-center'])->prefix("/owner")->group(function 
     Route::post("/membership-products", [\App\Http\Controllers\Api\Owner\MembershipProductController::class, "store"]);
     Route::patch("/membership-products/{membershipProduct}", [\App\Http\Controllers\Api\Owner\MembershipProductController::class, "update"]);
     Route::patch("/membership-products/{membershipProduct}/visibility", [\App\Http\Controllers\Api\Owner\MembershipProductController::class, "visibility"]);
+    Route::patch("/membership-products/{membershipProduct}/pause-rule", [\App\Http\Controllers\Api\Owner\MembershipProductController::class, "pauseRule"]);
     Route::delete("/membership-products/{membershipProduct}", [\App\Http\Controllers\Api\Owner\MembershipProductController::class, "destroy"]);
 
     Route::get("/pt-products", [\App\Http\Controllers\Api\Owner\PtProductController::class, "index"]);
     Route::post("/pt-products", [\App\Http\Controllers\Api\Owner\PtProductController::class, "store"]);
     Route::patch("/pt-products/{ptProduct}", [\App\Http\Controllers\Api\Owner\PtProductController::class, "update"]);
+    Route::patch("/pt-products/{ptProduct}/pause-rule", [\App\Http\Controllers\Api\Owner\PtProductController::class, "pauseRule"]);
 
     Route::get("/exercises", [\App\Http\Controllers\Api\Owner\ExerciseController::class, "index"]);
     Route::post("/center-exercises", [\App\Http\Controllers\Api\Owner\CenterExerciseController::class, "store"]);

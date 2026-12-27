@@ -780,6 +780,7 @@ class PtProductsTest extends BaseTestCase
                 'price' => 800000,
                 'valid_months' => 6,
                 'is_visible' => 0,
+                'pause_rule' => null,
                 'order' => 2,
                 'price_per_lesson' => 53333,
             ]);

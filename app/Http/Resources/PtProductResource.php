@@ -22,6 +22,7 @@ class PtProductResource extends JsonResource
             'price' => $this->price,
             'valid_months' => $this->valid_months,
             'is_visible' => $this->is_visible,
+            'pause_rule' => $this->pause_rule,
             'order' => $this->order,
             'price_per_lesson' => $this->getPricePerLesson(),
             'trainer' => TrainerResource::make($this->whenLoaded('trainer')),

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Owner;
 
 use App\Http\Controllers\Api\ApiController;
+use App\Http\Requests\Owner\PauseRuleRequest;
 use App\Http\Requests\Owner\PtProductRequest;
 use App\Http\Resources\PtProductResource;
 use App\Models\Center;
@@ -88,6 +89,17 @@ class PtProductController extends ApiController
     }
 
     // 담당 트레이너로 고를 수 없는 이유. 이 센터에서 퇴사하지 않았고 탈퇴하거나 이용이 정지되지 않은 트레이너여야 한다. 휴직 중인 트레이너도 고를 수 있다 (트레이너 API 도 휴직이면 쓸 수 있다)
+    public function pauseRule(PauseRuleRequest $request, PtProduct $ptProduct)
+    {
+        if ($ptProduct->center_id !== $this->getCurrentCenterOrFail()->id) {
+            return $this->failed('자기 헬스장 상품만 고칠 수 있습니다.');
+        }
+
+        $ptProduct->update(['pause_rule' => $request->toPauseRule()]);
+
+        return $this->success(PtProductResource::make($ptProduct->refresh()->load('trainer')));
+    }
+
     private function getTrainerRejectedMessage(Center $center, int $trainerId): ?string
     {
         $trainer = Trainer::query()->find($trainerId);

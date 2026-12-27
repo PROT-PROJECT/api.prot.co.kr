@@ -297,6 +297,7 @@ class MembershipProductsTest extends BaseTestCase
                 'months' => 3,
                 'price' => 240000,
                 'is_visible' => 1,
+                'pause_rule' => null,
                 'order' => 2,
             ]);
     }
@@ -453,5 +454,27 @@ class MembershipProductsTest extends BaseTestCase
         $this->json('delete', '/api/admin/membership-products', ['ids' => [$product->id]])->assertStatus(401);
 
         $this->assertNotSoftDeleted('membership_products', ['id' => $product->id]);
+    }
+
+    public function test_owner_sets_pause_rule_and_sold_membership_keeps_it(): void
+    {
+        $product = MembershipProduct::factory()->create(['center_id' => $this->gangnam->id]);
+        $before = $this->createSoldMembership($product);
+
+        $this->actingAs($this->owner)->json('patch', "/api/owner/membership-products/{$product->id}/pause-rule", ['is_allowed' => true, 'count' => 1, 'max_days' => 30, 'total_days' => null])
+            ->assertOk()
+            ->assertJsonPath('data.pause_rule', ['is_allowed' => 1, 'count' => 1, 'max_days' => 30, 'total_days' => null]);
+
+        $sold = $this->createSoldMembership($product);
+        $product->refresh()->update(['pause_rule' => ['is_allowed' => 0, 'count' => null, 'max_days' => null, 'total_days' => null]]);
+
+        // 정하기 전에 산 것은 상품의 지금 조건, 정한 뒤에 산 것은 산 때의 조건
+        $this->assertSame(0, $before->fresh()->getPauseRule()['is_allowed']);
+        $this->assertSame(1, $sold->fresh()->getPauseRule()['is_allowed']);
+
+        $otherProduct = MembershipProduct::factory()->create(['center_id' => $this->seolleung->id]);
+        $this->actingAs($this->owner)->json('patch', "/api/owner/membership-products/{$otherProduct->id}/pause-rule", ['is_allowed' => true])
+            ->assertForbidden();
+        $this->assertNull($otherProduct->fresh()->pause_rule);
     }
 }
