@@ -104,6 +104,31 @@ class CenterTrainerController extends ApiController
     /** 트레이너별 수업 만족도 (대표만). 회원은 트레이너마다 마지막 응답으로 한 번만 센다. 누가 남겼는지는 내보내지 않는다.
      * 퇴사한 트레이너는 응답이 있을 때만 넣는다
      */
+    // 대표 전용 의견함: 그 트레이너가 지금 센터에서 한 수업의 응답. 회원 이름은 주지 않는다
+    public function satisfactionResponses(CenterTrainer $centerTrainer)
+    {
+        $center = $this->getCurrentCenterOrFail();
+
+        if ($centerTrainer->center_id !== $center->id) {
+            return $this->failed('지금 센터의 트레이너만 볼 수 있습니다.');
+        }
+
+        return $this->success(Lesson::query()
+            ->where('center_id', $center->id)
+            ->where('trainer_id', $centerTrainer->trainer_id)
+            ->where('status', LessonStatus::COMPLETED)
+            ->whereNotNull('satisfaction')
+            ->orderByDesc('scheduled_started_at')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (Lesson $lesson) => [
+                'id' => $lesson->id,
+                'scheduled_started_at' => $lesson->scheduled_started_at,
+                'satisfaction' => $lesson->satisfaction,
+                'opinion' => $lesson->satisfaction_opinion,
+            ]));
+    }
+
     public function satisfaction()
     {
         $center = $this->getCurrentCenterOrFail();
