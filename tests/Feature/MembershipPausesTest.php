@@ -1,0 +1,96 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\LessonStatus;
+use App\Models\Center;
+use App\Models\CenterUser;
+use App\Models\Lesson;
+use App\Models\Membership;
+use App\Models\MembershipPause;
+use App\Models\Owner;
+use App\Models\PtTicket;
+use Tests\BaseTestCase;
+
+/*
+ * 개발 수정 요청서 31, 32쪽: 휴회 신청·승인, 한도, 기간 안 수업 취소
+ */
+class MembershipPausesTest extends BaseTestCase
+{
+    private const RULE = ['is_allowed' => 1, 'count' => 1, 'max_days' => 30, 'total_days' => null];
+
+    private Owner $owner;
+
+    private CenterUser $centerUser;
+
+    private Membership $membership;
+
+    private PtTicket $ptTicket;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->owner = Owner::factory()->create();
+        $center = Center::factory()->create(['owner_id' => $this->owner->id]);
+        $this->owner->update(['center_id' => $center->id]);
+        $this->centerUser = CenterUser::factory()->create(['center_id' => $center->id]);
+        $this->centerUser->user->update(['center_id' => $center->id]);
+        $this->membership = Membership::factory()->for($this->centerUser)->create([
+            'center_id' => $center->id, 'started_on' => today()->subMonth()->toDateString(), 'ended_on' => today()->addDays(30)->toDateString(), 'pause_rule' => self::RULE,
+        ]);
+        $this->ptTicket = PtTicket::factory()->create([
+            'center_id' => $center->id, 'center_user_id' => $this->centerUser->id, 'started_on' => today()->subMonth()->toDateString(),
+            'expired_on' => today()->addDays(30)->toDateString(), 'lesson_count' => 10, 'pause_rule' => [...self::RULE, 'max_days' => 10],
+        ]);
+    }
+
+    private function register(int $days)
+    {
+        return $this->actingAs($this->owner)->json('post', '/api/owner/membership-pauses', [
+            'center_user_id' => $this->centerUser->id,
+            'started_on' => today()->toDateString(),
+            'ended_on' => today()->addDays($days - 1)->toDateString(),
+        ]);
+    }
+
+    public function test_stricter_limit_blocks_owner_registration(): void
+    {
+        $this->register(11)->assertForbidden();
+        $this->assertSame(0, MembershipPause::query()->count());
+    }
+
+    public function test_approval_extends_both_tickets_and_cancels_lessons_without_deduction(): void
+    {
+        $lesson = Lesson::factory()->create([
+            'center_id' => $this->centerUser->center_id, 'center_user_id' => $this->centerUser->id, 'pt_ticket_id' => $this->ptTicket->id,
+            'status' => LessonStatus::SCHEDULED, 'round' => 1, 'scheduled_started_at' => today()->addDays(2)->setTime(10, 0)->format('Y-m-d H:i:s'),
+            'scheduled_ended_at' => today()->addDays(2)->setTime(11, 0)->format('Y-m-d H:i:s'),
+        ]);
+
+        $this->register(10)->assertOk()->assertJsonPath('data.status', 'APPROVED');
+
+        $this->assertSame(today()->addDays(40)->toDateString(), $this->membership->fresh()->ended_on);
+        $this->assertSame(today()->addDays(40)->toDateString(), $this->ptTicket->fresh()->expired_on);
+        $this->assertSame(LessonStatus::CANCELED, $lesson->fresh()->status);
+        $this->assertSame(10, $this->ptTicket->fresh()->getRemainingCount());
+        $this->assertFalse($this->ptTicket->fresh()->coversDate(today()->toDateString()));
+        $this->assertTrue(MembershipPause::isPausedToday($this->centerUser->id));
+
+        // 횟수를 다 썼다
+        $this->actingAs($this->owner)->json('get', '/api/owner/membership-pauses/preview', [
+            'center_user_id' => $this->centerUser->id, 'started_on' => today()->addDays(15)->toDateString(), 'ended_on' => today()->addDays(16)->toDateString(),
+        ])->assertOk()->assertJsonPath('data.rejected_message', "{$this->membership->name}의 휴회 횟수를 모두 썼어요.");
+    }
+
+    public function test_member_request_waits_and_rejection_keeps_dates(): void
+    {
+        $form = ['started_on' => today()->toDateString(), 'ended_on' => today()->addDays(4)->toDateString()];
+        $this->actingAs($this->centerUser->user)->json('post', '/api/membership-pauses', $form)->assertJsonPath('message', '성공적으로 처리되었습니다.')->assertJsonPath('data.status', 'PENDING');
+        $pause = MembershipPause::query()->firstOrFail();
+
+        $this->actingAs($this->owner)->json('post', "/api/owner/membership-pauses/{$pause->id}/reject", ['reason' => '서류가 필요해요'])->assertOk();
+        $this->actingAs($this->owner)->json('post', "/api/owner/membership-pauses/{$pause->id}/approve")->assertForbidden();
+        $this->assertSame(today()->addDays(30)->toDateString(), $this->membership->fresh()->ended_on);
+    }
+}

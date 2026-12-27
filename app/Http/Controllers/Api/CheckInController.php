@@ -7,6 +7,7 @@ use App\Http\Requests\CheckInRequest;
 use App\Http\Resources\CheckInResource;
 use App\Http\Resources\CheckInRewardResource;
 use App\Models\CheckIn;
+use App\Models\MembershipPause;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -60,6 +61,10 @@ class CheckInController extends ApiController
 
         if ($beaconRejectedMessage !== null) {
             return $this->failed($beaconRejectedMessage);
+        }
+
+        if (MembershipPause::isPausedToday($centerUser->id)) {
+            return $this->failed('휴회 중에는 체크인할 수 없어요. 휴회를 해제하면 바로 이용할 수 있어요.');
         }
 
         if (!$centerUser->hasAlive()) {
