@@ -37,5 +37,10 @@ class TrainerDirectLessonTest extends BaseTestCase
         $payload['scheduled_started_at'] = today()->addDays(2)->format('Y-m-d') . ' 10:00:00';
         $this->actingAs($trainer)->json('post', $url, $payload)->assertJsonPath('message', PtBooking::NO_REMAINING_MESSAGE);
         $this->assertSame(1, Lesson::query()->count());
+
+        // 회차를 다 잡은 이용권도 목록에 남고, 취소하면 회차가 돌아온다
+        $this->actingAs($trainer)->json('get', $url)->assertJsonPath('data.tickets.0.bookable_count', 0);
+        $this->actingAs($trainer)->json('delete', '/api/trainer/lessons/' . Lesson::query()->sole()->id . '/direct')->assertOk();
+        $this->actingAs($trainer)->json('get', $url)->assertJsonPath('data.tickets.0.bookable_count', 1);
     }
 }

@@ -16,6 +16,7 @@ class LessonResource extends JsonResource
             'trainer_id' => $this->trainer_id,
             'pt_ticket_id' => $this->pt_ticket_id,
             'round' => $this->round,
+            'is_direct' => (int) ($this->pt_booking_id === null),
             'scheduled_started_at' => $this->scheduled_started_at,
             'scheduled_ended_at' => $this->scheduled_ended_at,
             'started_at' => $this->started_at,

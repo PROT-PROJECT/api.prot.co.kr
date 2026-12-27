@@ -207,14 +207,19 @@ class MembershipPause extends BaseModel
     }
 
     // 승인 전에 보여 주는 내용
-    public static function preview(CenterUser $centerUser, string $startedOn, string $endedOn, ?int $exceptId = null): array
+    private static function getCancellationRows(Collection $lessons, Collection $bookings): array
     {
-        $rows = self::getCancelingLessons($centerUser, $startedOn, $endedOn)
-            ->concat(self::getPendingBookings($centerUser, $startedOn, $endedOn))
+        return collect($lessons->all())
+            ->concat($bookings->all())
             ->map(fn ($row) => ['scheduled_started_at' => $row->scheduled_started_at, 'trainer_name' => $row->trainer->name])
             ->sortBy('scheduled_started_at')
             ->values()
             ->all();
+    }
+
+    public static function preview(CenterUser $centerUser, string $startedOn, string $endedOn, ?int $exceptId = null): array
+    {
+        $rows = self::getCancellationRows(self::getCancelingLessons($centerUser, $startedOn, $endedOn), self::getPendingBookings($centerUser, $startedOn, $endedOn));
 
         return [
             'days' => self::getDays($startedOn, $endedOn),
@@ -239,9 +244,9 @@ class MembershipPause extends BaseModel
         }
 
         $items = self::getExtensions($centerUser, $this->started_on, $this->ended_on);
-        $cancellations = self::preview($centerUser, $this->started_on, $this->ended_on, $this->id)['cancellations'];
         $lessons = self::getCancelingLessons($centerUser, $this->started_on, $this->ended_on);
         $bookings = self::getPendingBookings($centerUser, $this->started_on, $this->ended_on);
+        $cancellations = self::getCancellationRows($lessons, $bookings);
 
         foreach ($items as $item) {
             $isMembership = $item['kind'] === 'membership';
