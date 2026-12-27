@@ -33,12 +33,27 @@ class AvailabilityRequest extends BaseFormRequest
             'slot_minutes' => ['required', 'integer', 'min:10', 'max:240'],
             'ended_on' => ['nullable', 'required_unless:repeat_type,' . AvailabilityRepeat::THIS_WEEK, 'date_format:Y-m-d'],
             'notify_users' => ['required', 'boolean'],
+            ...self::scopeRules(),
         ];
     }
 
     public function update()
     {
         return $this->store();
+    }
+
+    public function destroy()
+    {
+        return self::scopeRules();
+    }
+
+    // 반복 시간의 적용 범위. 없으면 반복 전체를 고친다 (예전 앱)
+    private static function scopeRules(): array
+    {
+        return [
+            'scope' => ['nullable', Rule::in(['ONCE', 'FOLLOWING'])],
+            'occurrence_date' => ['nullable', 'required_with:scope', 'date_format:Y-m-d', 'after_or_equal:today'],
+        ];
     }
 
     public function rules(): array
