@@ -53,7 +53,15 @@ class MembershipPause extends BaseModel
 
         return collect()
             ->concat(Membership::query()->where('center_user_id', $centerUser->id)->endsAfter($dayBefore)->get())
-            ->concat(PtTicket::query()->where('center_user_id', $centerUser->id)->endsAfter($dayBefore)->get());
+            // 남은 회차를 모두 예약해 둔 이용권(남은 횟수 0, 예정 수업 있음)도 쓰는 중이다
+            ->concat(PtTicket::query()
+                ->where('center_user_id', $centerUser->id)
+                ->whereNull('refunded_at')
+                ->where('expired_on', '>', $dayBefore)
+                ->where(fn ($query) => $query
+                    ->where(fn ($remainingQuery) => $remainingQuery->hasRemaining())
+                    ->orWhereHas('lessons', fn ($lessonQuery) => $lessonQuery->whereIn('status', [LessonStatus::SCHEDULED, LessonStatus::IN_PROGRESS])))
+                ->get());
     }
 
     public static function getRejectedMessage(CenterUser $centerUser, string $startedOn, string $endedOn, ?int $exceptId = null): ?string
@@ -113,7 +121,10 @@ class MembershipPause extends BaseModel
             }
         }
 
-        return null;
+        // 지난 날짜부터면 그동안 이용한 기록이 없어야 한다 (소급 등록, 며칠 뒤에 하는 승인)
+        $usedDates = $startedOn < today()->toDateString() ? self::getUsedDates($centerUser, $startedOn, $endedOn) : [];
+
+        return $usedDates ? '이용 기록이 있어 보류했어요: ' . implode(', ', $usedDates) : null;
     }
 
     // 승인하면 늘어나는 만료일
