@@ -316,8 +316,8 @@ class TrainerAuthTest extends BaseTestCase
             ->assertJsonPath('data.result', 'not_registered')
             ->assertJsonMissingPath('data.token');
 
-        // 탈퇴한 트레이너 계정은 찾지 않는다 (트레이너 계정 복구 화면이 없다)
-        Trainer::factory()->withdrawn(3)->create(['contact' => self::CONTACT]);
+        // 7일이 지난 탈퇴 계정은 찾지 않는다
+        Trainer::factory()->withdrawn(8)->create(['contact' => self::CONTACT]);
 
         $this->json('post', '/api/trainer/sign-in', ['contact' => self::CONTACT])
             ->assertStatus(200)
@@ -469,11 +469,11 @@ class TrainerAuthTest extends BaseTestCase
                 ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
         }
 
-        // 트레이너는 계정 복구가 없어 같은 번호로 로그인하면 가입 정보 없음이고, 7일 안에는 다시 가입할 수 없다
+        // 7일 안에는 같은 번호로 로그인하면 복구를 묻고, 7일 안에는 다시 가입할 수 없다
         $this->forgetLogin()->verifyContact(self::CONTACT, Trainer::class);
         $this->json('post', '/api/trainer/sign-in', ['contact' => self::CONTACT])
             ->assertStatus(200)
-            ->assertJsonPath('data.result', 'not_registered');
+            ->assertJsonPath('data.result', 'withdrawn');
         $this->json('post', '/api/trainer/sign-up', $this->form)
             ->assertStatus(403)
             ->assertJsonPath('message', '탈퇴 후 7일 이내에는 재가입이 불가합니다.');
@@ -555,5 +555,38 @@ class TrainerAuthTest extends BaseTestCase
                 ->assertStatus(422)
                 ->assertJsonPath('message', '연락처 형식이 올바르지 않습니다.');
         }
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 탈퇴한_트레이너는_7일_안에_복구하고_퇴사한_소속과_예전_토큰은_되살아나지_않는다()
+    {
+        $center = Center::factory()->create();
+        $trainer = Trainer::factory()->create(['contact' => self::CONTACT, 'center_id' => $center->id]);
+        $retired = CenterTrainer::factory()->create(['center_id' => $center->id, 'trainer_id' => $trainer->id, 'status' => CenterTrainerStatus::RESIGNED]);
+        $oldToken = JWTAuth::fromUser($trainer);
+
+        $this->forgetLogin()->json('delete', '/api/trainer/trainers', ['withdraw_reason' => 'PRIVACY'], ['Authorization' => 'Bearer ' . JWTAuth::fromUser($trainer)])->assertStatus(200);
+        $this->assertSame('PRIVACY', $trainer->fresh()->withdraw_reason);
+
+        $this->travel(6)->days();
+        $this->forgetLogin()->verifyContact(self::CONTACT, Trainer::class);
+        $token = $this->json('post', '/api/trainer/sign-in/restore', ['contact' => self::CONTACT])->assertStatus(200)->json('data.token');
+
+        $this->assertNull($trainer->fresh()->withdraw_reason);
+        $this->assertEquals(CenterTrainerStatus::RESIGNED, $retired->fresh()->status);
+        $this->forgetLogin()->json('get', '/api/trainer/trainers/me', [], ['Authorization' => 'Bearer ' . $token])->assertStatus(200);
+        $this->forgetLogin()->json('get', '/api/trainer/trainers/me', [], ['Authorization' => 'Bearer ' . $oldToken])->assertStatus(401);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 탈퇴하고_7일이_지나면_트레이너_계정을_복구할_수_없고_사유도_지운다()
+    {
+        $trainer = Trainer::factory()->withdrawn(8)->create(['contact' => self::CONTACT, 'withdraw_reason' => 'ETC']);
+        $this->verifyContact(self::CONTACT, Trainer::class);
+
+        $this->json('post', '/api/trainer/sign-in/restore', ['contact' => self::CONTACT])->assertStatus(403);
+
+        $this->artisan('accounts:erase-withdrawn')->assertSuccessful();
+        $this->assertNull(Trainer::withTrashed()->find($trainer->id)->withdraw_reason);
     }
 }

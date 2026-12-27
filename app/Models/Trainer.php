@@ -183,6 +183,9 @@ class Trainer extends Authenticatable implements HasMedia, JWTSubject
 
         Block::query()->where('trainer_id', $this->id)->delete();
         TrainerBlock::query()->where('trainer_id', $this->id)->delete();
+
+        // 개인별 탈퇴 사유는 복구 기간이 지나면 남기지 않는다
+        $this->update(['withdraw_reason' => null]);
     }
 
     public function trainingCenters()
