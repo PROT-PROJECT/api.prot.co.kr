@@ -53,6 +53,8 @@ class SendNotification implements ShouldQueue
         public string $message,
         public ?string $notifiableType,
         public ?int $notifiableId,
+        public ?string $subjectType = null,
+        public ?int $subjectId = null,
     ) {
     }
 
@@ -105,6 +107,8 @@ class SendNotification implements ShouldQueue
             'message' => $this->message,
             'notifiable_type' => $this->notifiableType,
             'notifiable_id' => $this->notifiableId,
+            'subject_type' => $this->subjectType,
+            'subject_id' => $this->subjectId,
             'read_at' => null,
             'created_at' => $now,
             'updated_at' => $now,

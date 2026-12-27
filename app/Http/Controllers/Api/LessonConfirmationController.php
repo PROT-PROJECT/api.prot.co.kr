@@ -48,7 +48,7 @@ class LessonConfirmationController extends ApiController
             if (!$isReceived) {
                 $name = $lesson->centerUser->name;
                 Notifier::send([$lesson->trainer], NotificationType::LESSON_CONFIRM_DISPUTED, $name, '수업을 받지 않았다고 답했어요', $lesson);
-                Notifier::sendToOwner($lesson->center, NotificationType::OWNER_LESSON_DISPUTED, '수업 확인이 보류되었습니다.', "{$name} 회원 · {$lesson->trainer->name} 트레이너");
+                Notifier::sendToOwner($lesson->center, NotificationType::OWNER_LESSON_DISPUTED, '수업 확인이 보류되었습니다.', "{$name} 회원 · {$lesson->trainer->name} 트레이너", $lesson);
             }
 
             return null;

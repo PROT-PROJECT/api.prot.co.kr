@@ -16,14 +16,20 @@ class NotificationController extends ApiController
      */
     public function index(Request $request)
     {
-        return NotificationResource::collection(Notification::getPageOf(auth()->user(), null, min(max($request->integer('per_page', 20), 1), 100), $request->boolean('unread')));
+        $page = Notification::getPageOf(auth()->user(), null, min(max($request->integer('per_page', 20), 1), 100), $request->boolean('unread'), $request->boolean('unhandled'));
+        $page->getCollection()->load('subject');
+
+        return NotificationResource::collection($page);
     }
 
     /** 전체 수(total_count)와 읽지 않은 수(unread_count)
      */
     public function summary()
     {
-        return $this->success(Notification::getCounts(auth()->user(), null));
+        return $this->success([
+            ...Notification::getCounts(auth()->user(), null),
+            'unhandled_count' => Notification::query()->whereMorphedTo('account', auth()->user())->recent()->unhandled()->count(),
+        ]);
     }
 
     public function readAll()

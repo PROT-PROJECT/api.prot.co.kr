@@ -71,6 +71,7 @@ class MembershipPauseController extends ApiController
             'status' => MembershipPause::PENDING,
             'started_on' => $request->started_on,
             'ended_on' => $request->ended_on,
+            'retro_reason' => $request->started_on < today()->toDateString() ? $request->retro_reason : null,
         ]);
 
         // 거절되면 방금 만든 행까지 남기지 않는다
