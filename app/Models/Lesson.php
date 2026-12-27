@@ -71,7 +71,7 @@ class Lesson extends BaseModel
             $lesson->member_confirm_status = LessonConfirmStatus::PENDING;
             $lesson->member_confirm_requested_at = now()->format('Y-m-d H:i:s');
             // 마감은 요청할 때 정한다. 대표가 기한을 바꿔도 이미 요청한 수업은 그대로다
-            $lesson->member_confirm_due_at = now()->addHours($lesson->center->lesson_confirm_hours ?? 48)->format('Y-m-d H:i:s');
+            $lesson->member_confirm_due_at = now()->addHours($lesson->center->lesson_confirm_hours ?? 24)->format('Y-m-d H:i:s');
         });
 
         static::updated(function (Lesson $lesson) {

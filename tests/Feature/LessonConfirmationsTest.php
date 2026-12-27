@@ -91,7 +91,7 @@ class LessonConfirmationsTest extends BaseTestCase
         $lesson = $this->createLesson();
         $lesson->update(['status' => LessonStatus::COMPLETED]);
 
-        $this->travel(47)->hours();
+        $this->travel(23)->hours();
         $this->artisan('lessons:auto-confirm');
         $this->assertSame(LessonConfirmStatus::PENDING, $lesson->fresh()->member_confirm_status);
 
