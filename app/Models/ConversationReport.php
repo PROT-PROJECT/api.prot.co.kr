@@ -29,7 +29,6 @@ class ConversationReport extends BaseModel
         $query->whereNull($query->qualifyColumn('handled_at'));
     }
 
-    // 신고한 계정 (회원이나 트레이너)
     // 최초 확인 기한: 영업일(주말, 공휴일 제외) 기준 24시간. 쉬는 날 접수하면 다음 영업일 0시부터 센다
     public static function getFirstCheckDueAt(Carbon $reportedAt): Carbon
     {
@@ -49,6 +48,7 @@ class ConversationReport extends BaseModel
         return $dueAt;
     }
 
+    // 신고한 계정 (회원이나 트레이너)
     public function getReporter(): User|Trainer
     {
         return $this->user ?? $this->trainer;
