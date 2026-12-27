@@ -50,7 +50,7 @@ class MembershipPauseController extends ApiController
                 'ended_on' => $request->ended_on,
             ]);
 
-            Notifier::sendToOwner($centerUser->center, NotificationType::OWNER_PAUSE_REQUESTED, '휴회 신청', "{$centerUser->name} 회원이 휴회를 신청했어요");
+            Notifier::sendToOwner($centerUser->center, NotificationType::OWNER_PAUSE_REQUESTED, '휴회 신청', "{$centerUser->name} 회원이 휴회를 신청했어요", $pause);
 
             return $pause;
         });

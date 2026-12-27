@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\LessonConfirmStatus;
+use App\Enums\ConsultationStatus;
 use App\Enums\NotificationCategory;
 use App\Enums\NotificationType;
 use App\Utils\AuthUtils;
@@ -51,7 +53,7 @@ class Notification extends BaseModel
     // 알림 화면 목록 (회원, 트레이너가 같이 쓴다). $category 가 null 이면 칩 "전체" 다
     // 가리키는 행의 값으로 카드 주소나 센터를 만드는 알림(NotificationType::readsNotifiable)은 그 행과 그 행의 회원, 트레이너(getNotifiableRelations)를 같이 받는다 (NotificationResource 의 url, center_id)
     // 목록의 알림은 모두 $account 의 것이라 받는 계정으로 $account 를 붙여 둔다. center_id 가 그 계정이 쓸 수 있는 센터인지 볼 때 같은 센터는 한 번만 조회한다 (canUseCenterId)
-    public static function getPageOf(Model $account, ?string $category, int $perPage, bool $unreadOnly = false): LengthAwarePaginator
+    public static function getPageOf(Model $account, ?string $category, int $perPage, bool $unreadOnly = false, bool $unhandledOnly = false): LengthAwarePaginator
     {
         $page = static::query()
             ->whereMorphedTo('account', $account)
@@ -60,6 +62,7 @@ class Notification extends BaseModel
                 $query->ofCategory($category);
             })
             ->when($unreadOnly, fn (Builder $query) => $query->whereNull('read_at'))
+            ->when($unhandledOnly, fn (Builder $query) => $query->unhandled())
             ->latest()
             ->latest('id')
             ->paginate($perPage);
@@ -135,6 +138,49 @@ class Notification extends BaseModel
     private static function getKeepStartedAt()
     {
         return now()->subDays(self::KEEP_DAYS);
+    }
+
+    // 대표 알림이 가리키는 일 (문의, 상담, 수업, 휴회)
+    public function subject()
+    {
+        return $this->morphTo();
+    }
+
+    // 답변·응답이 필요한데 아직 하지 않은 알림
+    public function scopeUnhandled(Builder $query): void
+    {
+        $query->whereHasMorph('subject', [Inquiry::class, Consultation::class, Lesson::class, MembershipPause::class], function (Builder $subjectQuery, string $class) {
+            match ($class) {
+                Inquiry::class => $subjectQuery->whereNull('answered_at'),
+                Consultation::class => $subjectQuery->where('status', ConsultationStatus::PENDING),
+                Lesson::class => $subjectQuery->where('member_confirm_status', LessonConfirmStatus::DISPUTED),
+                MembershipPause::class => $subjectQuery->where('status', MembershipPause::PENDING),
+            };
+        });
+    }
+
+    // TODO(처리할 일), DONE, DELETED. 처리할 것이 없는 알림은 null
+    public function getHandleStatus(): ?string
+    {
+        if ($this->subject_type === null) {
+            return null;
+        }
+
+        $subject = $this->subject;
+
+        if (!$subject) {
+            return 'DELETED';
+        }
+
+        $isTodo = match (true) {
+            $subject instanceof Inquiry => $subject->answered_at === null,
+            $subject instanceof Consultation => $subject->status === ConsultationStatus::PENDING,
+            $subject instanceof Lesson => $subject->member_confirm_status === LessonConfirmStatus::DISPUTED,
+            $subject instanceof MembershipPause => $subject->status === MembershipPause::PENDING,
+            default => false,
+        };
+
+        return $isTodo ? 'TODO' : 'DONE';
     }
 
     // 받는 계정 (회원 User, 트레이너 Trainer)

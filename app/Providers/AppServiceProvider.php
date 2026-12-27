@@ -66,6 +66,7 @@ class AppServiceProvider extends ServiceProvider
             // 문의 답변 알림이 가리키는 행이자 첨부 사진의 주인 (14)
             'inquiry' => Inquiry::class,
             'lesson' => Lesson::class,
+            'membership_pause' => \App\Models\MembershipPause::class,
             // 수업일지 도착 알림이 가리키는 행 (08)
             'lesson_journal' => LessonJournal::class,
             // 게시 알림이 가리키는 행이자 첨부 이미지의 주인 (13)

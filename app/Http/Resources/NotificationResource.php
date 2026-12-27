@@ -30,6 +30,7 @@ class NotificationResource extends JsonResource
             'category' => NotificationType::getCategory($this->type),
             // 카드를 누르면 갈 앱 주소 (푸시와 같다). 갈 곳이 없는 알림은 null 이고 카드를 눌러도 이동하지 않는다
             'url' => $url,
+            'handle_status' => $this->when($request->is('api/owner/*'), fn () => $this->getHandleStatus()),
             // 그 화면이 트레이너의 지금 센터만 여는 화면이면 그 센터 (NotificationType::getCenterId). 지금 센터가 다르면 앱이 이 센터로 고른 뒤 연다. 아니면 null
             // 받는 계정(account)은 목록(Notification::getPageOf)이 붙여 둔다
             'center_id' => NotificationType::getCenterId($this->type, $appPath, $url, $notifiable, $this->account, $this->notifiable_id),
