@@ -15,7 +15,21 @@ class Membership extends BaseModel
     protected $guarded = ['id'];
 
     protected $casts = [
+        'pause_rule' => 'array',
     ];
+
+    // 산 때의 휴회 조건을 남긴다. 상품에 아직 정한 적이 없으면 비워 두고 상품의 지금 조건을 따른다
+    protected static function booted(): void
+    {
+        static::creating(function (Membership $membership) {
+            $membership->pause_rule ??= MembershipProduct::withTrashed()->find($membership->membership_product_id)?->pause_rule;
+        });
+    }
+
+    public function getPauseRule(): ?array
+    {
+        return $this->pause_rule ?? $this->membershipProduct?->pause_rule;
+    }
 
     // 살아 있는 회원권: 환불하지 않았고 오늘이 started_on ~ ended_on 안. UserStatus, 체크인, 예약, 공지 노출 대상이 같이 쓴다
     public function scopeAlive(Builder $query): void

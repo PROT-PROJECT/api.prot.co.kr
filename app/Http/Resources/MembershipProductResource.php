@@ -17,6 +17,7 @@ class MembershipProductResource extends JsonResource
             'months' => $this->months,
             'price' => $this->price,
             'is_visible' => $this->is_visible,
+            'pause_rule' => $this->pause_rule,
             'order' => $this->order,
             'center' => CenterResource::make($this->whenLoaded('center')),
         ];

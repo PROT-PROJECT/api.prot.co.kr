@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Owner;
 
 use App\Http\Controllers\Api\ApiController;
+use App\Http\Requests\Owner\PauseRuleRequest;
 use App\Http\Requests\Owner\PtProductRequest;
 use App\Http\Resources\PtProductResource;
 use App\Models\Center;
@@ -83,6 +84,17 @@ class PtProductController extends ApiController
             'price' => $request->price,
             'valid_months' => $request->valid_months,
         ]);
+
+        return $this->success(PtProductResource::make($ptProduct->refresh()->load('trainer')));
+    }
+
+    public function pauseRule(PauseRuleRequest $request, PtProduct $ptProduct)
+    {
+        if ($ptProduct->center_id !== $this->getCurrentCenterOrFail()->id) {
+            return $this->failed('자기 헬스장 상품만 고칠 수 있습니다.');
+        }
+
+        $ptProduct->update(['pause_rule' => $request->toPauseRule()]);
 
         return $this->success(PtProductResource::make($ptProduct->refresh()->load('trainer')));
     }

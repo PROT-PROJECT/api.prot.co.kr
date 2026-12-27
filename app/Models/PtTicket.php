@@ -20,6 +20,7 @@ class PtTicket extends BaseModel
     protected $guarded = ['id'];
 
     protected $casts = [
+        'pause_rule' => 'array',
     ];
 
     /*
@@ -59,6 +60,8 @@ class PtTicket extends BaseModel
     protected static function booted(): void
     {
         static::creating(function (PtTicket $ptTicket) {
+            $ptTicket->pause_rule ??= PtProduct::withTrashed()->find($ptTicket->pt_product_id)?->pause_rule;
+
             $rule = Center::withTrashed()->find($ptTicket->center_id)?->getCancelRule();
 
             if ($rule === null) {
@@ -72,6 +75,11 @@ class PtTicket extends BaseModel
 
             $ptTicket->is_restorable ??= $rule['is_booking_restorable'];
         });
+    }
+
+    public function getPauseRule(): ?array
+    {
+        return $this->pause_rule ?? $this->ptProduct?->pause_rule;
     }
 
     // 이 이용권으로 예약할 때 적용하는 규정 [정책, 시간]

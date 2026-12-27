@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Owner;
 
 use App\Http\Controllers\Api\ApiController;
+use App\Http\Requests\Owner\PauseRuleRequest;
 use App\Http\Requests\Owner\MembershipProductRequest;
 use App\Http\Resources\MembershipProductResource;
 use App\Models\MembershipProduct;
@@ -85,6 +86,17 @@ class MembershipProductController extends ApiController
         $membershipProduct->delete();
 
         return $this->success();
+    }
+
+    public function pauseRule(PauseRuleRequest $request, MembershipProduct $membershipProduct)
+    {
+        if ($membershipProduct->center_id !== $this->getCurrentCenterOrFail()->id) {
+            return $this->failed(self::NOT_CURRENT_CENTER_UPDATE_MESSAGE);
+        }
+
+        $membershipProduct->update(['pause_rule' => $request->toPauseRule()]);
+
+        return $this->success(MembershipProductResource::make($membershipProduct->refresh()));
     }
 
     // 대표의 다른 지점 상품도 지금 센터가 아니면 고칠 수 없다
