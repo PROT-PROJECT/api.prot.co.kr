@@ -27,6 +27,7 @@ class MembershipPause extends BaseModel
 
     protected $casts = [
         'items' => 'array',
+        'cancellations' => 'array',
     ];
 
     public static function getDays(string $startedOn, string $endedOn): int
@@ -127,6 +128,39 @@ class MembershipPause extends BaseModel
         return $usedDates ? '이용 기록이 있어 보류했어요: ' . implode(', ', $usedDates) : null;
     }
 
+    // 이용권별 남은 휴회 한도. null 은 제한 없음
+    public static function getLimits(CenterUser $centerUser, string $startedOn, ?int $exceptId = null): array
+    {
+        $approved = static::query()
+            ->where('center_user_id', $centerUser->id)
+            ->where('status', self::APPROVED)
+            ->when($exceptId, fn ($query) => $query->whereKeyNot($exceptId))
+            ->get();
+
+        return self::getTickets($centerUser, $startedOn)
+            ->map(function ($ticket) use ($approved) {
+                $rule = $ticket->getPauseRule();
+                $used = $approved->filter(fn (self $pause) => collect($pause->items)->contains(
+                    fn (array $item) => $item['kind'] === self::getKind($ticket) && $item['id'] === $ticket->id
+                ));
+                $usedDays = $used->sum(fn (self $pause) => max(0, self::getDays($pause->started_on, $pause->ended_on)));
+
+                return [
+                    'kind' => self::getKind($ticket),
+                    'id' => $ticket->id,
+                    'name' => $ticket->name,
+                    'ended_on' => $ticket->{self::getEndColumn($ticket)},
+                    'is_allowed' => (int) (($rule['is_allowed'] ?? 0) === 1),
+                    'used_count' => $used->count(),
+                    'remaining_count' => isset($rule['count']) ? max(0, $rule['count'] - $used->count()) : null,
+                    'max_days' => $rule['max_days'] ?? null,
+                    'remaining_days' => isset($rule['total_days']) ? max(0, $rule['total_days'] - $usedDays) : null,
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
     // 승인하면 늘어나는 만료일
     public static function getExtensions(CenterUser $centerUser, string $startedOn, string $endedOn): array
     {
@@ -186,7 +220,9 @@ class MembershipPause extends BaseModel
             'days' => self::getDays($startedOn, $endedOn),
             'rejected_message' => self::getRejectedMessage($centerUser, $startedOn, $endedOn, $exceptId),
             'tickets' => self::getExtensions($centerUser, $startedOn, $endedOn),
+            'limits' => self::getLimits($centerUser, $startedOn, $exceptId),
             'cancellations' => $rows,
+            'used_records' => $startedOn < today()->toDateString() ? self::getUsedRecords($centerUser, $startedOn, $endedOn) : [],
         ];
     }
 
@@ -203,6 +239,7 @@ class MembershipPause extends BaseModel
         }
 
         $items = self::getExtensions($centerUser, $this->started_on, $this->ended_on);
+        $cancellations = self::preview($centerUser, $this->started_on, $this->ended_on, $this->id)['cancellations'];
         $lessons = self::getCancelingLessons($centerUser, $this->started_on, $this->ended_on);
         $bookings = self::getPendingBookings($centerUser, $this->started_on, $this->ended_on);
 
@@ -227,28 +264,36 @@ class MembershipPause extends BaseModel
             Notifier::send([$booking->trainer], NotificationType::PT_BOOKING_CANCELED, $centerUser->name, '휴회로 PT 예약이 취소됐어요', $booking);
         }
 
-        $this->update(['status' => self::APPROVED, 'items' => $items, 'decided_at' => now()]);
+        $this->update(['status' => self::APPROVED, 'items' => $items, 'cancellations' => $cancellations, 'decided_at' => now()]);
 
         Notifier::send([$centerUser->user], NotificationType::PAUSE_DECIDED, '휴회가 승인됐어요', "{$this->started_on} ~ {$this->ended_on}");
 
         return null;
     }
 
-    // 소급 기간에 남은 이용 기록(출석, 회차를 쓴 수업)의 날짜. 있으면 등록을 보류한다
-    public static function getUsedDates(CenterUser $centerUser, string $startedOn, string $endedOn): array
+    // 소급 기간에 남은 이용 기록(출석, 회차를 쓴 수업). 있으면 등록을 보류한다
+    public static function getUsedRecords(CenterUser $centerUser, string $startedOn, string $endedOn): array
     {
         $range = ["{$startedOn} 00:00:00", "{$endedOn} 23:59:59"];
+        $checkIns = CheckIn::query()->where('center_user_id', $centerUser->id)->whereBetween('created_at', $range)->get()
+            ->map(fn (CheckIn $checkIn) => ['at' => Carbon::parse($checkIn->created_at)->format('Y-m-d H:i:s'), 'type' => 'CHECK_IN', 'trainer_name' => null]);
+        $lessons = Lesson::query()
+            ->with('trainer')
+            ->whereIn('pt_ticket_id', PtTicket::query()->where('center_user_id', $centerUser->id)->select('id'))
+            ->usesTicket()
+            ->where('scheduled_started_at', '<', now()->format('Y-m-d H:i:s'))
+            ->whereBetween('scheduled_started_at', $range)
+            ->get()
+            ->map(fn (Lesson $lesson) => ['at' => $lesson->scheduled_started_at, 'type' => 'LESSON', 'trainer_name' => $lesson->trainer->name]);
 
-        return CheckIn::query()->where('center_user_id', $centerUser->id)->whereBetween('created_at', $range)->pluck('created_at')
-            ->concat(Lesson::query()
-                ->whereIn('pt_ticket_id', PtTicket::query()->where('center_user_id', $centerUser->id)->select('id'))
-                ->usesTicket()
-                ->where('scheduled_started_at', '<', now()->format('Y-m-d H:i:s'))
-                ->whereBetween('scheduled_started_at', $range)
-                ->pluck('scheduled_started_at'))
-            ->map(fn ($at) => Carbon::parse($at)->toDateString())
+        return $checkIns->concat($lessons)->sortBy('at')->values()->all();
+    }
+
+    public static function getUsedDates(CenterUser $centerUser, string $startedOn, string $endedOn): array
+    {
+        return collect(self::getUsedRecords($centerUser, $startedOn, $endedOn))
+            ->map(fn (array $record) => substr($record['at'], 0, 10))
             ->unique()
-            ->sort()
             ->values()
             ->all();
     }
@@ -282,7 +327,7 @@ class MembershipPause extends BaseModel
             $items[] = $item;
         }
 
-        $this->update(['ended_on' => today()->subDay()->toDateString(), 'items' => $items, 'released_at' => now()]);
+        $this->update(['ended_on' => today()->subDay()->toDateString(), 'items' => $items, 'returned_days' => $returnedDays, 'released_at' => now()]);
 
         $message = "{$centerUser->name} 회원이 휴회를 해제했어요";
         Notifier::sendToOwner($centerUser->center, NotificationType::OWNER_PAUSE_REQUESTED, '휴회 해제', $message);

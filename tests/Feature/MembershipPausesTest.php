@@ -147,4 +147,23 @@ class MembershipPausesTest extends BaseTestCase
         $this->travelBack();
         $this->assertSame(today()->addDays(30)->toDateString(), $this->membership->fresh()->ended_on);
     }
+
+    public function test_screens_get_limits_cancellations_and_returned_days(): void
+    {
+        Lesson::factory()->create([
+            'center_id' => $this->centerUser->center_id, 'center_user_id' => $this->centerUser->id, 'pt_ticket_id' => $this->ptTicket->id,
+            'status' => LessonStatus::SCHEDULED, 'round' => 1, 'scheduled_started_at' => today()->addDays(2)->setTime(10, 0)->format('Y-m-d H:i:s'),
+            'scheduled_ended_at' => today()->addDays(2)->setTime(11, 0)->format('Y-m-d H:i:s'),
+        ]);
+
+        $this->actingAs($this->centerUser->user)->json('get', '/api/membership-pauses')->assertOk()->assertJsonCount(2, 'limits');
+        $this->register(10)->assertOk();
+
+        $response = $this->actingAs($this->centerUser->user)->json('get', '/api/membership-pauses')->assertOk()
+            ->assertJsonCount(1, 'data.0.cancellations')->assertJsonPath('limits.0.used_count', 1);
+        $pauseId = $response->json('data.0.id');
+
+        $this->actingAs($this->centerUser->user)->json('post', "/api/membership-pauses/{$pauseId}/release")->assertOk()
+            ->assertJsonPath('data.returned_days', 10)->assertJsonPath('data.released_on', today()->toDateString());
+    }
 }

@@ -15,12 +15,13 @@ class MembershipPauseController extends ApiController
 {
     public function index()
     {
-        $pauses = MembershipPause::query()
-            ->where('center_user_id', $this->getCurrentCenterUserOrFail()->id)
-            ->latest('id')
-            ->get();
+        $centerUser = $this->getCurrentCenterUserOrFail();
+        $pauses = MembershipPause::query()->where('center_user_id', $centerUser->id)->latest('id')->get();
 
-        return MembershipPauseResource::collection($pauses);
+        // 신청 화면의 남은 한도
+        return MembershipPauseResource::collection($pauses)->additional([
+            'limits' => MembershipPause::getLimits($centerUser, today()->toDateString()),
+        ]);
     }
 
     public function preview(MembershipPauseRequest $request)
