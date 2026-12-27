@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\LessonStatus;
 use App\Models\Center;
 use App\Models\CenterUser;
+use App\Models\CheckIn;
 use App\Models\Lesson;
 use App\Models\Membership;
 use App\Models\MembershipPause;
@@ -92,5 +93,28 @@ class MembershipPausesTest extends BaseTestCase
         $this->actingAs($this->owner)->json('post', "/api/owner/membership-pauses/{$pause->id}/reject", ['reason' => '서류가 필요해요'])->assertOk();
         $this->actingAs($this->owner)->json('post', "/api/owner/membership-pauses/{$pause->id}/approve")->assertForbidden();
         $this->assertSame(today()->addDays(30)->toDateString(), $this->membership->fresh()->ended_on);
+    }
+
+    public function test_early_release_adds_only_used_days(): void
+    {
+        $this->register(10)->assertOk();
+        $pause = MembershipPause::query()->firstOrFail();
+
+        $this->travel(3)->days();
+        $this->actingAs($this->centerUser->user)->json('post', "/api/membership-pauses/{$pause->id}/release")->assertJsonPath('data.days', 3);
+
+        $this->travelBack();
+        $this->assertSame(today()->addDays(33)->toDateString(), $this->membership->fresh()->ended_on);
+        $this->assertSame(today()->addDays(33)->toDateString(), $this->ptTicket->fresh()->expired_on);
+    }
+
+    public function test_retroactive_registration_needs_reason_and_no_usage(): void
+    {
+        $form = ['center_user_id' => $this->centerUser->id, 'started_on' => today()->subDays(5)->toDateString(), 'ended_on' => today()->subDays(3)->toDateString()];
+        $this->actingAs($this->owner)->json('post', '/api/owner/membership-pauses', $form)->assertStatus(422);
+
+        CheckIn::factory()->create(['center_id' => $this->centerUser->center_id, 'center_user_id' => $this->centerUser->id, 'created_at' => today()->subDays(4)->setTime(9, 0)]);
+        $this->actingAs($this->owner)->json('post', '/api/owner/membership-pauses', [...$form, 'retro_reason' => '입원'])->assertForbidden();
+        $this->assertSame(0, MembershipPause::query()->count());
     }
 }

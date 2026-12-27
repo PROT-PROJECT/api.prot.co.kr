@@ -56,4 +56,20 @@ class MembershipPauseController extends ApiController
 
         return is_string($result) ? $this->failed($result) : $this->success(MembershipPauseResource::make($result));
     }
+
+    // 조기 해제
+    public function release(MembershipPause $membershipPause)
+    {
+        if ($membershipPause->center_user_id !== $this->getCurrentCenterUserOrFail()->id) {
+            return $this->failed('내 휴회만 해제할 수 있어요.');
+        }
+
+        $result = DB::transaction(function () use ($membershipPause) {
+            $pause = MembershipPause::query()->lockForUpdate()->findOrFail($membershipPause->id);
+
+            return $pause->release() ?? $pause;
+        });
+
+        return is_string($result) ? $this->failed($result) : $this->success(MembershipPauseResource::make($result));
+    }
 }

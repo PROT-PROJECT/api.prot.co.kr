@@ -223,6 +223,68 @@ class MembershipPause extends BaseModel
         return null;
     }
 
+    // 소급 기간에 남은 이용 기록(출석, 회차를 쓴 수업)의 날짜. 있으면 등록을 보류한다
+    public static function getUsedDates(CenterUser $centerUser, string $startedOn, string $endedOn): array
+    {
+        $range = ["{$startedOn} 00:00:00", "{$endedOn} 23:59:59"];
+
+        return CheckIn::query()->where('center_user_id', $centerUser->id)->whereBetween('created_at', $range)->pluck('created_at')
+            ->concat(Lesson::query()
+                ->whereIn('pt_ticket_id', PtTicket::query()->where('center_user_id', $centerUser->id)->select('id'))
+                ->usesTicket()
+                ->where('scheduled_started_at', '<', now()->format('Y-m-d H:i:s'))
+                ->whereBetween('scheduled_started_at', $range)
+                ->pluck('scheduled_started_at'))
+            ->map(fn ($at) => Carbon::parse($at)->toDateString())
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+    }
+
+    /*
+     * 조기 해제. 오늘부터 다시 이용하고 실제 쉰 일수만 만료일에 더한 것으로 되돌린다. 휴회 1회는 쓴 것으로 남고 취소한 예약은 되살리지 않는다.
+     * 트랜잭션 안에서 잠근 행에 부른다
+     */
+    public function release(): ?string
+    {
+        $today = today()->toDateString();
+
+        if ($this->status !== self::APPROVED || $this->started_on > $today || $this->ended_on < $today) {
+            return '지금 휴회 중인 건만 해제할 수 있어요.';
+        }
+
+        $centerUser = CenterUser::query()->lockForUpdate()->findOrFail($this->center_user_id);
+        $returnedDays = self::getDays($today, $this->ended_on);
+        $items = [];
+
+        foreach ($this->items as $item) {
+            $isMembership = $item['kind'] === 'membership';
+            $endColumn = $isMembership ? 'ended_on' : 'expired_on';
+            $ticket = ($isMembership ? Membership::class : PtTicket::class)::query()->lockForUpdate()->find($item['id']);
+
+            if ($ticket) {
+                $item['new_ended_on'] = Carbon::parse($ticket->{$endColumn})->subDays($returnedDays)->toDateString();
+                $ticket->update([$endColumn => $item['new_ended_on']]);
+            }
+
+            $items[] = $item;
+        }
+
+        $this->update(['ended_on' => today()->subDay()->toDateString(), 'items' => $items, 'released_at' => now()]);
+
+        $message = "{$centerUser->name} 회원이 휴회를 해제했어요";
+        Notifier::sendToOwner($centerUser->center, NotificationType::OWNER_PAUSE_REQUESTED, '휴회 해제', $message);
+        Notifier::send(
+            PtTicket::query()->with('trainer')->whereIn('id', collect($items)->where('kind', 'pt_ticket')->pluck('id'))->get()->pluck('trainer'),
+            NotificationType::PAUSE_RELEASED,
+            '휴회 해제',
+            $message,
+        );
+
+        return null;
+    }
+
     public function centerUser()
     {
         return $this->belongsTo(CenterUser::class)->withTrashed();

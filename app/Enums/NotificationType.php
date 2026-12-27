@@ -57,6 +57,7 @@ final class NotificationType extends Enum
     const OWNER_SUBSCRIPTION_PAID = 'OWNER_SUBSCRIPTION_PAID';
     const OWNER_HQ_NOTICE = 'OWNER_HQ_NOTICE';
     const PAUSE_DECIDED = 'PAUSE_DECIDED';
+    const PAUSE_RELEASED = 'PAUSE_RELEASED';
     const OWNER_PAUSE_REQUESTED = 'OWNER_PAUSE_REQUESTED';
 
     public static function getLabel($value)
@@ -100,6 +101,7 @@ final class NotificationType extends Enum
             self::OWNER_SUBSCRIPTION_PAID => '센터 이용 요금',
             self::OWNER_HQ_NOTICE => '본사 공지',
             self::PAUSE_DECIDED => '휴회 처리 결과',
+            self::PAUSE_RELEASED => '휴회 해제',
             self::OWNER_PAUSE_REQUESTED => '휴회 신청',
         ];
         return $items[$value] ?? null;
@@ -331,6 +333,7 @@ final class NotificationType extends Enum
             self::OWNER_SUBSCRIPTION_PAID => $rule(null, null),
             self::OWNER_HQ_NOTICE => $rule(null, null),
             self::PAUSE_DECIDED => $rule(null, null),
+            self::PAUSE_RELEASED => $rule(null, null),
             self::OWNER_PAUSE_REQUESTED => $rule(null, null),
         ];
     }
