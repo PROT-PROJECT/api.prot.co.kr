@@ -267,6 +267,13 @@ class MembershipPause extends BaseModel
         $this->update(['status' => self::APPROVED, 'items' => $items, 'cancellations' => $cancellations, 'decided_at' => now()]);
 
         Notifier::send([$centerUser->user], NotificationType::PAUSE_DECIDED, '휴회가 승인됐어요', "{$this->started_on} ~ {$this->ended_on}");
+        // 담당 트레이너에게도 알린다. 신청 없이 직접 등록한 수업은 여기서 처음 알게 된다
+        Notifier::send(
+            PtTicket::query()->with('trainer')->whereIn('id', collect($items)->where('kind', 'pt_ticket')->pluck('id'))->get()->pluck('trainer')->unique('id'),
+            NotificationType::MEMBER_PAUSED,
+            '회원 휴회',
+            "{$centerUser->name} 회원 휴회 {$this->started_on} ~ {$this->ended_on}" . ($lessons->count() > 0 ? ", 수업 {$lessons->count()}건 취소" : ''),
+        );
 
         return null;
     }
