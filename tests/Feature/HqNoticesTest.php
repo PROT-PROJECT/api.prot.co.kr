@@ -39,4 +39,34 @@ class HqNoticesTest extends BaseTestCase
         $this->actingAs(Admin::factory()->create(), 'admin')->json('post', '/api/admin/hq-notices', [])
             ->assertStatus(422)->assertJsonValidationErrors(['title', 'body']);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 고른_지점의_대표만_게시_기간에_보고_알림도_시작일에_한_번_간다()
+    {
+        [$target, $other] = [Owner::factory()->create(), Owner::factory()->create()];
+        $centers = [];
+        foreach ([$target, $other] as $owner) {
+            $centers[] = $center = Center::factory()->create(['owner_id' => $owner->id]);
+            $owner->update(['center_id' => $center->id]);
+        }
+        $start = today()->addDays(2)->toDateString();
+
+        $this->actingAs(Admin::factory()->create(), 'admin')->json('post', '/api/admin/hq-notices', [
+            'title' => '예고', 'body' => '내용', 'center_ids' => [$centers[0]->id], 'starts_on' => $start, 'ends_on' => $start,
+        ])->assertStatus(200);
+        $this->actingAs($target, 'owner')->json('get', '/api/owner/hq-notices')->assertJsonCount(0, 'data');
+        $this->json('get', '/api/owner/notifications')->assertJsonCount(0, 'data');
+
+        $this->travel(2)->days();
+        $this->artisan('hq-notices:publish')->assertSuccessful();
+        $this->artisan('hq-notices:publish')->assertSuccessful();
+
+        $this->actingAs($target, 'owner')->json('get', '/api/owner/hq-notices')->assertJsonCount(1, 'data');
+        $this->json('get', '/api/owner/notifications')->assertJsonCount(1, 'data')->assertJsonPath('data.0.center_id', $centers[0]->id);
+        $this->actingAs($other, 'owner')->json('get', '/api/owner/hq-notices')->assertJsonCount(0, 'data');
+        $this->json('get', '/api/owner/notifications')->assertJsonCount(0, 'data');
+
+        $this->travel(1)->days();
+        $this->actingAs($target, 'owner')->json('get', '/api/owner/hq-notices')->assertJsonCount(0, 'data');
+    }
 }

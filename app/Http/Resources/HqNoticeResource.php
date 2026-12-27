@@ -13,6 +13,9 @@ class HqNoticeResource extends JsonResource
             'id' => $this->id,
             'title' => $this->title,
             'body' => $this->body,
+            'center_ids' => $this->center_ids,
+            'starts_on' => $this->starts_on?->toDateString(),
+            'ends_on' => $this->ends_on?->toDateString(),
             'created_at' => $this->created_at->format('Y-m-d H:i:s'),
         ];
     }
