@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api\Trainer;
 use App\Enums\ConsentDocument;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\Trainer\AuthRequest;
+use App\Models\ContactVerification;
 use App\Models\Trainer;
 use App\Models\TrainerProfile;
 use App\Traits\AuthenticatesByContact;
 use App\Utils\StringUtils;
+use Illuminate\Support\Facades\DB;
 
 /*
  * 트레이너 가입, 로그인, 로그아웃. 회원과 같은 휴대폰 인증이다 (AuthenticatesByContact, 정해야할것 00-2).
@@ -43,15 +45,67 @@ class AuthController extends ApiController
         }, fn () => Trainer::isContactSuspended($contact) ? Trainer::SUSPENDED_MESSAGE : null);
     }
 
-    /** 트레이너 로그인. 트레이너 계정 복구 화면이 없어 탈퇴한 계정은 찾지 않는다
+    /** 트레이너 로그인. 탈퇴하고 7일 안인 계정은 복구할지 물을 값을 준다
      */
     public function signIn(AuthRequest $request)
     {
-        return $this->signInByContact(
-            Trainer::class,
-            StringUtils::extractNumber($request->contact),
-            fn () => $this->success(['result' => self::SIGN_IN_NOT_REGISTERED]),
-        );
+        $contact = StringUtils::extractNumber($request->contact);
+
+        return $this->signInByContact(Trainer::class, $contact, function () use ($contact) {
+            $trainer = $this->findRestorableTrainer($contact);
+
+            if (!$trainer) {
+                return $this->success(['result' => self::SIGN_IN_NOT_REGISTERED]);
+            }
+
+            return $this->success([
+                'result' => self::SIGN_IN_WITHDRAWN,
+                'restorable_until' => $trainer->deleted_at->copy()->addDays(Trainer::REJOIN_BLOCKED_DAYS)->toDateTimeString(),
+                'withdrawn_trainer' => ['name' => $trainer->name, 'created_at' => $trainer->created_at->toDateTimeString()],
+            ]);
+        });
+    }
+
+    /** 탈퇴한 트레이너 계정 복구와 로그인. 소속(퇴사 포함)은 탈퇴 때 바꾸지 않아 지금 상태를 그대로 따른다. 탈퇴 전에 발급한 토큰은 되살리지 않는다
+     */
+    public function restore(AuthRequest $request)
+    {
+        $contact = StringUtils::extractNumber($request->contact);
+
+        if (!ContactVerification::isVerified(Trainer::class, $contact)) {
+            return $this->failed(ContactVerification::REQUIRED_MESSAGE);
+        }
+
+        if (Trainer::isContactSuspended($contact)) {
+            return $this->failed(Trainer::SUSPENDED_MESSAGE);
+        }
+
+        $trainer = $this->findRestorableTrainer($contact);
+
+        if (!$trainer) {
+            return $this->failed('복구할 수 있는 계정이 없습니다.');
+        }
+
+        $isRestored = DB::transaction(function () use ($trainer, $contact) {
+            if (!ContactVerification::consume(Trainer::class, $contact)) {
+                return false;
+            }
+
+            $trainer->forceFill(['withdraw_reason' => null, 'restored_at' => now()->format('Y-m-d H:i:s')])->restore();
+
+            return true;
+        });
+
+        if (!$isRestored) {
+            return $this->failed(ContactVerification::REQUIRED_MESSAGE);
+        }
+
+        return $this->respondWithToken($trainer, (int) config('jwt.ttl'));
+    }
+
+    private function findRestorableTrainer(string $contact): ?Trainer
+    {
+        return Trainer::query()->recentlyWithdrawn()->where('contact', $contact)->latest('deleted_at')->first();
     }
 
     /** 토큰 재발급. 트레이너앱을 열 때 지금 토큰으로 새 30일 토큰을 받는다 (RespondsWithToken::respondWithRenewedToken)
