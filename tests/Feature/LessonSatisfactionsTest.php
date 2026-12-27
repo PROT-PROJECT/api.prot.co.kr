@@ -616,6 +616,14 @@ class LessonSatisfactionsTest extends BaseTestCase
         $this->respond($lesson, LessonSatisfaction::LIKE)->assertStatus(200)->assertJsonPath('data.opinion', null);
     }
 
+    public function test_member_can_send_private_opinion_with_like(): void
+    {
+        $lesson = $this->createCompletedLesson();
+
+        $this->saveSatisfaction($lesson, ['satisfaction' => LessonSatisfaction::LIKE, 'opinion' => '샤워실이 좁아요'])
+            ->assertStatus(200)->assertJsonPath('data.opinion', '샤워실이 좁아요');
+    }
+
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_지금_센터_트레이너별_만족도를_회원마다_마지막_응답으로_센다()
     {
