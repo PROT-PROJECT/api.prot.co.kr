@@ -45,6 +45,24 @@ class Availability extends BaseModel
         return $date;
     }
 
+    // $date 부터 잘라 낸다. $keepsAfter 면 그다음 회차부터는 원래대로 남긴다 (격주의 주기가 유지된다)
+    public function cutAt(Carbon $date, bool $keepsAfter): void
+    {
+        $next = $date->copy()->addWeeks($this->repeat_type === AvailabilityRepeat::BIWEEKLY ? 2 : 1)->toDateString();
+
+        if ($keepsAfter && $next <= $this->ended_on) {
+            $this->replicate()->fill(['started_on' => $next])->save();
+        }
+
+        if ($this->started_on >= $date->toDateString()) {
+            $this->delete();
+
+            return;
+        }
+
+        $this->update(['ended_on' => $date->copy()->subDay()->toDateString()]);
+    }
+
     public function occursOn(Carbon $date): bool
     {
         $dateString = $date->toDateString();

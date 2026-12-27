@@ -72,15 +72,33 @@ class AvailabilityController extends ApiController
         return $this->saveAvailability($request, $availability);
     }
 
-    public function destroy(Availability $availability)
+    public function destroy(AvailabilityRequest $request, Availability $availability)
     {
         if ($availability->trainer_id !== auth()->id() || $availability->center_id !== auth()->user()->getCurrentCenter()?->id) {
             return $this->failed(self::NOT_MY_AVAILABILITY_MESSAGE);
         }
 
-        $availability->delete();
+        $date = $this->getOccurrence($request, $availability);
+
+        if (is_string($date)) {
+            return $this->failed($date);
+        }
+
+        DB::transaction(fn () => $date ? $availability->cutAt($date, $request->scope === 'ONCE') : $availability->delete());
 
         return $this->success();
+    }
+
+    // 적용 범위를 고른 반복 시간의 그 날짜. 범위가 없거나 반복이 아니면 null, 그 날짜에 없는 시간이면 안내 문구
+    private function getOccurrence(AvailabilityRequest $request, Availability $availability): Carbon|string|null
+    {
+        if (!$request->scope || $availability->repeat_type === AvailabilityRepeat::THIS_WEEK) {
+            return null;
+        }
+
+        $date = Carbon::parse($request->occurrence_date);
+
+        return $availability->occursOn($date) ? $date : '그 날짜에는 이 가능시간이 없습니다.';
     }
 
     private function saveAvailability(AvailabilityRequest $request, ?Availability $saved)
@@ -104,13 +122,22 @@ class AvailabilityController extends ApiController
             }
 
             // 요일과 반복이 그대로면 첫 날짜를 지킨다 (격주의 주 순서가 바뀌지 않게)
-            $isSameCycle = $saved !== null && $saved->day === $request->day && $saved->repeat_type === $request->repeat_type;
-            $availability = $saved ?? new Availability(['trainer_id' => $trainer->id, 'center_id' => $center->id]);
+            $date = $saved === null ? null : $this->getOccurrence($request, $saved);
+
+            if (is_string($date)) {
+                return $date;
+            }
+
+            // 이번 일정만 고치면 그날 하루짜리 시간이 되고, 이후 일정도 고치면 그날부터 새 반복이 된다
+            $isOnce = $date !== null && $request->scope === 'ONCE';
+            $repeatType = $isOnce ? AvailabilityRepeat::THIS_WEEK : $request->repeat_type;
+            $isSameCycle = $date === null && $saved !== null && $saved->day === $request->day && $saved->repeat_type === $repeatType;
+            $availability = $date === null && $saved !== null ? $saved : new Availability(['trainer_id' => $trainer->id, 'center_id' => $center->id]);
             $availability->fill([
                 'day' => $request->day,
                 'start_time' => $request->start_time,
                 'end_time' => $request->end_time,
-                'repeat_type' => $request->repeat_type,
+                'repeat_type' => $repeatType,
                 'slot_minutes' => (int) $request->slot_minutes,
             ]);
 
@@ -118,8 +145,14 @@ class AvailabilityController extends ApiController
                 return '가능시간이 예약 단위보다 짧습니다.';
             }
 
-            $isThisWeek = $request->repeat_type === AvailabilityRepeat::THIS_WEEK;
-            $startedOn = $isSameCycle ? $availability->started_on : Availability::getFirstDate($request->day, $request->repeat_type)->toDateString();
+            $isThisWeek = $repeatType === AvailabilityRepeat::THIS_WEEK;
+
+            if ($date !== null) {
+                $availability->day = Weekday::of($date);
+                $startedOn = $date->toDateString();
+            } else {
+                $startedOn = $isSameCycle ? $availability->started_on : Availability::getFirstDate($request->day, $repeatType)->toDateString();
+            }
 
             if ($isThisWeek && $startedOn < today()->toDateString()) {
                 return '이번 주에 이미 지난 요일입니다.';
@@ -139,12 +172,16 @@ class AvailabilityController extends ApiController
                 ->where('trainer_id', $trainer->id)
                 ->where('day', $availability->day)
                 ->where('ended_on', '>=', today()->toDateString())
-                ->when($availability->exists, fn (Builder $query) => $query->whereKeyNot($availability->id))
+                ->when($saved !== null, fn (Builder $query) => $query->whereKeyNot($saved->id))
                 ->get()
                 ->contains(fn (Availability $other) => $availability->overlaps($other));
 
             if ($isOverlapped) {
                 return Availability::OVERLAPPED_MESSAGE;
+            }
+
+            if ($date !== null) {
+                $saved->cutAt($date, $isOnce);
             }
 
             $availability->save();
