@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\ConversationReport;
+use Carbon\Carbon;
 use App\Models\User;
 use App\Traits\MasksMemberInfo;
 use Illuminate\Http\Request;
@@ -26,6 +27,7 @@ class ConversationReportResource extends JsonResource
             'reporter_name' => $reporter instanceof User ? self::toMemberName($reporter->name, $request) : $reporter->name,
             'handled_at' => $this->handled_at,
             'created_at' => $this->created_at,
+            'first_check_due_at' => $this->when($request->is('api/admin/*'), fn () => ConversationReport::getFirstCheckDueAt(Carbon::parse($this->created_at))->format('Y-m-d H:i:s')),
         ];
     }
 }
