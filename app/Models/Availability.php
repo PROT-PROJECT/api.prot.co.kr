@@ -116,7 +116,7 @@ class Availability extends BaseModel
                     'ended_at' => $dayStart->copy()->addMinutes($startMinute + $minutes)->format('Y-m-d H:i:s'),
                 ]);
             })
-            ->reject(fn (array $slot) => PtBooking::isStartPassed($slot['started_at']))
+            ->reject(fn (array $slot) => PtBooking::isApprovalDeadlinePassed($slot['started_at']))
             ->reject(fn (array $slot) => $busyRanges->contains(fn (array $busy) => $slot['started_at'] < $busy['ended_at'] && $busy['started_at'] < $slot['ended_at']))
             ->pluck('time')
             ->unique()

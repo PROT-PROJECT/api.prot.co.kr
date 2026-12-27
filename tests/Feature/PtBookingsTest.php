@@ -374,14 +374,14 @@ class PtBookingsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 회원은_지금_정각에_시작하는_시각으로_예약을_신청할_수_없다()
+    public function 회원은_30분_안에_시작하는_시각으로_예약을_신청할_수_없다()
     {
         $this->storeBooking(['date' => '2026-05-13', 'start_time' => '10:00'])
             ->assertStatus(403)
             ->assertJsonPath('message', '예약할 수 없는 시간입니다. 다른 시간을 골라 주세요.');
         $this->assertEquals(0, PtBooking::query()->count());
 
-        $this->travelTo(Carbon::parse('2026-05-13 09:59:59'));
+        $this->travelTo(Carbon::parse('2026-05-13 09:29:59'));
         $this->storeBooking(['date' => '2026-05-13', 'start_time' => '10:00'])->assertStatus(200);
     }
 
@@ -1061,15 +1061,11 @@ class PtBookingsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 회원이_시작_30분_안으로_옮긴_수업은_30분_전_알림이_가지_않는다()
+    public function 회원은_시작_30분_안의_시간으로_예약을_옮길_수_없다()
     {
         $ptBooking = $this->createAcceptedBooking([], '2026-05-14 11:00:00');
         $this->travelTo(Carbon::parse('2026-05-13 10:35:00'));
-        $this->reschedule($ptBooking, '2026-05-13', '11:00')->assertStatus(200);
-
-        $this->artisan('notifications:lesson-reminders')->assertSuccessful();
-
-        $this->assertEquals(0, Notification::query()->where('type', NotificationType::LESSON_REMINDER)->count());
+        $this->reschedule($ptBooking, '2026-05-13', '11:00')->assertStatus(403)->assertJsonPath('message', PtBooking::NOT_FREE_TIME_MESSAGE);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -1735,7 +1731,7 @@ class PtBookingsTest extends BaseTestCase
             ->assertJsonPath('data.is_start_passed', 1);
         $this->accept($ptBooking)
             ->assertStatus(403)
-            ->assertJsonPath('message', '지난 시간은 수락할 수 없습니다.');
+            ->assertJsonPath('message', PtBooking::APPROVAL_DEADLINE_PASSED_MESSAGE);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -2019,21 +2015,21 @@ class PtBookingsTest extends BaseTestCase
     {
         $ptBooking = $this->createBooking([], '2026-05-13 09:00:00');
 
-        $this->accept($ptBooking)->assertStatus(403)->assertJsonPath('message', '지난 시간은 수락할 수 없습니다.');
+        $this->accept($ptBooking)->assertStatus(403)->assertJsonPath('message', PtBooking::APPROVAL_DEADLINE_PASSED_MESSAGE);
         $this->assertDatabaseHas('pt_bookings', ['id' => $ptBooking->id, 'status' => PtBookingStatus::PENDING]);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 트레이너는_지금_정각에_시작하는_신청을_수락할_수_없다()
+    public function 트레이너는_승인_마감이_지난_신청을_수락할_수_없다()
     {
         $ptBooking = $this->createBooking([], '2026-05-13 10:00:00');
 
         $this->assertEquals([], collect($this->getTrainerBookings(0)->assertStatus(200)->json('data'))->pluck('id')->all());
-        $this->accept($ptBooking)->assertStatus(403)->assertJsonPath('message', '지난 시간은 수락할 수 없습니다.');
+        $this->accept($ptBooking)->assertStatus(403)->assertJsonPath('message', PtBooking::APPROVAL_DEADLINE_PASSED_MESSAGE);
         $this->assertDatabaseHas('pt_bookings', ['id' => $ptBooking->id, 'status' => PtBookingStatus::PENDING]);
         $this->assertEquals(0, Lesson::query()->whereNotNull('pt_booking_id')->count());
 
-        $this->travelTo(Carbon::parse('2026-05-13 09:59:59'));
+        $this->travelTo(Carbon::parse('2026-05-13 09:29:59'));
         $this->assertEquals([$ptBooking->id], collect($this->getTrainerBookings(0)->assertStatus(200)->json('data'))->pluck('id')->all());
         $this->accept($ptBooking)->assertStatus(200)->assertJsonPath('data.status', PtBookingStatus::ACCEPTED);
     }
@@ -2297,4 +2293,35 @@ class PtBookingsTest extends BaseTestCase
         $this->actingAs($this->user)->json('get', '/api/admin/pt-bookings')->assertStatus(401);
         $this->actingAs($this->kimMinsu)->json('get', '/api/admin/pt-bookings')->assertStatus(401);
     }
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 승인_마감이_지난_대기_신청은_자동으로_끝낸다()
+    {
+        $closing = $this->createBooking([], '2026-05-13 10:30:00');
+        $open = $this->createBooking([], '2026-05-13 10:31:00');
+        $passed = $this->createBooking([], '2026-05-13 09:00:00');
+        $old = $this->createBooking([], '2026-05-10 09:00:00');
+        $accepted = $this->createAcceptedBooking([], '2026-05-13 10:20:00');
+
+        $this->accept($closing)->assertStatus(403)->assertJsonPath('message', PtBooking::APPROVAL_DEADLINE_PASSED_MESSAGE);
+
+        $this->artisan('pt-bookings:close-unapproved')->assertSuccessful();
+        $this->artisan('pt-bookings:close-unapproved')->assertSuccessful();
+
+        $this->assertSame(PtBookingStatus::REJECTED, $closing->fresh()->status);
+        $this->assertNotNull($closing->fresh()->expired_at);
+        $this->assertSame(PtBookingStatus::PENDING, $open->fresh()->status);
+        $this->assertSame(PtBookingStatus::REJECTED, $passed->fresh()->status);
+        $this->assertSame(PtBookingStatus::PENDING, $old->fresh()->status);
+        $this->assertSame(PtBookingStatus::ACCEPTED, $accepted->fresh()->status);
+        $this->assertSame(2, Notification::query()->where('type', NotificationType::PT_BOOKING_REJECTED)->count());
+        $this->assertSame(2, Notification::query()->where('type', NotificationType::PT_BOOKING_CANCELED)->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 시작_30분_안의_시간은_회원이_고를_수_없다()
+    {
+        $this->assertTrue(PtBooking::isApprovalDeadlinePassed('2026-05-13 10:30:00'));
+        $this->assertFalse(PtBooking::isApprovalDeadlinePassed('2026-05-13 10:31:00'));
+    }
+
 }

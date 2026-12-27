@@ -346,6 +346,27 @@ class PtBookingPaymentsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 승인_마감_환불이_실패하면_대기로_남고_다음_실행에서_한_번만_환불한다()
+    {
+        $ptBooking = $this->createPaidBooking();
+        $this->travelTo(Carbon::parse($ptBooking->scheduled_started_at)->addMinutes(10));
+        Http::fake(['api.tosspayments.com/v1/payments/*/cancel' => Http::sequence()
+            ->push(['code' => 'NOT_CANCELABLE_PAYMENT', 'message' => '취소 할 수 없는 결제 입니다.'], 403)
+            ->push(['status' => 'CANCELED'])]);
+
+        $this->artisan('pt-bookings:close-unapproved')->assertSuccessful();
+        $this->assertEquals(PtBookingStatus::PENDING, $ptBooking->refresh()->status);
+        $this->assertEquals(PaymentStatus::PAID, Payment::query()->sole()->status);
+        $this->assertEquals(0, Notification::query()->where('type', NotificationType::PT_BOOKING_REJECTED)->count());
+
+        $this->artisan('pt-bookings:close-unapproved')->assertSuccessful();
+        $this->artisan('pt-bookings:close-unapproved')->assertSuccessful();
+        $this->assertEquals(PtBookingStatus::REJECTED, $ptBooking->refresh()->status);
+        $this->assertEquals(PaymentStatus::REFUNDED, Payment::query()->sole()->status);
+        Http::assertSent(fn (HttpRequest $request) => ($request['cancelReason'] ?? null) === Payment::BOOKING_EXPIRED_REFUND_REASON);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 회원이_결제한_대기_신청을_취소하면_전액_환불된다()
     {
         $ptBooking = $this->createPaidBooking();

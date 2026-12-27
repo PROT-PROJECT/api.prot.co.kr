@@ -244,9 +244,9 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_가까운_시간순으로_트레이너를_볼_수_있다()
     {
-        // 도현 오늘 10:30, 이지원 오늘 11:00, 김민수 내일 08:00. 박정호는 예약 가능 칸이 없어 맨 뒤다 (시간 조건이 없으면 칸이 없어도 나온다)
-        // 지금(10:00) 정각에 시작하는 칸은 지난 시각이라 도현 칸은 10:30 에 연다 (HasScheduledTime::isStartPassed)
-        $this->createWeeklyAvailability($this->dohyun, $this->gangnam, Weekday::WED, '10:30', '11:30');
+        // 도현 오늘 10:40, 이지원 오늘 11:00, 김민수 내일 08:00. 박정호는 예약 가능 칸이 없어 맨 뒤다 (시간 조건이 없으면 칸이 없어도 나온다)
+        // 지금(10:00)부터 30분 안에 시작하는 칸은 마감이라 도현 칸은 10:40 에 연다 (PtBooking::isApprovalDeadlinePassed)
+        $this->createWeeklyAvailability($this->dohyun, $this->gangnam, Weekday::WED, '10:40', '11:40');
         $this->createWeeklyAvailability($this->leeJiwon, $this->gangnam, Weekday::WED, '11:00', '12:00');
         $this->createWeeklyAvailability($this->kimMinsu, $this->gangnam, Weekday::THU, '08:00', '10:00');
 
