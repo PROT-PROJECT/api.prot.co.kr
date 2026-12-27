@@ -29,7 +29,10 @@ class MembershipPauseController extends ApiController
             ->latest('id')
             ->paginate(30);
 
-        return MembershipPauseResource::collection($pauses);
+        // 직접 등록 화면에 어느 회원인지 보여 준다
+        $centerUser = $request->filled('center_user_id') ? $this->findCenterUser((int) $request->center_user_id) : null;
+
+        return MembershipPauseResource::collection($pauses)->additional(['member_name' => $centerUser?->name]);
     }
 
     public function preview(MembershipPauseRequest $request)
