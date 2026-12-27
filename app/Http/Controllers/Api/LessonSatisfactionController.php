@@ -57,7 +57,6 @@ class LessonSatisfactionController extends ApiController
                 ]);
             }
 
-            // 의견은 '아쉬워요' 에만 남는다. 예전 화면은 opinion 을 보내지 않으므로 그때는 그대로 둔다
             // 대표 전용 의견은 만족도와 무관하게 받는다. 보내지 않는 예전 화면이 좋아요로 바꾸면 지운다
             if ($request->has('opinion')) {
                 $lesson->update(['satisfaction_opinion' => $request->opinion]);
