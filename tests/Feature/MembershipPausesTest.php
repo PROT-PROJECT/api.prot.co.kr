@@ -56,6 +56,8 @@ class MembershipPausesTest extends BaseTestCase
 
     public function test_stricter_limit_blocks_owner_registration(): void
     {
+        $this->actingAs($this->owner)->json('get', '/api/owner/membership-pauses', ['center_user_id' => $this->centerUser->id])
+            ->assertJsonPath('member_name', $this->centerUser->name);
         $this->register(11)->assertForbidden();
         $this->assertSame(0, MembershipPause::query()->count());
     }
