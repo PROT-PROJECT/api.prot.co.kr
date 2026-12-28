@@ -100,8 +100,8 @@ class ConsentRecordsTest extends BaseTestCase
         $selectCenter($gangnam)->assertStatus(200);
 
         $this->assertEquals([
-            [ConsentDocument::CENTER_THIRD_PARTY, ConsentRecord::CURRENT_VERSION, $gangnam->id, ClientPlatform::IOS, '2027-01-05 10:00:00', null],
-            [ConsentDocument::CENTER_THIRD_PARTY, ConsentRecord::CURRENT_VERSION, $yeoksam->id, ClientPlatform::IOS, '2027-01-05 11:00:00', null],
+            [ConsentDocument::CENTER_THIRD_PARTY, ConsentRecord::CENTER_SHARING_VERSION, $gangnam->id, ClientPlatform::IOS, '2027-01-05 10:00:00', null],
+            [ConsentDocument::CENTER_THIRD_PARTY, ConsentRecord::CENTER_SHARING_VERSION, $yeoksam->id, ClientPlatform::IOS, '2027-01-05 11:00:00', null],
         ], $this->getRecords($user));
 
         $otherCenter = Center::factory()->create(['owner_id' => $owner->id]);
@@ -180,7 +180,7 @@ class ConsentRecordsTest extends BaseTestCase
     {
         $center = Center::factory()->create(['owner_id' => Owner::factory()->create()->id, 'name' => '스트롱핏 강남점']);
         $this->user->consentRecords()->create(['document' => ConsentDocument::USER_TERMS, 'version' => null, 'agreed_at' => '2026-12-01 09:00:00']);
-        $this->user->consentRecords()->create(['document' => ConsentDocument::CENTER_THIRD_PARTY, 'version' => ConsentRecord::CURRENT_VERSION, 'center_id' => $center->id, 'platform' => ClientPlatform::ANDROID, 'agreed_at' => '2027-01-02 09:00:00']);
+        $this->user->consentRecords()->create(['document' => ConsentDocument::CENTER_THIRD_PARTY, 'version' => ConsentRecord::CENTER_SHARING_VERSION, 'center_id' => $center->id, 'platform' => ClientPlatform::ANDROID, 'agreed_at' => '2027-01-02 09:00:00']);
         $this->user->consentRecords()->create(['document' => ConsentDocument::MARKETING, 'version' => ConsentRecord::CURRENT_VERSION, 'platform' => ClientPlatform::IOS, 'agreed_at' => '2027-01-03 09:00:00', 'withdrawn_at' => '2027-01-04 09:00:00']);
         $center->delete();
         $this->trainer->consentRecords()->create(['document' => ConsentDocument::TRAINER_TERMS, 'version' => ConsentRecord::CURRENT_VERSION, 'agreed_at' => '2027-01-01 09:00:00']);
@@ -205,5 +205,11 @@ class ConsentRecordsTest extends BaseTestCase
         $this->forgetLogin();
         $this->actingAs($this->user)->json('get', '/api/users/me')->assertStatus(200)->assertJsonMissingPath('data.consent_records');
         $this->actingAs($this->admin, 'admin')->json('get', '/api/admin/users')->assertStatus(200)->assertJsonMissingPath('data.0.consent_records');
+    }
+
+    public function test_bumps_only_documents_whose_text_changed()
+    {
+        $this->assertSame('2027-01-06', ConsentRecord::versionOf(ConsentDocument::USER_TERMS));
+        $this->assertSame('2027-01-01', ConsentRecord::versionOf(ConsentDocument::CENTER_THIRD_PARTY));
     }
 }

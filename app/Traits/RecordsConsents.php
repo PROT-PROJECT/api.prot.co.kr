@@ -18,7 +18,7 @@ trait RecordsConsents
     {
         $this->consentRecords()->create([
             'document' => $document,
-            'version' => ConsentRecord::CURRENT_VERSION,
+            'version' => ConsentRecord::versionOf($document),
             'center_id' => $centerId,
             'platform' => ClientPlatform::fromRequest(request()),
             'agreed_at' => now()->format('Y-m-d H:i:s'),
