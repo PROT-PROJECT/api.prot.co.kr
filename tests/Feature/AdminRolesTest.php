@@ -333,7 +333,7 @@ class AdminRolesTest extends BaseTestCase
         $this->assertEquals([$answered->id], collect($this->json('get', '/api/admin/inquiries', ['assignee' => Admin::ASSIGNEE_NONE])->json('data'))->pluck('id')->all());
         $this->json('get', '/api/admin/inquiries', ['assignee' => 'all'])->assertStatus(422)->assertJsonValidationErrors('assignee');
 
-        $openOriginal($inquiry)->assertStatus(200)->assertJsonPath('data.center_user.name', '이지훈')->assertJsonPath('data.center_user.contact', '01012345678');
+        $openOriginal($inquiry)->assertStatus(200)->assertJsonPath('data.center_user.name', '이지훈')->assertJsonPath('data.center_user.contact', '010-****-5678');
         $this->assertEquals([AdminAccessTarget::INQUIRY, $inquiry->id], [AdminAccessLog::query()->sole()->target_type, AdminAccessLog::query()->sole()->target_id]);
 
         $this->json('patch', "/api/admin/inquiries/{$inquiry->id}", ['type' => $inquiry->type, 'title' => $inquiry->title, 'description' => $inquiry->description, 'answer' => '확인했습니다.'])
