@@ -86,10 +86,18 @@ class LessonConfirmationsTest extends BaseTestCase
     }
 
     #[Test]
-    public function 기한이_지나면_자동_완료한다()
+    public function 일지가_도착한_뒤_기한이_지나면_자동_완료한다()
     {
         $lesson = $this->createLesson();
         $lesson->update(['status' => LessonStatus::COMPLETED]);
+
+        // 일지를 보내지 않으면 아무리 지나도 자동 완료하지 않는다
+        $this->travel(3)->days();
+        $this->artisan('lessons:auto-confirm');
+        $this->assertSame(LessonConfirmStatus::PENDING, $lesson->fresh()->member_confirm_status);
+        $this->assertNull($lesson->fresh()->member_confirm_due_at);
+
+        $lesson->journal()->create(['review' => '고생하셨어요.', 'written_at' => now()->format('Y-m-d H:i:s')]);
 
         $this->travel(23)->hours();
         $this->artisan('lessons:auto-confirm');

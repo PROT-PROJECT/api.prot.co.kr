@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\LessonConfirmStatus;
 use App\Traits\FiltersByDays;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Support\Collection;
@@ -14,6 +15,21 @@ use Illuminate\Support\Collection;
 class LessonJournal extends BaseModel
 {
     use FiltersByDays, HasFactory;
+
+    // 일지를 처음 회원에게 보내면 확인 대기 중인 수업의 자동 완료 기한이 그때부터 시작한다
+    protected static function booted(): void
+    {
+        static::saved(function (LessonJournal $journal) {
+            if ($journal->written_at === null || (!$journal->wasRecentlyCreated && !$journal->wasChanged('written_at'))) {
+                return;
+            }
+
+            $lesson = $journal->lesson()->first();
+            if ($lesson->member_confirm_status === LessonConfirmStatus::PENDING && $lesson->member_confirm_due_at === null) {
+                $lesson->update(['member_confirm_due_at' => $lesson->newConfirmDueAt()]);
+            }
+        });
+    }
 
     // 오늘 총평 최대 길이 (LessonJournalForm REVIEW_MAX_LENGTH)
     const REVIEW_MAX_LENGTH = 300;

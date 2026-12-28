@@ -70,8 +70,9 @@ class Lesson extends BaseModel
 
             $lesson->member_confirm_status = LessonConfirmStatus::PENDING;
             $lesson->member_confirm_requested_at = now()->format('Y-m-d H:i:s');
-            // 마감은 요청할 때 정한다. 대표가 기한을 바꿔도 이미 요청한 수업은 그대로다
-            $lesson->member_confirm_due_at = now()->addHours($lesson->center->lesson_confirm_hours ?? 24)->format('Y-m-d H:i:s');
+            // 자동 완료 기한은 수업일지가 회원에게 도착한 때부터다. 아직 보내지 않았으면 비워 두고 보낼 때 정한다 (LessonJournal)
+            $isJournalSent = $lesson->journal()->whereNotNull('written_at')->exists();
+            $lesson->member_confirm_due_at = $isJournalSent ? $lesson->newConfirmDueAt() : null;
         });
 
         static::updated(function (Lesson $lesson) {
@@ -79,6 +80,12 @@ class Lesson extends BaseModel
                 Notifier::send([$lesson->centerUser->user], NotificationType::LESSON_CONFIRM_REQUESTED, $lesson->trainer->name, 'PT 수업을 받으셨나요? 확인해 주세요', $lesson);
             }
         });
+    }
+
+    // 마감은 정할 때의 기한으로 잡는다. 대표가 기한을 바꿔도 이미 정한 수업은 그대로다
+    public function newConfirmDueAt(): string
+    {
+        return now()->addHours($this->center->lesson_confirm_hours ?? 24)->format('Y-m-d H:i:s');
     }
 
     // 회원에게 차감으로 보여 주는 수업: 마감 뒤 취소, 노쇼, 그리고 확인 대기와 보류가 아닌 끝난 수업. 예약 가능 횟수는 usesTicket 이 따로 센다
