@@ -246,14 +246,14 @@ class UnusableCentersTest extends BaseTestCase
         $parkJungho = $this->createTrainer('박정호', [$this->yeoksam->id => CenterTrainerStatus::ACTIVE]);
         $this->endGangnam();
 
-        $this->actingAs($parkJungho)->json('post', '/api/trainer/center-trainers', ['code' => $this->gangnam->code])
+        $this->actingAs($parkJungho)->json('post', '/api/trainer/center-trainers', ['agrees' => ['third_party' => true], 'code' => $this->gangnam->code])
             ->assertStatus(403)->assertJsonPath('message', Center::UNUSABLE_MESSAGE);
         $this->assertSame(1, $parkJungho->centerTrainers()->count());
 
         $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/centers/{$this->gangnam->id}/select")
             ->assertStatus(403)->assertJsonPath('message', Center::UNUSABLE_MESSAGE);
 
-        $this->json('post', '/api/trainer/center-trainers', ['code' => $this->yeoksam->code])->assertStatus(200);
+        $this->json('post', '/api/trainer/center-trainers', ['agrees' => ['third_party' => true], 'code' => $this->yeoksam->code])->assertStatus(200);
         $usableByName = collect($this->json('get', '/api/trainer/center-trainers')->assertStatus(200)->json('data'))->pluck('center.is_usable', 'center.name')->all();
         $this->assertEquals(['스트롱핏 강남점' => 0, '짐무드 역삼점' => 1], $usableByName);
         $this->assertSame($this->yeoksam->id, $this->kimMinsu->fresh()->center_id);
@@ -265,7 +265,7 @@ class UnusableCentersTest extends BaseTestCase
         $this->createLesson(['status' => LessonStatus::IN_PROGRESS, 'started_at' => now()->subMinutes(30)->format('Y-m-d H:i:s'), 'scheduled_started_at' => '2027-01-05 14:30:00', 'scheduled_ended_at' => '2027-01-05 15:30:00']);
 
         $yeoksamUser = $this->linkToYeoksam();
-        $this->actingAs($this->kimMinsu)->json('post', '/api/trainer/center-trainers', ['code' => $this->yeoksam->code])->assertStatus(200);
+        $this->actingAs($this->kimMinsu)->json('post', '/api/trainer/center-trainers', ['agrees' => ['third_party' => true], 'code' => $this->yeoksam->code])->assertStatus(200);
         $this->kimMinsu->fresh()->update(['center_id' => $this->yeoksam->id]);
         $yeoksamTicket = PtTicket::factory()->create(['center_user_id' => $yeoksamUser->id, 'trainer_id' => $this->kimMinsu->id, 'lesson_count' => 10]);
         $yeoksamLesson = Lesson::factory()->create(['pt_ticket_id' => $yeoksamTicket->id, 'scheduled_started_at' => '2027-01-05 15:00:00', 'scheduled_ended_at' => '2027-01-05 16:00:00']);

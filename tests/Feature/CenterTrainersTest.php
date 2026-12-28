@@ -70,9 +70,20 @@ class CenterTrainersTest extends BaseTestCase
         ]);
     }
 
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 지점_제공에_동의해야_소속을_등록하고_동의를_기록한다()
+    {
+        $this->actingAs($this->trainer)->addCenter(['code' => 'YS728', 'agrees' => []])
+            ->assertStatus(403)->assertJsonPath('message', '헬스장에 개인정보를 제공하는 데 동의해주세요.');
+        $this->assertSame(0, $this->trainer->consentRecords()->where('document', 'CENTER_THIRD_PARTY')->count());
+
+        $this->addCenter(['code' => 'YS728'])->assertStatus(200);
+        $this->assertSame($this->yeoksam->id, $this->trainer->consentRecords()->where('document', 'CENTER_THIRD_PARTY')->sole()->center_id);
+    }
+
     private function addCenter(array $data)
     {
-        return $this->json('post', '/api/trainer/center-trainers', $data);
+        return $this->json('post', '/api/trainer/center-trainers', ['agrees' => ['third_party' => true], ...$data]);
     }
 
     private function deleteCenterTrainer(CenterTrainer $centerTrainer)
