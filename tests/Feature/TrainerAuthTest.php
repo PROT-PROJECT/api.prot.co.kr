@@ -36,7 +36,7 @@ class TrainerAuthTest extends BaseTestCase
             'name' => '김민수',
             'gender' => Gender::MALE,
             'contact' => '010-1234-5678',
-            'agrees' => ['terms' => 1, 'privacy' => 1, 'profile' => 1],
+            'agrees' => ['terms' => 1, 'privacy' => 1, 'profile' => 1, 'gender_collect' => 1, 'gender_public' => 1],
         ];
     }
 
@@ -63,6 +63,20 @@ class TrainerAuthTest extends BaseTestCase
         }
 
         $this->assertFalse(Trainer::query()->where('contact', self::CONTACT)->exists());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 성별은_두_동의를_모두_받았을_때만_저장한다()
+    {
+        $this->verifyContact(self::CONTACT, Trainer::class);
+        $form = $this->form;
+        unset($form['agrees']['gender_public']);
+
+        $this->json('post', '/api/trainer/sign-up', $form)->assertStatus(200);
+
+        $trainer = Trainer::query()->where('contact', self::CONTACT)->firstOrFail();
+        $this->assertNull($trainer->gender);
+        $this->assertFalse($trainer->consentRecords()->where('document', 'TRAINER_GENDER')->exists());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
