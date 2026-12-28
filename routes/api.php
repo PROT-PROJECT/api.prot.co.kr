@@ -165,6 +165,8 @@ Route::middleware(['user', 'record-app-usage'])->group(function () {
     Route::post("/membership-pauses/{membershipPause}/release", [\App\Http\Controllers\Api\MembershipPauseController::class, "release"]);
     Route::get("/memberships/current", [\App\Http\Controllers\Api\MembershipController::class, "current"]);
     Route::get("/pt-tickets/current", [\App\Http\Controllers\Api\PtTicketController::class, "current"]);
+    Route::get("/health-consents", [\App\Http\Controllers\Api\PtHealthConsentController::class, "index"]);
+    Route::patch("/pt-tickets/{ptTicket}/health-consent", [\App\Http\Controllers\Api\PtHealthConsentController::class, "update"]);
 
     Route::get("/routines", [\App\Http\Controllers\Api\RoutineController::class, "index"]);
     Route::post("/workouts", [\App\Http\Controllers\Api\WorkoutController::class, "store"]);
@@ -250,6 +252,8 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
     Route::get("/home", [\App\Http\Controllers\Api\Trainer\HomeController::class, "index"]);
 
     Route::get("/center-trainers", [\App\Http\Controllers\Api\Trainer\CenterTrainerController::class, "index"]);
+    Route::get("/center-users/{centerUser}/health-records", [\App\Http\Controllers\Api\Trainer\PtHealthRecordController::class, "index"]);
+    Route::put("/pt-tickets/{ptTicket}/health-record", [\App\Http\Controllers\Api\Trainer\PtHealthRecordController::class, "update"]);
     Route::post("/center-trainers", [\App\Http\Controllers\Api\Trainer\CenterTrainerController::class, "store"]);
     Route::delete("/center-trainers/{centerTrainer}", [\App\Http\Controllers\Api\Trainer\CenterTrainerController::class, "destroy"]);
     Route::patch("/centers/{center}/select", [\App\Http\Controllers\Api\Trainer\CenterController::class, "select"]);

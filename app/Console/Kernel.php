@@ -44,6 +44,7 @@ class Kernel extends ConsoleKernel
         $schedule->command('notifications:routine-reminders')->everyMinute()->withoutOverlapping(self::ROUTINE_REMINDERS_LOCK_MINUTES);
 
         $schedule->command('hq-notices:publish')->dailyAt('09:00');
+        $schedule->command('pt-health:purge')->dailyAt('04:20');
         $schedule->command('notices:push')->everyMinute()->withoutOverlapping(self::NOTICES_PUSH_LOCK_MINUTES);
 
         $schedule->command('payments:close-unconfirmed-orders')->everyTenMinutes()->withoutOverlapping(self::CLOSE_UNCONFIRMED_ORDERS_LOCK_MINUTES);

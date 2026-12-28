@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\LessonStatus;
 use App\Enums\PtBookingStatus;
 use App\Enums\PtProductType;
 use App\Enums\TrainerUserSource;
@@ -120,6 +121,16 @@ class PtTicket extends BaseModel
             ->whereNotNull($endedQuery->qualifyColumn('refunded_at'))
             ->orWhere($endedQuery->qualifyColumn('expired_on'), '<', today()->toDateString())
             ->orWhereNot(fn (Builder $remainingQuery) => $remainingQuery->hasRemaining()));
+    }
+
+    // 계약이 살아 있다: 환불하지 않았고 만료 전이며, 남은 횟수가 있거나 아직 끝나지 않은 수업이 있다 (건강정보 열람 조건)
+    public function scopeInContract(Builder $query): void
+    {
+        $query->whereNull($query->qualifyColumn('refunded_at'))
+            ->where($query->qualifyColumn('expired_on'), '>=', today()->toDateString())
+            ->where(fn (Builder $openQuery) => $openQuery
+                ->where(fn (Builder $remainingQuery) => $remainingQuery->hasRemaining())
+                ->orWhereIn($openQuery->qualifyColumn('id'), Lesson::query()->whereIn('status', [LessonStatus::SCHEDULED, LessonStatus::IN_PROGRESS])->whereNotNull('pt_ticket_id')->select('pt_ticket_id')));
     }
 
     // 남은 횟수가 1 이상이다 (횟수를 쓴 수업 수 < 총 횟수. 횟수를 쓴 수업은 CANCELED 가 아닌 수업과 늦은 취소 수업, Lesson::scopeUsesTicket)
