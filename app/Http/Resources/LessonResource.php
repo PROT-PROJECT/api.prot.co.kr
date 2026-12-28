@@ -32,7 +32,7 @@ class LessonResource extends JsonResource
             'member_confirm_due_at' => $this->when($this->member_confirm_due_at !== null, $this->member_confirm_due_at),
             'restored_at' => $this->restored_at,
             'restore_reason' => $this->restore_reason,
-            'is_restorable' => $this->when($this->relationLoaded('ptTicket'), fn () => (int) ((int) $this->is_late_canceled === 1 && $this->restored_at === null && (bool) $this->ptTicket?->is_restorable)),
+            'is_restorable' => $this->when($this->relationLoaded('ptTicket'), fn () => (int) ((int) $this->is_late_canceled === 1 && $this->restored_at === null && $this->ptTicket?->isRestorableNow())),
             'memo' => $this->when($request->is('api/trainer/*'), $this->memo),
             'duration_minutes' => $this->getDurationMinutes(),
             'satisfaction' => $this->when(!$request->is('api/trainer/*') && !$request->is('api/owner/*'), $this->satisfaction),
