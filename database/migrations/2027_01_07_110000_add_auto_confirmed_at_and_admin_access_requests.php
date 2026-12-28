@@ -26,7 +26,11 @@ return new class extends Migration
             $table->dateTime('decided_at')->nullable();
             $table->dateTime('expires_at')->nullable();
             $table->timestamps();
-            $table->index(['target_type', 'target_id', 'admin_id']);
+            // 같은 대상에 대기 중인 신청은 하나만. 대기가 아니면 null 이라 유니크에 걸리지 않는다
+            $table->string('pending_key', 41)->nullable()->virtualAs("case when status = 'PENDING' then concat(target_type, ':', target_id) end")->unique();
+            $table->index(['target_type', 'target_id', 'status']);
+            $table->index(['admin_id', 'created_at']);
+            $table->index(['status', 'expires_at']);
         });
     }
 
