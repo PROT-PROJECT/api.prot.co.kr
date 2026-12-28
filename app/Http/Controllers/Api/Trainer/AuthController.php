@@ -27,10 +27,12 @@ class AuthController extends ApiController
         $data = $request->safe();
         $contact = StringUtils::extractNumber($data['contact']);
 
-        return $this->signUpByContact(Trainer::class, $contact, function () use ($data, $contact) {
+        $gender = $request->boolean('agrees.gender_collect') && $request->boolean('agrees.gender_public') ? $request->input('gender') : null;
+
+        return $this->signUpByContact(Trainer::class, $contact, function () use ($data, $contact, $gender) {
             $trainer = Trainer::createWithTrainerCode([
                 'name' => $data['name'],
-                'gender' => $data['gender'],
+                'gender' => $gender,
                 'contact' => $contact,
                 'terms_agreed_at' => now()->toDateTimeString(),
             ]);
@@ -40,6 +42,9 @@ class AuthController extends ApiController
 
             $trainer->recordConsent(ConsentDocument::TRAINER_TERMS);
             $trainer->recordConsent(ConsentDocument::TRAINER_PROFILE);
+            if ($gender !== null) {
+                $trainer->recordConsent(ConsentDocument::TRAINER_GENDER);
+            }
 
             return $trainer;
         }, fn () => Trainer::isContactSuspended($contact) ? Trainer::SUSPENDED_MESSAGE : null);

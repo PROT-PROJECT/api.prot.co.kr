@@ -13,7 +13,8 @@ class AuthRequest extends BaseFormRequest
     {
         return [
             'name' => ['required', 'string', 'max:50'],
-            'gender' => ['required', Gender::ruleIn()],
+            // 성별은 선택. 수집·이용과 공개에 모두 동의해야 저장한다
+            'gender' => ['nullable', Gender::ruleIn()],
             'contact' => ['required', 'string', 'max:20', Regex::MOBILE_RULE],
             'agrees.terms' => ['accepted'],
             'agrees.privacy' => ['accepted'],
