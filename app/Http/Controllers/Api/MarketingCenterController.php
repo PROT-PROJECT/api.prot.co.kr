@@ -46,10 +46,10 @@ class MarketingCenterController extends ApiController
         return $this->success($this->list(auth()->user()));
     }
 
-    // 회원은 연결한 지점, 트레이너는 소속 지점
+    // 회원은 연결한 지점, 트레이너는 근무 중인 소속 지점
     private function centerIds($account)
     {
-        return $account instanceof User ? $account->centerUsers()->pluck('center_id') : $account->centerTrainers()->pluck('center_id');
+        return $account instanceof User ? $account->centerUsers()->pluck('center_id') : $account->centerTrainers()->where('status', \App\Enums\CenterTrainerStatus::ACTIVE)->pluck('center_id');
     }
 
     private function list($account)
