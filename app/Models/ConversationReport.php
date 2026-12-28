@@ -31,6 +31,8 @@ class ConversationReport extends BaseModel
     }
 
     // 최초 확인 기한: 영업일(주말, 공휴일 제외) 기준 24시간. 쉬는 날 접수하면 다음 영업일 0시부터 센다
+    const URGENT_REASONS = [ConversationReportReason::SEXUAL, ConversationReportReason::FRAUD];
+
     // 긴급 신고(성범죄, 사기·개인정보)는 운영시간(영업일 09~22시) 기준 1시간 (본사 취급기준 I03 5)
     public static function getFirstCheckDueAt(Carbon $reportedAt, ?string $reason = null): Carbon
     {
@@ -80,7 +82,7 @@ class ConversationReport extends BaseModel
 
     public static function isUrgent(?string $reason): bool
     {
-        return in_array($reason, [ConversationReportReason::SEXUAL, ConversationReportReason::FRAUD], true);
+        return in_array($reason, self::URGENT_REASONS, true);
     }
 
     // 신고한 계정 (회원이나 트레이너)

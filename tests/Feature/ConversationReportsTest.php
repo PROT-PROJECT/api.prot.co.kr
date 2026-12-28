@@ -166,6 +166,23 @@ class ConversationReportsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 처리_전_긴급_신고가_있는_대화를_정렬과_상관없이_먼저_보여_준다()
+    {
+        $urgent = $this->conversation;
+        $urgent->forceFill(['created_at' => now()->subDay()])->save();
+        $normal = $this->createConversation(null, $this->kimMinsu);
+        ConversationReport::factory()->for($urgent)->create(['user_id' => $this->user->id, 'reason' => ConversationReportReason::FRAUD]);
+        ConversationReport::factory()->for($normal)->create(['user_id' => $this->user->id, 'reason' => ConversationReportReason::SPAM]);
+
+        $this->actingAs($this->admin, 'admin');
+        foreach ([[], ['order_by' => 'created_at', 'order_direction' => 'desc']] as $query) {
+            $rows = $this->json('get', '/api/admin/conversations', $query)->assertStatus(200)->json('data');
+            $this->assertEquals([[$urgent->id, true], [$normal->id, false]], collect($rows)->map(fn (array $row) => [$row['id'], $row['is_urgent']])->all());
+        }
+        $this->json('get', "/api/admin/conversations/{$urgent->id}")->assertJsonPath('data.is_urgent', true);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 신고_내용은_회원과_트레이너_대화_응답에_없다()
     {
         ConversationReport::factory()->for($this->conversation)->create(['trainer_id' => $this->kimMinsu->id]);
