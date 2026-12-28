@@ -141,6 +141,7 @@ Route::middleware(['user', 'record-app-usage'])->group(function () {
     Route::post("/broadcasting/auth", [\Illuminate\Broadcasting\BroadcastController::class, "authenticate"]);
     Route::post("/renew-token", [\App\Http\Controllers\Api\AuthController::class, "renewToken"]);
     Route::get("/users/me", [\App\Http\Controllers\Api\UserController::class, "show"]);
+    Route::get("/consent-records", [\App\Http\Controllers\Api\ConsentRecordController::class, "index"]);
     Route::delete("/users", [\App\Http\Controllers\Api\UserController::class, "destroy"]);
     Route::patch("/users/me", [\App\Http\Controllers\Api\UserController::class, "update"]);
     Route::post("/users/me/location-agreement", [\App\Http\Controllers\Api\UserController::class, "agreeLocation"]);
@@ -244,6 +245,7 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
     Route::post("/broadcasting/auth", [\Illuminate\Broadcasting\BroadcastController::class, "authenticate"]);
     Route::post("/renew-token", [\App\Http\Controllers\Api\Trainer\AuthController::class, "renewToken"]);
     Route::get("/trainers/me", [\App\Http\Controllers\Api\Trainer\TrainerController::class, "show"]);
+    Route::get("/consent-records", [\App\Http\Controllers\Api\ConsentRecordController::class, "index"]);
     Route::post("/trainers/me/location-agreement", [\App\Http\Controllers\Api\Trainer\TrainerController::class, "agreeLocation"]);
     Route::delete("/trainers", [\App\Http\Controllers\Api\Trainer\TrainerController::class, "destroy"]);
 

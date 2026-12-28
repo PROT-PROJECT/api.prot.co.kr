@@ -206,4 +206,16 @@ class ConsentRecordsTest extends BaseTestCase
         $this->actingAs($this->user)->json('get', '/api/users/me')->assertStatus(200)->assertJsonMissingPath('data.consent_records');
         $this->actingAs($this->admin, 'admin')->json('get', '/api/admin/users')->assertStatus(200)->assertJsonMissingPath('data.0.consent_records');
     }
+
+    public function test_accounts_see_only_their_own_consent_records()
+    {
+        $this->user->consentRecords()->create(['document' => ConsentDocument::MARKETING, 'version' => '2027-01-06', 'agreed_at' => '2027-01-03 09:00:00', 'withdrawn_at' => '2027-01-04 09:00:00']);
+        $this->trainer->consentRecords()->create(['document' => ConsentDocument::TRAINER_TERMS, 'version' => '2027-01-06', 'agreed_at' => '2027-01-02 09:00:00']);
+
+        $this->actingAs($this->user)->json('get', '/api/consent-records')->assertStatus(200)->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.document', ConsentDocument::MARKETING)
+            ->assertJsonPath('data.0.withdrawn_at', '2027-01-04 09:00:00');
+        $this->actingAs($this->trainer)->json('get', '/api/trainer/consent-records')->assertStatus(200)->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.document', ConsentDocument::TRAINER_TERMS);
+    }
 }
