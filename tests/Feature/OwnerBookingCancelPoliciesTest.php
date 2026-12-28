@@ -128,4 +128,39 @@ class OwnerBookingCancelPoliciesTest extends BaseTestCase
             ->assertJsonPath('data.booking_cancel_scheduled', null);
         $this->updateCancelPolicy(['booking_cancel_policy' => PtCancelPolicy::BEFORE_START, 'effective_on' => '2026-05-31'])->assertStatus(422);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 기존_이용권은_회원이_동의해야_바뀐_규정이_적용된다()
+    {
+        $member = User::factory()->create(['center_id' => $this->gangnam->id]);
+        $centerUser = CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'user_id' => $member->id]);
+        $ticket = PtTicket::factory()->create(['center_id' => $this->gangnam->id, 'center_user_id' => $centerUser->id, 'started_on' => today()->toDateString(), 'expired_on' => today()->addMonth()->toDateString()]);
+        $before = $ticket->getCancelPolicy($this->gangnam);
+
+        $this->updateCancelPolicy(['booking_cancel_policy' => PtCancelPolicy::BEFORE_START, 'asks_existing' => true])->assertStatus(422);
+        $this->updateCancelPolicy(['booking_cancel_policy' => PtCancelPolicy::BEFORE_START, 'asks_existing' => true, 'change_reason' => '운영 방식 변경'])->assertStatus(200);
+        $this->assertSame($before, $ticket->fresh()->getCancelPolicy($this->gangnam));
+
+        $this->actingAs($member)->json('get', '/api/cancel-rule-changes')->assertStatus(200)->assertJsonCount(1, 'data');
+        $other = User::factory()->create();
+        $this->actingAs($other)->json('patch', "/api/pt-tickets/{$ticket->id}/cancel-rule-change", ['is_agreed' => true])->assertStatus(403);
+        $this->actingAs($member)->json('patch', "/api/pt-tickets/{$ticket->id}/cancel-rule-change", ['is_agreed' => true])->assertStatus(200);
+        $this->assertSame([PtCancelPolicy::BEFORE_START, null], $ticket->fresh()->getCancelPolicy($this->gangnam));
+        $this->json('get', '/api/cancel-rule-changes')->assertJsonCount(0, 'data');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 요청받은_회원은_알림_하나만_받고_규정을_되돌리면_요청이_지워진다()
+    {
+        $member = User::factory()->create(['center_id' => $this->gangnam->id]);
+        $centerUser = CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'user_id' => $member->id]);
+        $ticket = PtTicket::factory()->create(['center_id' => $this->gangnam->id, 'center_user_id' => $centerUser->id]);
+
+        $this->updateCancelPolicy(['booking_cancel_policy' => PtCancelPolicy::BEFORE_START, 'asks_existing' => true, 'change_reason' => '운영 방식 변경'])->assertStatus(200);
+        $this->assertSame(1, $member->notifications()->count());
+        $this->assertNotNull($ticket->fresh()->cancel_change);
+
+        $this->updateCancelPolicy(['booking_cancel_policy' => PtCancelPolicy::PREVIOUS_DAY])->assertStatus(200);
+        $this->assertNull($ticket->fresh()->cancel_change);
+    }
 }
