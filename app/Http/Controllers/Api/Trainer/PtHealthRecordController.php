@@ -6,6 +6,7 @@ use App\Enums\CenterTrainerStatus;
 use App\Http\Controllers\Api\ApiController;
 use App\Models\CenterTrainer;
 use App\Models\PtHealthRecord;
+use App\Models\User;
 use Illuminate\Http\Request;
 
 // 지정 트레이너의 PT 건강정보. 동의, 담당, 소속, 계약이 모두 살아 있을 때만 보고 쓴다
@@ -44,6 +45,7 @@ class PtHealthRecordController extends ApiController
 
         return PtHealthRecord::query()
             ->where('trainer_id', $trainerId)
+            ->whereIn('user_id', User::query()->select('id'))
             ->whereIn('center_id', $centerIds)
             ->whereHas('ptTicket', fn ($query) => $query->where('trainer_id', $trainerId)->inContract());
     }

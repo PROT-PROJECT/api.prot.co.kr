@@ -36,6 +36,8 @@ class PtHealthRecordsTest extends BaseTestCase
         $write($first)->assertStatus(403);
         $consent(User::factory()->create(), true)->assertStatus(403);
         $consent($member, true)->assertStatus(200);
+        $consent($member, true)->assertStatus(200);
+        $this->assertSame(1, $member->consentRecords()->where('document', 'PT_HEALTH')->count());
         $write($first)->assertStatus(200);
         $this->assertNotSame('왼쪽 무릎', DB::table('pt_health_records')->value('pain_parts'));
         $read($first)->assertJsonPath('data.0.pain_parts', '왼쪽 무릎');
@@ -65,5 +67,23 @@ class PtHealthRecordsTest extends BaseTestCase
         $this->artisan('pt-health:purge')->assertSuccessful();
 
         $this->assertSame(0, PtHealthRecord::query()->count());
+    }
+
+    #[Test]
+    public function 탈퇴하면_트레이너에게_막히고_개인정보를_지울_때_건강정보도_지운다()
+    {
+        $member = User::factory()->create();
+        $centerUser = CenterUser::factory()->create(['user_id' => $member->id]);
+        $ticket = PtTicket::factory()->create(['center_user_id' => $centerUser->id]);
+        CenterTrainer::query()->create(['center_id' => $ticket->center_id, 'trainer_id' => $ticket->trainer_id, 'status' => CenterTrainerStatus::ACTIVE, 'joined_on' => today()->toDateString()]);
+        $this->actingAs($member)->json('patch', "/api/pt-tickets/{$ticket->id}/health-consent", ['is_agreed' => true])->assertStatus(200);
+        $member->withdraw(null);
+
+        $this->actingAs($ticket->trainer)->json('get', "/api/trainer/center-users/{$centerUser->id}/health-records")->assertStatus(200)->assertJsonCount(0, 'data');
+
+        $member->erasePersonalInfo();
+
+        $this->assertSame(0, PtHealthRecord::query()->count());
+        $this->assertNotNull($member->consentRecords()->where('document', 'PT_HEALTH')->first()->withdrawn_at);
     }
 }

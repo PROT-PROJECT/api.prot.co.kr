@@ -49,15 +49,15 @@ class PtHealthConsentController extends ApiController
             $record = PtHealthRecord::query()->firstWhere('pt_ticket_id', $ticket->id);
 
             if ($isAgreed) {
+                // 같은 담당자에게 다시 보낸 동의는 기록을 늘리지 않는다
+                if ($record?->trainer_id === $ticket->trainer_id) {
+                    return true;
+                }
                 $record ??= new PtHealthRecord(['pt_ticket_id' => $ticket->id, 'user_id' => $user->id, 'center_id' => $ticket->center_id]);
                 $record->fill(['trainer_id' => $ticket->trainer_id, 'consented_at' => now()->format('Y-m-d H:i:s')])->save();
                 $user->recordConsent(ConsentDocument::PT_HEALTH, $ticket->center_id);
-            } elseif ($record) {
-                $record->delete();
-                // 같은 지점의 다른 이용권에 동의가 남아 있으면 동의 내역은 그대로 둔다
-                if (!PtHealthRecord::query()->where('user_id', $user->id)->where('center_id', $ticket->center_id)->exists()) {
-                    $user->withdrawConsent(ConsentDocument::PT_HEALTH, $ticket->center_id);
-                }
+            } else {
+                $record?->deleteAndWithdraw();
             }
             PtHealthRecord::logAccess($ticket->id, $isAgreed ? 'AGREE' : 'DELETE');
 
