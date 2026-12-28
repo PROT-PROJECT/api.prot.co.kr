@@ -29,6 +29,11 @@ class RouteServiceProvider extends ServiceProvider
 
     public const APP_INSTALL_REQUESTS_PER_MINUTE = 10;
 
+    // 채팅 메시지 도배 방지. 계정마다 MESSAGE_WINDOW_SECONDS 초에 MESSAGES_PER_WINDOW 개까지 보낸다
+    public const MESSAGES_PER_WINDOW = 10;
+
+    public const MESSAGE_WINDOW_SECONDS = 10;
+
     public function boot()
     {
         $this->configureRateLimiting();
@@ -81,6 +86,18 @@ class RouteServiceProvider extends ServiceProvider
 
         RateLimiter::for('app-install', function (Request $request) {
             return $this->limitByIp($request, self::APP_INSTALL_REQUESTS_PER_MINUTE);
+        });
+
+        // 화면이 안내 문구를 띄우도록 IP 한도와 같이 403 과 message 로 거절한다
+        RateLimiter::for('message', function (Request $request) {
+            return Limit::perSecond(self::MESSAGES_PER_WINDOW, self::MESSAGE_WINDOW_SECONDS)
+                ->by($this->getAccountKey($request))
+                ->response(function (Request $request, array $headers) {
+                    return response()->json([
+                        'message' => '메시지를 너무 빠르게 보내고 있어요. 잠시 후 다시 시도해주세요.',
+                        'status_code' => 403,
+                    ], 403, $headers);
+                });
         });
     }
 

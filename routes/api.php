@@ -217,7 +217,7 @@ Route::middleware(['user', 'record-app-usage'])->group(function () {
     Route::get("/conversations/{conversation}", [\App\Http\Controllers\Api\ConversationController::class, "show"]);
     Route::patch("/conversations/{conversation}/read", [\App\Http\Controllers\Api\ConversationController::class, "read"]);
     Route::get("/conversations/{conversation}/messages", [\App\Http\Controllers\Api\MessageController::class, "index"]);
-    Route::post("/conversations/{conversation}/messages", [\App\Http\Controllers\Api\MessageController::class, "store"]);
+    Route::post("/conversations/{conversation}/messages", [\App\Http\Controllers\Api\MessageController::class, "store"])->middleware('throttle:message');
     Route::post("/conversations/{conversation}/reports", [\App\Http\Controllers\Api\ConversationController::class, "report"]);
     Route::delete("/reviews/{review}", [\App\Http\Controllers\Api\ReviewController::class, "destroy"]);
     Route::post("/reviews/{review}/reports", [\App\Http\Controllers\Api\ReviewController::class, "report"]);
@@ -352,7 +352,7 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
     Route::get("/conversations/{conversation}", [\App\Http\Controllers\Api\Trainer\ConversationController::class, "show"]);
     Route::patch("/conversations/{conversation}/read", [\App\Http\Controllers\Api\Trainer\ConversationController::class, "read"]);
     Route::get("/conversations/{conversation}/messages", [\App\Http\Controllers\Api\Trainer\MessageController::class, "index"]);
-    Route::post("/conversations/{conversation}/messages", [\App\Http\Controllers\Api\Trainer\MessageController::class, "store"]);
+    Route::post("/conversations/{conversation}/messages", [\App\Http\Controllers\Api\Trainer\MessageController::class, "store"])->middleware('throttle:message');
     Route::post("/conversations/{conversation}/reports", [\App\Http\Controllers\Api\Trainer\ConversationController::class, "report"]);
     Route::get("/blocks", [\App\Http\Controllers\Api\Trainer\BlockController::class, "index"]);
     Route::post("/blocks", [\App\Http\Controllers\Api\Trainer\BlockController::class, "store"]);
@@ -487,7 +487,7 @@ Route::middleware(['owner', 'usable-center'])->prefix("/owner")->group(function 
 
     Route::post("/conversations", [\App\Http\Controllers\Api\Owner\ConversationController::class, "store"]);
     Route::get("/conversations/{conversation}/messages", [\App\Http\Controllers\Api\Owner\MessageController::class, "index"]);
-    Route::post("/conversations/{conversation}/messages", [\App\Http\Controllers\Api\Owner\MessageController::class, "store"]);
+    Route::post("/conversations/{conversation}/messages", [\App\Http\Controllers\Api\Owner\MessageController::class, "store"])->middleware('throttle:message');
 });
 
 Route::post('/images', [\App\Http\Controllers\Api\ImageController::class, 'store'])->middleware('throttle:upload');

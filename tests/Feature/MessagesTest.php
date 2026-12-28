@@ -22,6 +22,7 @@ use App\Models\Review;
 use App\Models\Trainer;
 use App\Models\TrainerBlock;
 use App\Models\User;
+use App\Providers\RouteServiceProvider;
 use App\Utils\Constants;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -117,6 +118,31 @@ class MessagesTest extends BaseTestCase
         $ownerConversation = $this->createOwnerUserConversation($this->leeJihoon);
         $this->sendMessage($this->user, $ownerConversation, ['type' => MessageType::TEXT, 'body' => 'PT 4회권을 12회권으로 업그레이드 가능한가요?'])->assertStatus(200);
         $this->assertEquals(1, $ownerConversation->messages()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 메시지는_계정마다_정한_시간에_정한_개수까지만_보낼_수_있다()
+    {
+        $send = fn (User|Trainer|Owner $account, Conversation $conversation) => $this->sendMessage($account, $conversation, ['type' => MessageType::TEXT, 'body' => '안녕하세요']);
+        $senders = [
+            [$this->user, $this->conversation],
+            [$this->kimMinsu, $this->conversation],
+            [$this->owner, $this->createOwnerUserConversation($this->leeJihoon)],
+        ];
+
+        // 회원, 트레이너, 대표를 따로 센다
+        foreach ($senders as [$account, $conversation]) {
+            for ($count = 0; $count < RouteServiceProvider::MESSAGES_PER_WINDOW; $count++) {
+                $send($account, $conversation)->assertStatus(200);
+            }
+
+            $send($account, $conversation)->assertStatus(403)->assertJsonPath('message', '메시지를 너무 빠르게 보내고 있어요. 잠시 후 다시 시도해주세요.');
+        }
+
+        $this->assertEquals(RouteServiceProvider::MESSAGES_PER_WINDOW * count($senders), Message::query()->count());
+
+        $this->travel(RouteServiceProvider::MESSAGE_WINDOW_SECONDS + 1)->seconds();
+        $send($this->user, $this->conversation)->assertStatus(200);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
