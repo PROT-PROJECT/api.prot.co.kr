@@ -148,4 +148,19 @@ class OwnerBookingCancelPoliciesTest extends BaseTestCase
         $this->assertSame([PtCancelPolicy::BEFORE_START, null], $ticket->fresh()->getCancelPolicy($this->gangnam));
         $this->json('get', '/api/cancel-rule-changes')->assertJsonCount(0, 'data');
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 요청받은_회원은_알림_하나만_받고_규정을_되돌리면_요청이_지워진다()
+    {
+        $member = User::factory()->create(['center_id' => $this->gangnam->id]);
+        $centerUser = CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'user_id' => $member->id]);
+        $ticket = PtTicket::factory()->create(['center_id' => $this->gangnam->id, 'center_user_id' => $centerUser->id]);
+
+        $this->updateCancelPolicy(['booking_cancel_policy' => PtCancelPolicy::BEFORE_START, 'asks_existing' => true, 'change_reason' => '운영 방식 변경'])->assertStatus(200);
+        $this->assertSame(1, $member->notifications()->count());
+        $this->assertNotNull($ticket->fresh()->cancel_change);
+
+        $this->updateCancelPolicy(['booking_cancel_policy' => PtCancelPolicy::PREVIOUS_DAY])->assertStatus(200);
+        $this->assertNull($ticket->fresh()->cancel_change);
+    }
 }
