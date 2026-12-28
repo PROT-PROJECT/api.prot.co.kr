@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Support\Facades\DB;
 use App\Services\MemberGrowth;
 use App\Traits\ErasesPersonalInfo;
 use App\Traits\HasCurrentCenter;
@@ -64,6 +65,11 @@ class User extends Authenticatable implements HasMedia, JWTSubject
     protected function eraseOwnRecords(): void
     {
         $this->update(['nickname' => null, 'nickname_changed_at' => null]);
+
+        // 카카오, Apple 연결을 지운다. 정지했거나 신고를 확인 중인 계정은 연락처처럼 남겨 다시 가입하지 못하게 한다
+        if (!$this->isSuspended() && !$this->hasPendingReport()) {
+            DB::table('user_social_accounts')->where('user_id', $this->id)->delete();
+        }
 
         $centerUserIds = $this->centerUsers()->withTrashed()->pluck('id');
 
