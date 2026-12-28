@@ -60,7 +60,7 @@ class TossBilling
     // 빌링키 발급. 카드 등록창이 돌려준 인증 키(authKey, 한 번만 쓸 수 있다)와 구매자 값으로 부른다. 토스 Billing 객체(billingKey, card)를 돌려준다. 빌링키는 다시 조회할 수 없다
     public static function issue(string $authKey, string $customerKey): array
     {
-        return self::handle(fn (PendingRequest $request) => $request->post(TossPayments::BASE_URL . '/billing/authorizations/issue', [
+        return self::handle(fn (PendingRequest $request) => $request->post(TossPayments::baseUrl() . '/billing/authorizations/issue', [
             'authKey' => $authKey,
             'customerKey' => $customerKey,
         ]), self::ISSUE_FAILED_MESSAGE);
@@ -83,7 +83,7 @@ class TossBilling
     public static function findByOrderId(string $orderId): ?array
     {
         try {
-            return self::handle(fn (PendingRequest $request) => $request->get(TossPayments::BASE_URL . "/payments/orders/{$orderId}"), TossPayments::FIND_FAILED_MESSAGE);
+            return self::handle(fn (PendingRequest $request) => $request->get(TossPayments::baseUrl() . "/payments/orders/{$orderId}"), TossPayments::FIND_FAILED_MESSAGE);
         } catch (TossPaymentException $exception) {
             if ($exception->httpStatus === 404) {
                 return null;
@@ -142,7 +142,7 @@ class TossBilling
     private static function getBillingKeyUrl(string $billingKey): string
     {
         // 빌링키에는 주소에서 뜻이 있는 글자(=, / 등)가 들어갈 수 있다
-        return TossPayments::BASE_URL . '/billing/' . rawurlencode($billingKey);
+        return TossPayments::baseUrl() . '/billing/' . rawurlencode($billingKey);
     }
 
     private static function getSecretKey(): string
