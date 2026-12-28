@@ -130,6 +130,8 @@ class MessagesTest extends BaseTestCase
             [$this->owner, $this->createOwnerUserConversation($this->leeJihoon)],
         ];
 
+        $this->freezeTime();
+
         // 회원, 트레이너, 대표를 따로 센다
         foreach ($senders as [$account, $conversation]) {
             for ($count = 0; $count < RouteServiceProvider::MESSAGES_PER_WINDOW; $count++) {
@@ -141,7 +143,9 @@ class MessagesTest extends BaseTestCase
 
         $this->assertEquals(RouteServiceProvider::MESSAGES_PER_WINDOW * count($senders), Message::query()->count());
 
-        $this->travel(RouteServiceProvider::MESSAGE_WINDOW_SECONDS + 1)->seconds();
+        $this->travel(RouteServiceProvider::MESSAGE_WINDOW_SECONDS - 1)->seconds();
+        $send($this->user, $this->conversation)->assertStatus(403);
+        $this->travel(2)->seconds();
         $send($this->user, $this->conversation)->assertStatus(200);
     }
 
