@@ -4,7 +4,7 @@ namespace App\Models;
 
 class ConsentRecord extends BaseModel
 {
-    const CURRENT_VERSION = '2027-01-01';
+    const CURRENT_VERSION = '2027-01-06';
 
     protected $guarded = ['id'];
 
