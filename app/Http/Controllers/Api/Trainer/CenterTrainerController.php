@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Trainer;
 
+use App\Enums\ConsentDocument;
 use App\Enums\CenterTrainerStatus;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\Trainer\CenterTrainerRequest;
@@ -38,6 +39,8 @@ class CenterTrainerController extends ApiController
      */
     public function store(CenterTrainerRequest $request)
     {
+        $isAgreed = $request->boolean('agrees.third_party');
+
         $center = Center::query()->where('code', StringUtils::normalizeCode($request->code))->first();
 
         if (!$center) {
@@ -52,7 +55,7 @@ class CenterTrainerController extends ApiController
             return $this->failed(Center::UNUSABLE_MESSAGE);
         }
 
-        $result = DB::transaction(function () use ($center) {
+        $result = DB::transaction(function () use ($center, $isAgreed) {
             // 같은 트레이너의 동시 요청이 줄을 서게 계정 행을 잡는다. 뒤 요청은 앞 요청이 만든 소속을 보고 막힌다
             $trainer = Trainer::query()->lockForUpdate()->findOrFail(auth()->id());
 
@@ -74,6 +77,13 @@ class CenterTrainerController extends ApiController
             if ($existingCenterTrainer) {
                 return '이미 근무 중인 헬스장입니다.';
             }
+
+            // 소속을 등록하려면 그 지점에 개인정보를 제공하는 데 동의해야 한다
+            if (!$isAgreed) {
+                return '헬스장에 개인정보를 제공하는 데 동의해주세요.';
+            }
+
+            $trainer->recordConsent(ConsentDocument::CENTER_THIRD_PARTY, $center->id);
 
             $centerTrainer = CenterTrainer::query()->create([
                 'center_id' => $center->id,
