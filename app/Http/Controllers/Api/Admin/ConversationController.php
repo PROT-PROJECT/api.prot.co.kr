@@ -34,7 +34,11 @@ class ConversationController extends ApiController
                     ->whereHas('centerUser', fn (Builder $centerUserQuery) => $centerUserQuery->where('name', $request->word))
                     ->orWhereHas('trainer', fn (Builder $trainerQuery) => $trainerQuery->where('name', 'like', '%' . $request->word . '%')));
             })
-            ->whereWithinDays('created_at', $request->started_at, $request->ended_at);
+            ->whereWithinDays('created_at', $request->started_at, $request->ended_at)
+            ->withExists($this->urgentReports());
+
+        // 처리 전 긴급 신고가 있는 대화를 정렬 조건과 상관없이 먼저 보인다
+        $query->orderByDesc('is_urgent');
 
         $this->sortByRequest($query, $request);
 
@@ -81,9 +85,15 @@ class ConversationController extends ApiController
         return $handledCount === 0 ? $this->failed(ConversationReport::NOTHING_TO_HANDLE_MESSAGE) : $this->success();
     }
 
+    private function urgentReports(): array
+    {
+        return ['reports as is_urgent' => fn (Builder $reportQuery) => $reportQuery->pending()->whereIn('reason', ConversationReport::URGENT_REASONS)];
+    }
+
     private function loadDetail(Conversation $conversation): Conversation
     {
         return $conversation
+            ->loadExists($this->urgentReports())
             ->load([
                 'center',
                 'centerUser.user',

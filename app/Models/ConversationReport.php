@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ConversationReportReason;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -30,9 +31,40 @@ class ConversationReport extends BaseModel
     }
 
     // 최초 확인 기한: 영업일(주말, 공휴일 제외) 기준 24시간. 쉬는 날 접수하면 다음 영업일 0시부터 센다
-    public static function getFirstCheckDueAt(Carbon $reportedAt): Carbon
+    const URGENT_REASONS = [ConversationReportReason::SEXUAL, ConversationReportReason::FRAUD];
+
+    // 긴급 신고(성범죄, 사기·개인정보)는 운영시간(영업일 09~22시) 기준 1시간 (본사 취급기준 I03 5)
+    public static function getFirstCheckDueAt(Carbon $reportedAt, ?string $reason = null): Carbon
     {
         $isHoliday = fn (Carbon $date) => $date->isWeekend() || Holiday::query()->where('date', $date->toDateString())->exists();
+
+        if (self::isUrgent($reason)) {
+            $startedAt = $reportedAt->copy();
+
+            while ($isHoliday($startedAt) || $startedAt->hour >= 22) {
+                $startedAt->addDay()->setTime(9, 0);
+            }
+
+            if ($startedAt->hour < 9) {
+                $startedAt->setTime(9, 0);
+            }
+
+            $dueAt = $startedAt->copy()->addHour();
+            $closedAt = $startedAt->copy()->setTime(22, 0);
+
+            if ($dueAt->lte($closedAt)) {
+                return $dueAt;
+            }
+
+            $seconds = $dueAt->getTimestamp() - $closedAt->getTimestamp();
+
+            do {
+                $startedAt->addDay()->setTime(9, 0);
+            } while ($isHoliday($startedAt));
+
+            return $startedAt->addSeconds($seconds);
+        }
+
         $startedAt = $reportedAt->copy();
 
         while ($isHoliday($startedAt)) {
@@ -46,6 +78,11 @@ class ConversationReport extends BaseModel
         }
 
         return $dueAt;
+    }
+
+    public static function isUrgent(?string $reason): bool
+    {
+        return in_array($reason, self::URGENT_REASONS, true);
     }
 
     // 신고한 계정 (회원이나 트레이너)

@@ -32,6 +32,7 @@ class ConversationResource extends JsonResource
             ),
             'report_count' => $this->whenCounted('reports'),
             'pending_report_count' => $this->whenHas('pending_reports_count'),
+            'is_urgent' => $this->whenHas('is_urgent', fn ($value) => (bool) $value),
             'reports' => ConversationReportResource::collection($this->whenLoaded('reports')),
             'message_count' => $this->whenCounted('messages'),
             'messages' => MessageResource::collection($this->whenLoaded('messages')),
