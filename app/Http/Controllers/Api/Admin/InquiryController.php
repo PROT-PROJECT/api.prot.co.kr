@@ -26,7 +26,11 @@ class InquiryController extends ApiController
             ->when($request->filled('assignee'), function (Builder $query) use ($request) {
                 $query->whereAssignee($request->assignee, auth()->user());
             })
-            ->filterBy($request->validated())
+            ->filterBy($request->safe()->except('word'))
+            // 가린 내용은 검색어로도 알아낼 수 없게 제목만 찾는다
+            ->when($request->filled('word'), function (Builder $query) use ($request) {
+                $query->where('title', 'like', '%' . $request->word . '%');
+            })
             ->whereWithinDays('created_at', $request->started_at, $request->ended_at);
 
         // 목록 헤더 클릭 정렬. 허용 컬럼만 받는다 (InquiryRequest 의 order_by)
@@ -67,18 +71,23 @@ class InquiryController extends ApiController
      */
     public function update(InquiryRequest $request, Inquiry $inquiry)
     {
-        $updatedInquiry = DB::transaction(function () use ($request, $inquiry) {
+        $contents = $request->safe()->only(['description', 'answer']);
+
+        // 내용과 답변은 원문을 열람할 수 있는 담당자만 고친다
+        if ($contents !== [] && ($rejectedMessage = $inquiry->getOriginalRejectedMessage(auth()->user()))) {
+            return $this->failed($rejectedMessage);
+        }
+
+        $updatedInquiry = DB::transaction(function () use ($request, $inquiry, $contents) {
             // 대표 답변과 줄을 서게 문의 행을 잡고 지금 답변 시각을 다시 읽는다 (잠그기 전에 대표가 답변했으면 그 시각을 남긴다)
             $lockedInquiry = Inquiry::query()->lockForUpdate()->findOrFail($inquiry->id);
-            $answer = $request->answer;
+            $values = ['type' => $request->type, 'title' => $request->title, ...$contents];
 
-            $lockedInquiry->update([
-                'type' => $request->type,
-                'title' => $request->title,
-                'description' => $request->description,
-                'answer' => $answer,
-                'answered_at' => $answer === null ? null : ($lockedInquiry->answered_at ?? now()->format('Y-m-d H:i:s')),
-            ]);
+            if (array_key_exists('answer', $contents)) {
+                $values['answered_at'] = $contents['answer'] === null ? null : ($lockedInquiry->answered_at ?? now()->format('Y-m-d H:i:s'));
+            }
+
+            $lockedInquiry->update($values);
 
             return $lockedInquiry;
         });
