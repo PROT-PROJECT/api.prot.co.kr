@@ -235,6 +235,8 @@ Route::middleware(['user', 'record-app-usage'])->group(function () {
     Route::patch("/notifications/read-all", [\App\Http\Controllers\Api\NotificationController::class, "readAll"]);
     Route::patch("/notifications/{notification}/read", [\App\Http\Controllers\Api\NotificationController::class, "read"]);
     Route::get("/notification-settings", [\App\Http\Controllers\Api\NotificationSettingController::class, "index"]);
+    Route::get("/marketing-centers", [\App\Http\Controllers\Api\MarketingCenterController::class, "index"]);
+    Route::patch("/marketing-centers/{center}", [\App\Http\Controllers\Api\MarketingCenterController::class, "update"]);
     Route::patch("/notification-settings", [\App\Http\Controllers\Api\NotificationSettingController::class, "update"]);
     Route::post("/push-tokens", [\App\Http\Controllers\Api\PushTokenController::class, "store"]);
     Route::delete("/push-tokens", [\App\Http\Controllers\Api\PushTokenController::class, "destroy"]);
@@ -261,6 +263,8 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
     Route::patch("/notifications/read-all", [\App\Http\Controllers\Api\Trainer\NotificationController::class, "readAll"]);
     Route::patch("/notifications/{notification}/read", [\App\Http\Controllers\Api\Trainer\NotificationController::class, "read"]);
     Route::get("/notification-settings", [\App\Http\Controllers\Api\Trainer\NotificationSettingController::class, "index"]);
+    Route::get("/marketing-centers", [\App\Http\Controllers\Api\MarketingCenterController::class, "index"]);
+    Route::patch("/marketing-centers/{center}", [\App\Http\Controllers\Api\MarketingCenterController::class, "update"]);
     Route::patch("/notification-settings", [\App\Http\Controllers\Api\Trainer\NotificationSettingController::class, "update"]);
     Route::post("/push-tokens", [\App\Http\Controllers\Api\Trainer\PushTokenController::class, "store"]);
     Route::delete("/push-tokens", [\App\Http\Controllers\Api\Trainer\PushTokenController::class, "destroy"]);

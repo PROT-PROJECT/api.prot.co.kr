@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Enums\ConsentDocument;
 use App\Enums\NotificationSettingType;
 use App\Enums\NotificationType;
 use App\Models\Notice;
@@ -38,8 +39,8 @@ class SendNotification implements ShouldQueue
     // 마케팅 알림 푸시에 붙이는 광고 표시. 법에 정해진 표기라 괄호나 띄어쓰기를 바꾸지 않는다 (정보통신망법 시행령 별표 6)
     const MARKETING_LABEL = '(광고)';
 
-    // 마케팅 알림 푸시 끝에 쓰는 무료 수신거부 방법 (사용자 지시 12-14). 앱 마이의 알림 설정에 있는 프로모션을 가리켜서, 그 메뉴를 옮기거나 이름을 바꾸면 같이 바꾼다
-    const MARKETING_OPT_OUT_GUIDE = '무료 수신거부: 마이페이지 > 알림설정 > 프로모션';
+    // 마케팅 알림 푸시 끝에 쓰는 무료 수신거부 방법 (사용자 지시 12-14). 앱 마이의 알림 설정에 있는 헬스장 광고를 가리켜서, 그 메뉴를 옮기거나 이름을 바꾸면 같이 바꾼다
+    const MARKETING_OPT_OUT_GUIDE = '무료 수신거부: 마이페이지 > 알림설정 > 헬스장 광고';
 
     // 다시 돌면 이미 넣은 알림 행이 겹쳐서 한 번만 돈다. 기기 푸시 실패는 SendPush 가 따로 다시 보낸다
     public $tries = 1;
@@ -136,7 +137,11 @@ class SendNotification implements ShouldQueue
         $pushAccountIds = $this->accountQuery()
             ->whereIn('id', $accounts->modelKeys())
             ->whereNotificationEnabled(NotificationSettingType::PUSH)
-            ->when(NotificationType::isMarketing($this->type), fn (Builder $query) => $query->whereNotificationEnabled(NotificationSettingType::PROMOTION))
+            // 지점 광고는 그 지점 광고에 동의한 사람에게만 보낸다
+            ->when(NotificationType::isMarketing($this->type), fn (Builder $query) => $query->whereHas('consentRecords', fn (Builder $consentQuery) => $consentQuery
+                ->where('document', ConsentDocument::MARKETING)
+                ->where('center_id', Notice::withTrashed()->findOrFail($this->notifiableId)->center_id)
+                ->whereNull('withdrawn_at')))
             ->pluck('id');
 
         // 푸시를 누르면 앱이 열 주소 (NotificationType::getUrl). 갈 곳이 없는 알림은 받는 사람 앱의 알림 화면이다

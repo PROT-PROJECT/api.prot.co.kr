@@ -37,10 +37,12 @@ trait RecordsConsents
         });
     }
 
-    public function withdrawConsent(string $document): void
+    // 지점을 주지 않으면 지점 없는 동의(프로티 자체)만 철회한다
+    public function withdrawConsent(string $document, ?int $centerId = null): void
     {
         $this->consentRecords()
             ->where('document', $document)
+            ->where('center_id', $centerId)
             ->whereNull('withdrawn_at')
             ->update(['withdrawn_at' => now()->format('Y-m-d H:i:s')]);
     }

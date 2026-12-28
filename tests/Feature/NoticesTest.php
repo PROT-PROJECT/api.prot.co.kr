@@ -1361,8 +1361,8 @@ class NoticesTest extends BaseTestCase
         $this->fakeFcm();
         $kimMinji = $this->createCenterUser('김민지');
         $noSuminTrainer = $this->createCenterTrainer('노수민');
-        $this->user->update(['marketing_agreed_at' => now()]);
-        $this->kimMinsu->update(['marketing_agreed_at' => now()]);
+        $this->user->recordConsent('MARKETING', $this->gangnam->id);
+        $this->kimMinsu->recordConsent('MARKETING', $this->gangnam->id);
         $tokens = collect([$this->user, $kimMinji->user, $this->kimMinsu, $noSuminTrainer])
             ->map(fn (User|Trainer $account) => PushToken::factory()->for($account, 'account')->create()->token);
         $audiences = [NoticeAudience::ALL, NoticeAudience::TRAINER];
@@ -1382,10 +1382,31 @@ class NoticesTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 지점_광고_수신을_켠_지점의_이벤트만_푸시한다()
+    {
+        $this->fakeFcm();
+        $pushToken = PushToken::factory()->for($this->user, 'account')->create();
+        // 프로티 광고 동의만 있으면 지점 광고는 보내지 않는다
+        $this->user->update(['marketing_agreed_at' => now()]);
+        $this->storeNotice(['type' => NoticeType::EVENT, 'is_push' => 1])->assertStatus(200);
+        $this->assertEquals([], $this->getSentMessages());
+
+        $owner = auth()->user();
+        $this->actingAs($this->user)->json('patch', "/api/marketing-centers/{$this->gangnam->id}", ['is_enabled' => true])
+            ->assertStatus(200)->assertJsonPath('data.0.is_enabled', 1);
+        $this->actingAs($owner);
+        $this->storeNotice(['type' => NoticeType::EVENT, 'is_push' => 1])->assertStatus(200);
+        $this->assertArrayHasKey($pushToken->token, $this->getSentMessages());
+
+        $this->actingAs($this->user)->json('patch', "/api/marketing-centers/{$this->gangnam->id}", ['is_enabled' => false])
+            ->assertStatus(200)->assertJsonPath('data.0.is_enabled', 0);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 밤에_게시한_이벤트의_알림은_아침_8시에_보내고_공지는_바로_보낸다()
     {
         $this->fakeFcm();
-        $this->user->update(['marketing_agreed_at' => now()]);
+        $this->user->recordConsent('MARKETING', $this->gangnam->id);
         $pushToken = PushToken::factory()->for($this->user, 'account')->create();
 
         $this->travelTo(Carbon::parse('2026-05-20 21:00:00'));
@@ -1422,7 +1443,7 @@ class NoticesTest extends BaseTestCase
     {
         // 정보통신망법 시행령 별표 6: 시작에 (광고), 보내는 곳 이름, 전화번호 또는 주소, 끝에 무료 수신거부 방법
         $this->fakeFcm();
-        $this->user->update(['marketing_agreed_at' => now()]);
+        $this->user->recordConsent('MARKETING', $this->gangnam->id);
         $pushToken = PushToken::factory()->for($this->user, 'account')->create();
         $this->gangnam->update(['contact' => '0212345678', 'address' => '서울 강남구 테헤란로 123']);
 
@@ -1430,7 +1451,7 @@ class NoticesTest extends BaseTestCase
 
         $this->assertEquals([
             'title' => '(광고) 여름맞이 특별 할인!',
-            'body' => "(광고) 스트롱핏 강남점 (02-1234-5678) 새 이벤트가 등록됐어요\n무료 수신거부: 마이페이지 > 알림설정 > 프로모션",
+            'body' => "(광고) 스트롱핏 강남점 (02-1234-5678) 새 이벤트가 등록됐어요\n무료 수신거부: 마이페이지 > 알림설정 > 헬스장 광고",
         ], $this->getSentMessages()[$pushToken->token]['notification']);
 
         // 앱 안 알림 목록에는 붙이지 않는다
@@ -1443,7 +1464,7 @@ class NoticesTest extends BaseTestCase
 
         $this->assertEquals([
             'title' => '(광고) 가을 할인',
-            'body' => "(광고) 스트롱핏 강남점 (서울 강남구 테헤란로 123) 새 이벤트가 등록됐어요\n무료 수신거부: 마이페이지 > 알림설정 > 프로모션",
+            'body' => "(광고) 스트롱핏 강남점 (서울 강남구 테헤란로 123) 새 이벤트가 등록됐어요\n무료 수신거부: 마이페이지 > 알림설정 > 헬스장 광고",
         ], $this->getSentMessages()[$pushToken->token]['notification']);
 
         // 공지에는 붙이지 않는다
