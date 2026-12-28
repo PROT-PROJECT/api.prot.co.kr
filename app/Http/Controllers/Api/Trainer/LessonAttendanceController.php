@@ -62,7 +62,7 @@ class LessonAttendanceController extends ApiController
                 return '복구할 수 있는 수업이 아닙니다.';
             }
 
-            if (!$ptTicket->is_restorable) {
+            if (!$ptTicket->isRestorableNow()) {
                 return '이 이용권은 회차를 복구할 수 없습니다.';
             }
 

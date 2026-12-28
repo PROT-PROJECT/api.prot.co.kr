@@ -9,6 +9,7 @@ use App\Http\Requests\Owner\BookingCancelPolicyRequest;
 use App\Http\Resources\CenterResource;
 use App\Models\Center;
 use App\Models\CenterUser;
+use App\Models\PtTicket;
 use App\Services\Notifier;
 use Carbon\Carbon;
 
@@ -39,12 +40,47 @@ class BookingCancelPolicyController extends ApiController
             $this->notifyTicketHolders($center, $effectiveOn);
         }
 
+        if ($request->boolean('asks_existing')) {
+            $this->askTicketHolders($center, $rule, $effectiveOn, $request->change_reason);
+        }
+
         // 수업 확인 기한은 이용권에 담지 않아 다음에 요청하는 수업부터 적용하고 알리지 않는다
         if ($request->filled('lesson_confirm_hours')) {
             $center->update(['lesson_confirm_hours' => $request->integer('lesson_confirm_hours')]);
         }
 
         return $this->success(CenterResource::make($center));
+    }
+
+    // 지금 규정이 다른 살아 있는 이용권에 동의를 요청한다. 다시 요청하면 앞 요청을 덮는다. 이미 동의해 적용 중인 규정은 이용권 칸으로 옮긴다
+    private function askTicketHolders(Center $center, array $rule, string $effectiveOn, string $reason): void
+    {
+        $tickets = PtTicket::query()->with('centerUser.user')->where('center_id', $center->id)->whereNotNull('cancel_policy')->alive()->get();
+        $accounts = collect();
+
+        foreach ($tickets as $ticket) {
+            $applied = $ticket->getAppliedCancelChange();
+            if ($applied !== null) {
+                $ticket->fill(['cancel_policy' => $applied['cancel_policy'], 'cancel_hours' => $applied['cancel_hours'], 'is_restorable' => $applied['is_restorable'], 'cancel_change' => null]);
+            }
+
+            $isSame = $ticket->cancel_policy === $rule['booking_cancel_policy'] && $ticket->cancel_hours === $rule['booking_cancel_hours']
+                && (int) $ticket->is_restorable === $rule['is_booking_restorable'];
+            if (!$isSame && $ticket->centerUser->user) {
+                $ticket->cancel_change = [
+                    'cancel_policy' => $rule['booking_cancel_policy'],
+                    'cancel_hours' => $rule['booking_cancel_hours'],
+                    'is_restorable' => $rule['is_booking_restorable'],
+                    'effective_on' => $effectiveOn,
+                    'reason' => $reason,
+                    'requested_at' => now()->format('Y-m-d H:i:s'),
+                ];
+                $accounts->push($ticket->centerUser->user);
+            }
+            $ticket->save();
+        }
+
+        Notifier::send($accounts->unique('id'), NotificationType::PT_CANCEL_RULE_CHANGED, "{$center->name} 취소 규정 변경 동의 요청", '가지고 있는 이용권에 새 규정을 적용할지 선택해 주세요. 선택하지 않으면 기존 규정이 유지돼요.', $center);
     }
 
     private function notifyTicketHolders(Center $center, string $effectiveOn): void

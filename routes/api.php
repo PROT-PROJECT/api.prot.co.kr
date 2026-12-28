@@ -165,6 +165,8 @@ Route::middleware(['user', 'record-app-usage'])->group(function () {
     Route::post("/membership-pauses/{membershipPause}/release", [\App\Http\Controllers\Api\MembershipPauseController::class, "release"]);
     Route::get("/memberships/current", [\App\Http\Controllers\Api\MembershipController::class, "current"]);
     Route::get("/pt-tickets/current", [\App\Http\Controllers\Api\PtTicketController::class, "current"]);
+    Route::get("/cancel-rule-changes", [\App\Http\Controllers\Api\CancelRuleChangeController::class, "index"]);
+    Route::patch("/pt-tickets/{ptTicket}/cancel-rule-change", [\App\Http\Controllers\Api\CancelRuleChangeController::class, "update"]);
 
     Route::get("/routines", [\App\Http\Controllers\Api\RoutineController::class, "index"]);
     Route::post("/workouts", [\App\Http\Controllers\Api\WorkoutController::class, "store"]);

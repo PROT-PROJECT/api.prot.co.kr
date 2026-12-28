@@ -20,6 +20,7 @@ class PtTicket extends BaseModel
     protected $guarded = ['id'];
 
     protected $casts = [
+        'cancel_change' => 'array',
         'pause_rule' => 'array',
     ];
 
@@ -82,9 +83,27 @@ class PtTicket extends BaseModel
         return $this->pause_rule ?? $this->ptProduct?->pause_rule;
     }
 
+    // 회원이 동의했고 적용일이 된 변경
+    public function getAppliedCancelChange(): ?array
+    {
+        $change = $this->cancel_change;
+
+        return ($change['is_agreed'] ?? 0) === 1 && $change['effective_on'] <= today()->toDateString() ? $change : null;
+    }
+
+    public function isRestorableNow(): bool
+    {
+        return (bool) ($this->getAppliedCancelChange()['is_restorable'] ?? $this->is_restorable);
+    }
+
     // 이 이용권으로 예약할 때 적용하는 규정 [정책, 시간]
     public function getCancelPolicy(Center $center): array
     {
+        $change = $this->getAppliedCancelChange();
+        if ($change !== null) {
+            return [$change['cancel_policy'], $change['cancel_hours']];
+        }
+
         if ($this->cancel_policy !== null) {
             return [$this->cancel_policy, $this->cancel_hours];
         }
