@@ -3,6 +3,7 @@
 namespace App\Traits;
 
 use App\Utils\ArrayUtils;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use Spatie\Image\Enums\Constraint;
@@ -22,6 +23,17 @@ trait UseMedia
     public function initializeUseMedia(): void
     {
         $this->with = array_values(array_unique([...$this->with, 'media']));
+    }
+
+    // 잠금 조회에는 media 를 붙이지 않는다. 잠금 사이에 일반 조회가 끼면 MySQL(REPEATABLE READ)이 그때의 상태를
+    //  트랜잭션 끝까지 읽어, 잠금을 기다린 요청이 앞 요청이 바꾼 값을 못 보고 같은 일을 두 번 한다.
+    public static function bootUseMedia(): void
+    {
+        static::addGlobalScope('lockWithoutMedia', function (Builder $builder) {
+            if ($builder->getQuery()->lock !== null) {
+                $builder->without('media');
+            }
+        });
     }
 
     // 화면에 노출되는 이미지 컬렉션 등록. 원본과 함께 경량본(WebP)을 만들고, useMedia 는 경량본 주소를 내려준다.
