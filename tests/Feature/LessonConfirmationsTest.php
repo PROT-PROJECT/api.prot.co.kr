@@ -106,6 +106,7 @@ class LessonConfirmationsTest extends BaseTestCase
         $this->travel(1)->hours();
         $this->artisan('lessons:auto-confirm');
         $this->assertSame(LessonConfirmStatus::AUTO_CONFIRMED, $lesson->fresh()->member_confirm_status);
+        $this->assertNotNull($lesson->fresh()->auto_confirmed_at);
         $this->assertSame([1, 9], $this->counts());
     }
 
