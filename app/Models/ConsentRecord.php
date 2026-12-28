@@ -9,8 +9,8 @@ class ConsentRecord extends BaseModel
     // 동의한 본문의 버전. 본문이 바뀐 문서만 올린다 (versionOf)
     const CURRENT_VERSION = '2027-01-06';
 
-    // 지점 개인정보 제공 동의 글은 바뀌지 않았다
-    const CENTER_SHARING_VERSION = '2027-01-01';
+    // 지점 개인정보 제공 동의는 글이 따로 바뀐다 (화면 64)
+    const CENTER_SHARING_VERSION = '2027-01-06';
 
     public static function versionOf(string $document): string
     {
