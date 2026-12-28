@@ -156,6 +156,17 @@ class LessonConfirmationsTest extends BaseTestCase
     }
 
     #[Test]
+    public function 복구_표시는_회원이_동의한_취소_규정_변경을_따른다()
+    {
+        $this->ticket->update(['is_restorable' => false, 'cancel_change' => ['is_agreed' => 1, 'is_restorable' => 1, 'cancel_policy' => null, 'cancel_hours' => null, 'effective_on' => today()->toDateString()]]);
+        $lesson = $this->createLesson();
+        $this->actingAs($this->trainer)->withHeader(Center::REQUEST_HEADER, $this->center->id);
+
+        $this->json('patch', "/api/trainer/lessons/{$lesson->id}/no-show")->assertStatus(200);
+        $this->json('get', '/api/trainer/lesson-confirmations')->assertStatus(200)->assertJsonPath('data.0.is_restorable', 1);
+    }
+
+    #[Test]
     public function 앱과_연결되지_않은_회원은_확인_없이_바로_차감한다()
     {
         CenterUser::query()->whereKey($this->ticket->center_user_id)->update(['user_id' => null]);
