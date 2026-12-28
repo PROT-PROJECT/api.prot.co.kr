@@ -44,16 +44,19 @@ trait SuspendsAccount
 
     /*
      * 이용을 정지하거나 정지를 해제한다. 바꿀 수 없으면 그 문구를 돌려준다.
-     * 정지는 휴대폰 번호로 막으므로(isContactSuspended) 같은 번호의 계정을 모두 바꾼다. 탈퇴하고 다시 가입한 사람의 예전 계정을 정지했는데 새 계정이 활동 중으로 남지 않게 한다
+     * 번호 없는 계정(카카오, Apple 가입)은 그 계정만 바꾼다. 번호가 있으면 정지는 휴대폰 번호로 막으므로(isContactSuspended) 같은 번호의 계정을 모두 바꾼다. 탈퇴하고 다시 가입한 사람의 예전 계정을 정지했는데 새 계정이 활동 중으로 남지 않게 한다
      */
     public function changeSuspension(bool $isSuspended): ?string
     {
-        // 휴대폰 번호는 정지하지 않은 계정의 개인정보를 지울 때만 비어서, 해제할 정지도 없다
-        if ($this->contact === null) {
+        // 번호 없이 개인정보를 지운 계정은 지울 때 정지하지 않았던 계정이라 해제할 정지도 없다
+        if ($this->contact === null && $this->personal_info_erased_at !== null) {
             return $isSuspended ? '개인정보를 지운 계정은 정지할 수 없습니다.' : null;
         }
 
-        DB::transaction(fn () => static::withTrashed()->where('contact', $this->contact)->get()->each(
+        // where('contact', null) 은 번호 없는 계정 전체가 되므로 쓰지 않는다
+        $accounts = $this->contact === null ? collect([$this]) : static::withTrashed()->where('contact', $this->contact)->get();
+
+        DB::transaction(fn () => $accounts->each(
             fn (self $account) => $isSuspended ? $account->suspend() : $account->releaseSuspension()
         ));
 
