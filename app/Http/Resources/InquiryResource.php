@@ -18,18 +18,24 @@ class InquiryResource extends JsonResource
         // 대표 경로는 익명 문의의 회원을 내려주지 않는다. 명부 행 id 가 남으면 대표 웹 회원 관리에서 누구인지 찾을 수 있다 (정해야할것 14-B). 회원 본인과 관리자는 본다
         $isUserHidden = $request->is('api/owner/*') && $this->is_anonymous;
 
+        // 관리자에게는 원문 열람(배정된 담당자, 사유 기록) 응답에만 내용과 답변을 싣는다. 첨부 사진은 별도 승인이 필요해 장수만 싣는다
+        $isAdmin = $request->is('api/admin/*');
+        $isContentHidden = $isAdmin && !$request->is('api/admin/*/*/original');
+        $photos = $this->photoImgs()->useMedia();
+
         return [
             'id' => $this->id,
             'center_id' => $this->center_id,
             'center_user_id' => $isUserHidden ? null : $this->center_user_id,
             'type' => $this->type,
             'title' => $this->title,
-            'description' => $this->description,
+            'description' => $isContentHidden ? null : $this->description,
             'is_anonymous' => $this->is_anonymous,
-            'answer' => $this->answer,
+            'answer' => $isContentHidden ? null : $this->answer,
             'answered_at' => $this->answered_at,
             'status' => $this->getStatus(),
-            'photo_imgs' => $this->photoImgs()->useMedia(),
+            'photo_imgs' => $isAdmin ? [] : $photos,
+            'photo_count' => $this->when($isAdmin, fn () => count($photos)),
             'created_at' => $this->created_at,
             // 문의를 받는 센터. 회원 접수 응답이 싣는다 (문의 완료 모달의 센터 이름, 주소)
             'center' => CenterResource::make($this->whenLoaded('center')),

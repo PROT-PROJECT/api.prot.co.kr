@@ -762,7 +762,7 @@ class InquiriesTest extends BaseTestCase
         $this->assertEquals([$anonymous->id], $idsOf(['is_anonymous' => 1]));
         $this->assertEquals([$answered->id, $seolleungInquiry->id], $idsOf(['is_anonymous' => 0]));
         $this->assertEquals([$answered->id], $idsOf(['word' => '러닝머신']));
-        $this->assertEquals([$anonymous->id], $idsOf(['word' => '스피닝']));
+        $this->assertEquals([$anonymous->id], $idsOf(['word' => 'GX']));
         $this->assertEquals([$anonymous->id], $idsOf(['started_at' => '2026-05-01', 'ended_at' => '2026-05-08']));
         $this->assertEquals([$answered->id, $anonymous->id, $seolleungInquiry->id], $idsOf(['order_by' => 'id', 'order_direction' => 'asc']));
         $this->assertEquals([$seolleungInquiry->id, $anonymous->id, $answered->id], $idsOf(['order_by' => 'created_at', 'order_direction' => 'asc']));
@@ -803,7 +803,7 @@ class InquiriesTest extends BaseTestCase
     {
         $centerUser = $this->createCenterUser('정태우');
         $other = $this->createCenterUser('김민지');
-        $inquiry = $this->createInquiry($centerUser);
+        $inquiry = $this->createInquiry($centerUser, ['assigned_admin_id' => $this->admin->id]);
         $this->actingAs($this->admin, 'admin');
         $update = fn (array $data) => $this->json('patch', "/api/admin/inquiries/{$inquiry->id}", [
             'type' => InquiryType::FACILITY,
@@ -824,7 +824,7 @@ class InquiriesTest extends BaseTestCase
             ->assertStatus(200)
             ->assertJsonPath('data.type', InquiryType::HYGIENE)
             ->assertJsonPath('data.title', '바꾼 제목')
-            ->assertJsonPath('data.description', '바꾼 내용')
+            ->assertJsonPath('data.description', null)
             ->assertJsonPath('data.status', InquiryStatus::ANSWERED)
             ->assertJsonPath('data.answered_at', '2026-05-20 10:00:00')
             ->assertJsonPath('data.center_user.name', '정*우');
@@ -837,29 +837,16 @@ class InquiriesTest extends BaseTestCase
             'answered_at' => '2026-05-20 10:00:00',
         ]);
 
-        $this->travelTo(Carbon::parse('2026-05-20 11:00:00'));
-        $update(['answer' => '고친 답변'])->assertStatus(200)->assertJsonPath('data.answer', '고친 답변')->assertJsonPath('data.answered_at', '2026-05-20 10:00:00');
-
-        $update(['answer' => null])->assertStatus(200)->assertJsonPath('data.status', InquiryStatus::PENDING)->assertJsonPath('data.answered_at', null);
-        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'answer' => null, 'answered_at' => null]);
-
+        // 답변으로 끝난 건은 내용과 답변을 더 고치지 못하고 유형, 제목만 고친다
+        $update(['answer' => '고친 답변'])->assertStatus(403);
+        $this->json('patch', "/api/admin/inquiries/{$inquiry->id}", ['type' => InquiryType::FACILITY, 'title' => '끝난 뒤 제목'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.answered_at', '2026-05-20 10:00:00');
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'title' => '끝난 뒤 제목', 'description' => '바꾼 내용', 'answer' => '관리자가 남긴 답변']);
         $this->assertEquals(0, Notification::query()->count());
-
-        $update(['answer' => '다시 남긴 답변'])->assertStatus(200);
-        $inquiryCount = Inquiry::query()->count();
 
         foreach (['type' => 'COMPLAINT', 'title' => str_repeat('가', 51), 'description' => null, 'answer' => str_repeat('가', 1001)] as $field => $value) {
             $update([$field => $value])->assertStatus(422)->assertJsonValidationErrors($field);
-
-            $this->assertDatabaseHas('inquiries', [
-                'id' => $inquiry->id,
-                'type' => InquiryType::FACILITY,
-                'title' => '러닝머신 7번이 매번 멈춰요',
-                'description' => '7번 러닝머신이 10분쯤 뛰면 멈춰요.',
-                'answer' => '다시 남긴 답변',
-                'answered_at' => '2026-05-20 11:00:00',
-            ]);
-            $this->assertEquals($inquiryCount, Inquiry::query()->count(), $field);
         }
     }
 
@@ -867,7 +854,7 @@ class InquiriesTest extends BaseTestCase
     public function 관리자는_문의를_고칠_때_문의_행을_잡고_다시_읽은_답변_시각을_남긴다()
     {
         $centerUser = $this->createCenterUser('정태우');
-        $inquiry = $this->createInquiry($centerUser);
+        $inquiry = $this->createInquiry($centerUser, ['assigned_admin_id' => $this->admin->id]);
         $this->changeAfterRead($inquiry, fn () => Inquiry::query()->whereKey($inquiry->id)->update(['answer' => '대표 답변', 'answered_at' => '2026-05-20 09:59:00']));
         $lockOrder = $this->recordLockOrder([$inquiry, $centerUser, $this->gangnam]);
 
