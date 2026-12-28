@@ -28,4 +28,17 @@ class SocialAccountErasureTest extends TestCase
         $this->assertDatabaseMissing('user_social_accounts', ['user_id' => $withdrawn->id]);
         $this->assertDatabaseHas('user_social_accounts', ['user_id' => $suspended->id]);
     }
+
+    public function test_suspending_account_without_contact_changes_only_that_account(): void
+    {
+        [$target, $other] = User::factory()->count(2)->create(['contact' => null]);
+
+        $this->assertNull($target->changeSuspension(true));
+
+        $this->assertTrue($target->fresh()->isSuspended());
+        $this->assertFalse($other->fresh()->isSuspended());
+
+        $this->assertNull($target->changeSuspension(false));
+        $this->assertFalse($target->fresh()->isSuspended());
+    }
 }
