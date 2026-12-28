@@ -8,6 +8,7 @@ use App\Models\ContactVerification;
 use App\Models\Message;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Spatie\MediaLibrary\HasMedia;
@@ -77,8 +78,26 @@ trait ErasesPersonalInfo
         throw_if($this->remainingMediaIds, RuntimeException::class, '저장소에서 지우지 못한 파일이 있습니다. media id: ' . implode(', ', $this->remainingMediaIds));
 
         if (!$this->writtenMessages()->exists()) {
-            $this->update(['personal_info_erased_at' => now()->format('Y-m-d H:i:s')]);
+            $this->markErased();
         }
+    }
+
+    // 지움을 표시하면서 탈퇴 사유는 익명 통계(월, 계정 종류, 사유)로만 남기고 계정에서는 지운다. 두 번 불려도 한 번만 센다
+    private function markErased(): void
+    {
+        DB::transaction(function () {
+            $account = static::withTrashed()->lockForUpdate()->findOrFail($this->getKey());
+
+            if ($account->personal_info_erased_at !== null) {
+                return;
+            }
+
+            $key = ['month' => Carbon::parse($account->deleted_at)->format('Y-m'), 'account_type' => $this->getMorphClass(), 'reason' => $account->withdraw_reason ?? ''];
+            DB::table('withdraw_stats')->insertOrIgnore($key);
+            DB::table('withdraw_stats')->where($key)->increment('count');
+
+            $this->update(['withdraw_reason' => null, 'personal_info_erased_at' => now()->format('Y-m-d H:i:s')]);
+        });
     }
 
     // 개인정보를 지운 계정인지. 메시지가 남으면 personal_info_erased_at 이 비어 있고 정지된 계정은 연락처가 남아서 이름으로 본다. 복구 기간 안의 계정은 지우기 전이라 이름이 같아도 아니다

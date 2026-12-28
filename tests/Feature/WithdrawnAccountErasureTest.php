@@ -95,9 +95,10 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->assertEquals(0, $user->media()->count());
         Storage::disk('s3')->assertMissing($photoPath);
 
-        // 탈퇴 시각과 사유는 누구인지 알 수 없는 값이라 관리자 조회에 남는다
+        // 탈퇴 시각은 남고, 개인별 사유는 익명 통계로 옮겨 지운다 (개발 수정요청서 v2)
         $this->assertNotNull($user->deleted_at);
-        $this->assertEquals(WithdrawReason::PRICE, $user->withdraw_reason);
+        $this->assertNull($user->withdraw_reason);
+        $this->assertSame(1, (int) \Illuminate\Support\Facades\DB::table('withdraw_stats')->where('reason', WithdrawReason::PRICE)->value('count'));
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
