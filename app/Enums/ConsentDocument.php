@@ -5,6 +5,7 @@ namespace App\Enums;
 final class ConsentDocument extends Enum
 {
     const USER_TERMS = 'USER_TERMS';
+    const PT_HEALTH = 'PT_HEALTH';
     const TRAINER_TERMS = 'TRAINER_TERMS';
     const TRAINER_PROFILE = 'TRAINER_PROFILE';
     const TRAINER_GENDER = 'TRAINER_GENDER';
@@ -17,6 +18,7 @@ final class ConsentDocument extends Enum
     {
         $items = [
             self::USER_TERMS => '회원 서비스 이용약관',
+            self::PT_HEALTH => 'PT 건강정보 수집·이용',
             self::TRAINER_TERMS => '트레이너 서비스 이용약관',
             self::TRAINER_PROFILE => '트레이너 프로필 공개 및 개인정보 제공',
             self::TRAINER_GENDER => '트레이너 성별 수집·이용 및 공개',

@@ -71,6 +71,8 @@ class User extends Authenticatable implements HasMedia, JWTSubject
             DB::table('user_social_accounts')->where('user_id', $this->id)->delete();
         }
 
+        PtHealthRecord::query()->where('user_id', $this->id)->get()->each->deleteAndWithdraw();
+
         $centerUserIds = $this->centerUsers()->withTrashed()->pluck('id');
 
         Inquiry::query()->whereIn('center_user_id', $centerUserIds)->eachById(function (Inquiry $inquiry) {
