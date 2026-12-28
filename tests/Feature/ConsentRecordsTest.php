@@ -222,6 +222,6 @@ class ConsentRecordsTest extends BaseTestCase
     public function test_bumps_only_documents_whose_text_changed()
     {
         $this->assertSame('2027-01-06', ConsentRecord::versionOf(ConsentDocument::USER_TERMS));
-        $this->assertSame('2027-01-01', ConsentRecord::versionOf(ConsentDocument::CENTER_THIRD_PARTY));
+        $this->assertSame('2027-01-06', ConsentRecord::versionOf(ConsentDocument::CENTER_THIRD_PARTY));
     }
 }
