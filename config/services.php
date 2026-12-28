@@ -45,6 +45,8 @@ return [
     // 로컬과 개발서버의 결제와 운영서버에서 센터 키 기능 전에 만든 주문이다 (사용자 지시 12-11). 프론트 NEXT_PUBLIC_TOSS_CLIENT_KEY 와 같은 상점의 키여야 한다
     'toss' => [
         'secret_key' => env('TOSS_SECRET_KEY'),
+        // 가짜 서버로 시험할 때만 바꾼다. 결제와 자동결제가 같이 쓴다
+        'base_url' => env('TOSS_BASE_URL', 'https://api.tosspayments.com/v1'),
     ],
 
     // 센터가 프로티에 내는 월 이용요금의 자동결제(빌링) 시크릿 키 (App\Services\TossBilling, 고객 답 12-14). 프로티 명의 토스페이먼츠 계정의 API 개별 연동 키다

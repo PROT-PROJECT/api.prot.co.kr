@@ -19,7 +19,10 @@ use Illuminate\Support\Facades\Http;
  */
 class TossPayments
 {
-    const BASE_URL = 'https://api.tosspayments.com/v1';
+    public static function baseUrl(): string
+    {
+        return config('services.toss.base_url');
+    }
 
     const TIMEOUT_SECONDS = 30;
 
@@ -67,7 +70,7 @@ class TossPayments
     {
         return self::handle($secretKey, fn (PendingRequest $request) => $request
             ->withHeaders(['Idempotency-Key' => "confirm-{$orderId}"])
-            ->post(self::BASE_URL . '/payments/confirm', [
+            ->post(self::baseUrl() . '/payments/confirm', [
                 'paymentKey' => $paymentKey,
                 'orderId' => $orderId,
                 'amount' => $amount,
@@ -77,7 +80,7 @@ class TossPayments
     // 결제 조회. 승인 요청이 연결 오류로 끝나 토스에서 승인됐는지 모를 때 실제 상태를 본다. 토스 Payment 객체를 돌려준다
     public static function find(string $secretKey, string $paymentKey): array
     {
-        return self::handle($secretKey, fn (PendingRequest $request) => $request->get(self::BASE_URL . "/payments/{$paymentKey}"), self::FIND_FAILED_MESSAGE);
+        return self::handle($secretKey, fn (PendingRequest $request) => $request->get(self::baseUrl() . "/payments/{$paymentKey}"), self::FIND_FAILED_MESSAGE);
     }
 
     // 결제 취소 (환불). 금액이 없으면 남은 금액 전부를 취소한다. 한 결제는 한 번만 환불하므로 결제 키로 멱등 키를 만든다
@@ -85,7 +88,7 @@ class TossPayments
     {
         return self::handle($secretKey, fn (PendingRequest $request) => $request
             ->withHeaders(['Idempotency-Key' => "cancel-{$paymentKey}"])
-            ->post(self::BASE_URL . "/payments/{$paymentKey}/cancel", [
+            ->post(self::baseUrl() . "/payments/{$paymentKey}/cancel", [
                 'cancelReason' => $cancelReason,
                 ...($cancelAmount === null ? [] : ['cancelAmount' => $cancelAmount]),
             ]));
