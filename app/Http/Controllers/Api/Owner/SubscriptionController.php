@@ -20,7 +20,7 @@ use App\Services\SubscriptionBilling;
  */
 class SubscriptionController extends ApiController
 {
-    const NOT_MY_CENTER_MESSAGE = '내 헬스장의 카드만 등록할 수 있습니다.';
+    const NOT_MY_CENTER_MESSAGE = CenterSubscription::NOT_MY_CENTER_MESSAGE;
 
     /** 지금 센터의 구독. 해지 확인 모달이 보여줄 사람 수(이용 종료 안내를 받을 회원과 트레이너)와 트레이너가 아직 응답하지 않은 PT 예약 신청 수(이용이 끝나면 반려하고 환불한다)를 같이 준다
      */
@@ -57,7 +57,7 @@ class SubscriptionController extends ApiController
         }
 
         try {
-            $result = $billing->registerCard($subscription, $request->auth_key, $request->getAgreedTerms());
+            $result = $billing->registerCard($subscription, $request->auth_key, $request->getAgreedTerms(), auth()->id());
         } catch (TossPaymentException $exception) {
             return $this->failed($exception->getMessage());
         }
