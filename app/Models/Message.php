@@ -17,6 +17,9 @@ class Message extends BaseModel implements HasMedia
     // 글 최대 길이 (입력칸에 최대 길이가 없어 정했다)
     const BODY_MAX_LENGTH = 1000;
 
+    // 메시지 푸시 내용. 잠금화면과 외부 푸시 서비스에 대화 원문이 남지 않게 종류와 상관없이 이 문구만 보낸다
+    const PUSH_MESSAGE = '새 메시지가 도착했어요';
+
     /*
      * 첨부 파일로 받지 않는 형식. 첨부는 원본 주소를 그대로 내려주므로 브라우저가 열면 스크립트가 도는 형식(웹 문서, SVG, 스크립트)을 막는다.
      * Spatie 가 저장을 막는 형식(php, pl, cgi 등)은 검증 규칙이 같이 막는다 (BaseFormRequest::blockedExtensionRule). 받는 형식을 정한 화면이 없어 나머지 파일은 받는다
@@ -47,12 +50,6 @@ class Message extends BaseModel implements HasMedia
     {
         $this->collection = 'attachment_file';
         return $this;
-    }
-
-    // 메시지 푸시 내용과 대화 목록의 마지막 메시지. 글이 아니면 종류 문구 ("사진", "파일", "PT 수업이 끝났어요")
-    public function getPreview(): string
-    {
-        return $this->type === MessageType::TEXT ? $this->body : MessageType::getLabel($this->type);
     }
 
     /*
