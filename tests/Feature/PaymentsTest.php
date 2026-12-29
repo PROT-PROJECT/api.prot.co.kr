@@ -18,6 +18,7 @@ use App\Models\PtTicket;
 use App\Models\Trainer;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesTrainers;
 
@@ -597,6 +598,55 @@ class PaymentsTest extends BaseTestCase
                 ->assertStatus(200)
                 ->assertJsonPath('data', ['lesson_count' => 0, 'payment_count' => 0, 'settlement_amount' => 0]);
         }
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너_정산액은_차감한_수업에_지급률을_곱해_월_합계에서_한_번_반올림한다()
+    {
+        // 회당 100000 / 3 원. 버림으로 더하면 99999, 월 합계 반올림은 100000 이다
+        $ticket = PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id, 'lesson_count' => 3, 'price' => 100000]);
+        $this->createLesson($ticket, '2026-05-02 10:00:00', LessonStatus::COMPLETED);
+        $this->createLesson($ticket, '2026-05-03 10:00:00', LessonStatus::CANCELED)->update(['is_late_canceled' => 1]);
+        $this->createLesson($ticket, '2026-05-04 10:00:00', LessonStatus::CANCELED)->update(['is_late_canceled' => 1, 'is_no_show' => 1]);
+        // 0원: 차감하지 않은 취소, 복구, 확인 대기, 이의, 대표 보류
+        $this->createLesson($ticket, '2026-05-05 10:00:00', LessonStatus::CANCELED);
+        $this->createLesson($ticket, '2026-05-06 10:00:00', LessonStatus::CANCELED)->update(['restored_at' => '2026-05-07 10:00:00']);
+        foreach (['2026-05-08' => 'PENDING', '2026-05-09' => 'DISPUTED'] as $date => $status) {
+            Lesson::query()->whereKey($this->createLesson($ticket, "{$date} 10:00:00", LessonStatus::COMPLETED)->id)->update(['member_confirm_status' => $status]);
+        }
+        $held = $this->createLesson($ticket, '2026-05-10 10:00:00', LessonStatus::COMPLETED);
+        DB::table('settlement_holds')->insert(['lesson_id' => $held->id, 'reason' => '확인 필요', 'owner_id' => $this->owner->id]);
+
+        $amount = fn () => $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/settlement')->assertStatus(200)->json('data.settlement_amount');
+
+        $this->assertSame(100000, $amount());
+
+        DB::table('trainer_pay_settings')->insert(['center_id' => $this->gangnam->id, 'trainer_id' => $this->kimMinsu->id, 'pay_rate' => 50]);
+
+        $this->assertSame(50000, $amount());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너_정산액은_분수로_더해_반올림하고_이미_확정한_수업은_뺀다()
+    {
+        // 회당 단가 셋의 합이 300001.4999999995 원이다. 소수로 더하면 300002 가 된다
+        $lessons = [];
+        foreach ([[997, 99700362], [991, 99100671], [983, 98300452]] as $index => [$lessonCount, $price]) {
+            $ticket = PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id, 'lesson_count' => $lessonCount, 'price' => $price]);
+            $lessons[] = $this->createLesson($ticket, '2026-05-0' . ($index + 2) . ' 10:00:00', LessonStatus::COMPLETED);
+        }
+
+        $amount = fn () => $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/settlement')->assertStatus(200)->json('data.settlement_amount');
+
+        $this->assertSame(300001, $amount());
+
+        // 지난달에 확정한 수업의 날짜를 이번달로 옮긴 경우
+        DB::table('settlement_items')->insert([
+            'lesson_id' => $lessons[0]->id, 'center_id' => $this->gangnam->id, 'trainer_id' => $this->kimMinsu->id, 'month' => '2026-04',
+            'price' => 99700362, 'lesson_count' => 997, 'pay_rate' => 100, 'owner_id' => $this->owner->id, 'closed_at' => '2026-05-01 10:00:00',
+        ]);
+
+        $this->assertSame(200001, $amount());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
