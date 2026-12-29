@@ -376,4 +376,70 @@ class SubscriptionPaymentsTest extends BaseTestCase
         $this->assertSame(SubscriptionStatus::PAST_DUE, $subscription->fresh()->status);
         $this->assertSame([], $this->sms->sentMessages);
     }
+
+    // 센터 대표가 바뀌어 이전 대표의 카드를 끊은 센터 (카드, 카드사, 카드번호가 없고 이용 기간은 그대로)
+    private function createCardlessSubscription(array $attributes = [])
+    {
+        return $this->createActiveSubscription('2026-12-20', ['billing_key' => null, 'card_company' => null, 'card_number' => null, ...$attributes]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 카드가_없는_센터는_결제일에_토스를_부르지_않고_결제_실패처럼_재시도하다_이용을_끝낸다()
+    {
+        $subscription = $this->createCardlessSubscription();
+
+        // 결제한 기간(1월 19일까지)은 그대로 이용한다
+        $this->runChargesOn('2027-01-19');
+        $this->assertSame([SubscriptionStatus::ACTIVE, '2027-01-20'], [$subscription->fresh()->status, $subscription->fresh()->next_charge_on]);
+
+        foreach ([['2027-01-20', 0, '2027-01-21'], ['2027-01-21', 1, '2027-01-22'], ['2027-01-22', 2, '2027-01-23']] as [$date, $retryCount, $nextChargeOn]) {
+            $this->runChargesOn($date);
+            $subscription->refresh();
+            $this->assertSame([SubscriptionStatus::PAST_DUE, $retryCount, $nextChargeOn], [$subscription->status, (int) $subscription->retry_count, $subscription->next_charge_on], $date);
+            $this->assertTrue($subscription->isUsable(), $date);
+        }
+        $this->runChargesOn('2027-01-23');
+
+        $subscription->refresh();
+        $this->assertSame([SubscriptionStatus::ENDED, SubscriptionEndReason::PAYMENT_FAILED], [$subscription->status, $subscription->end_reason]);
+        $this->assertFalse($subscription->isUsable());
+
+        // 토스를 부르지 않고 결제 내역도 남기지 않는다. 지울 빌링키도 없다
+        $this->assertSame([0, 0, []], [$this->countTossCharges(), $subscription->payments()->count(), $this->getDeletedBillingKeys()]);
+
+        // 첫 실패는 카드를 등록하라고 알리고(내일부터 다시 결제한다는 문구가 아니다), 마지막에 갱신 중단을 알린다
+        $this->assertSame([
+            ['01011112222', '[PROT] 스트롱핏 강남점의 이용요금을 결제할 카드가 등록되어 있지 않습니다. 대표 웹 설정의 요금 결제에서 카드를 등록해주세요. 등록하지 않으면 며칠 뒤 이용이 종료됩니다.'],
+            ['01011112222', '[PROT] 스트롱핏 강남점의 이용요금이 결제되지 않아 구독 갱신이 중단되었습니다. 대표 웹에서 카드를 다시 등록하시면 이어서 이용하실 수 있습니다.'],
+        ], $this->sms->sentMessages);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 카드가_없어도_결제_없이_이용하는_센터는_그대로_이용한다()
+    {
+        $subscription = $this->createCardlessSubscription(['is_exempt' => 1]);
+
+        foreach (['2027-01-20', '2027-01-21', '2027-01-25'] as $date) {
+            $this->runChargesOn($date);
+        }
+
+        $subscription->refresh();
+        $this->assertSame([SubscriptionStatus::ACTIVE, 0, '2027-01-20'], [$subscription->status, (int) $subscription->retry_count, $subscription->next_charge_on]);
+        $this->assertTrue($subscription->isUsable());
+        $this->assertSame([0, 0, []], [$this->countTossCharges(), $subscription->payments()->count(), $this->sms->sentMessages]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 자동결제_시크릿_키가_없는_서버는_카드가_없어도_결제_실패로_세지_않고_오류로_둔다()
+    {
+        $subscription = $this->createCardlessSubscription();
+        config(['services.toss_billing.secret_key' => null]);
+
+        Carbon::setTestNow('2027-01-20 10:00:00');
+        $this->artisan('subscriptions:charge')->assertFailed();
+
+        $subscription->refresh();
+        $this->assertSame([SubscriptionStatus::ACTIVE, 0, '2027-01-20'], [$subscription->status, (int) $subscription->retry_count, $subscription->next_charge_on]);
+        $this->assertSame([[], 0], [$this->sms->sentMessages, $subscription->payments()->count()]);
+    }
 }

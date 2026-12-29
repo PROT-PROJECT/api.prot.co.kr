@@ -57,7 +57,19 @@ class SubscriptionBilling
             $subscription = $this->lock($subscriptionId);
             $isChargeable = CenterSubscription::query()->whereKey($subscriptionId)->whereChargeable()->exists();
 
-            return $isChargeable && !$subscription->hasConfirmingPayment() ? $this->openPayment($subscription, true) : null;
+            if (!$isChargeable || $subscription->hasConfirmingPayment()) {
+                return null;
+            }
+
+            // 카드가 없는 구독 (센터 대표가 바뀌어 이전 대표의 카드를 끊은 센터). 결제할 수 없으니 결제 실패와 같이 다음 날부터 재시도하고, 마지막까지 카드가 없으면 이용을 끝낸다.
+            // 자동결제 시크릿 키가 없는 서버는 카드가 없는 것이 아니라 설정 오류라 아래 openPayment 의 오류로 둔다
+            if ($subscription->billing_key === null && TossBilling::isEnabled()) {
+                $this->countFailure($subscription, null);
+
+                return null;
+            }
+
+            return $this->openPayment($subscription, true);
         });
 
         if ($payment !== null) {
@@ -100,7 +112,7 @@ class SubscriptionBilling
      * 토스페이먼츠가 카드 등록을 거절하면 TossPaymentException 을 던지고 아무것도 바꾸지 않는다.
      * 빌링키를 발급받는 사이 정기결제가 시작됐으면 결제에 쓰는 카드를 바꾸지 않고 새 빌링키를 지운다. $agreedTerms 는 chargeNow 와 같다
      */
-    public function registerCard(CenterSubscription $subscription, string $authKey, ?array $agreedTerms): SubscriptionPayment|string|null
+    public function registerCard(CenterSubscription $subscription, string $authKey, ?array $agreedTerms, ?int $ownerId = null): SubscriptionPayment|string|null
     {
         $rejectedMessage = $subscription->getCardRejectedMessage($agreedTerms);
 
@@ -110,9 +122,12 @@ class SubscriptionBilling
 
         $billing = TossBilling::issue($authKey, $subscription->customer_key);
 
-        $rejectedMessage = DB::transaction(function () use ($subscription, $billing, $agreedTerms) {
+        $rejectedMessage = DB::transaction(function () use ($subscription, $billing, $agreedTerms, $ownerId) {
             $subscription = $this->lock($subscription->id);
-            $rejectedMessage = $subscription->getCardRejectedMessage($agreedTerms);
+            // 카드 등록창이 떠 있는 사이 센터 대표가 바뀌었으면 이전 대표의 카드를 받지 않는다 (센터를 잠그지는 않으므로 이관이 이 뒤에 끝나는 경우는 이관 쪽이 카드를 비운다)
+            $rejectedMessage = $ownerId !== null && (int) $subscription->center()->value('owner_id') !== $ownerId
+                ? CenterSubscription::NOT_MY_CENTER_MESSAGE
+                : $subscription->getCardRejectedMessage($agreedTerms);
 
             if ($rejectedMessage !== null) {
                 $this->deleteBillingKey($billing['billingKey']);
@@ -388,8 +403,8 @@ class SubscriptionBilling
         });
     }
 
-    // 정기결제를 카드사가 거절했다. 첫 실패면 다음 날부터 다시 결제하고, 마지막 재시도까지 실패했으면 이용을 끝낸다
-    private function countFailure(CenterSubscription $subscription, SubscriptionPayment $payment): void
+    // 정기결제를 카드사가 거절했거나($payment) 결제할 카드가 없다($payment 가 null). 첫 실패면 다음 날부터 다시 결제하고, 마지막 재시도까지 실패했으면 이용을 끝낸다
+    private function countFailure(CenterSubscription $subscription, ?SubscriptionPayment $payment): void
     {
         $isFirstFailure = $subscription->status === SubscriptionStatus::ACTIVE;
         $retryCount = $isFirstFailure ? 0 : $subscription->retry_count + 1;
@@ -410,7 +425,9 @@ class SubscriptionBilling
             'next_charge_on' => today()->addDay()->toDateString(),
         ]);
 
-        if ($isFirstFailure) {
+        if ($isFirstFailure && $payment === null) {
+            $this->sendSms($subscription, "[PROT] {$centerName}의 이용요금을 결제할 카드가 등록되어 있지 않습니다. 대표 웹 설정의 요금 결제에서 카드를 등록해주세요. 등록하지 않으면 며칠 뒤 이용이 종료됩니다.");
+        } elseif ($isFirstFailure) {
             $amount = number_format($payment->amount);
             $this->sendSms($subscription, "[PROT] {$centerName}의 이용요금 {$amount}원이 결제되지 않았습니다. 사유: {$payment->failure_message} 내일부터 3일 동안 하루 한 번 다시 결제합니다. 대표 웹 설정의 요금 결제에서 카드를 변경하실 수 있습니다.");
         }

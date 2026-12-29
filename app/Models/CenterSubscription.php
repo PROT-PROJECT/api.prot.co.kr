@@ -26,6 +26,8 @@ class CenterSubscription extends BaseModel
 
     const PRICE_REQUIRED_MESSAGE = '이용요금이 등록되지 않은 헬스장입니다. 프로티에 도입을 문의해주세요.';
 
+    const NOT_MY_CENTER_MESSAGE = '내 헬스장의 카드만 등록할 수 있습니다.';
+
     const CARD_REQUIRED_MESSAGE = '결제할 카드를 먼저 등록해주세요.';
 
     const TERMS_REQUIRED_MESSAGE = '이용요금 결제 조건에 동의해주세요.';

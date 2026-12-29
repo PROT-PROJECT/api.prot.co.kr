@@ -489,4 +489,48 @@ class OwnerSubscriptionsTest extends BaseTestCase
 
         $this->actingAs($this->user)->json('get', "/api/centers/{$subscription->center_id}")->assertStatus(200)->assertJsonMissingPath('data.subscription');
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 카드가_없어_재시도하는_센터는_새_카드를_등록하면_바로_결제하고_이어서_이용한다()
+    {
+        $subscription = $this->createActiveSubscription('2026-12-20', [
+            'status' => SubscriptionStatus::PAST_DUE,
+            'retry_count' => 1,
+            'billing_key' => null,
+            'card_company' => null,
+            'card_number' => null,
+            'next_charge_on' => '2026-12-21',
+        ], ['owner_id' => fn () => Owner::factory()->create(['contact' => '01033334444'])]);
+        Carbon::setTestNow('2026-12-21 11:00:00');
+
+        $this->registerCard($subscription, [], ['agreed_amount' => 174900, 'agreed_billing_day' => 20])->assertStatus(200)
+            ->assertJsonPath('data.status', SubscriptionStatus::ACTIVE);
+
+        $subscription->refresh();
+        $this->assertSame(['billing-key-of-auth-key-1', 1], [$subscription->billing_key, $this->countTossCharges()]);
+        $this->assertSame([], $this->getDeletedBillingKeys());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 카드_등록창이_떠_있는_사이_대표가_바뀐_센터에는_이전_대표의_카드를_받지_않는다()
+    {
+        $subscription = $this->createSubscription();
+        $newOwner = Owner::factory()->create();
+        // 빌링키를 발급받는 사이 센터가 다른 대표에게 넘어간다
+        $this->tossIssues = [function (HttpRequest $request) use ($subscription, $newOwner) {
+            $subscription->center->update(['owner_id' => $newOwner->id]);
+
+            return Http::response([
+                'customerKey' => $request['customerKey'],
+                'billingKey' => 'billing-key-of-old-owner',
+                'card' => ['issuerCode' => '41', 'number' => '43301234****123*'],
+            ]);
+        }];
+
+        $this->registerCard($subscription)->assertStatus(403)->assertJsonPath('message', '내 헬스장의 카드만 등록할 수 있습니다.');
+
+        $this->assertNull($subscription->fresh()->billing_key);
+        $this->assertSame(['billing-key-of-old-owner'], $this->getDeletedBillingKeys());
+        $this->assertSame(0, $this->countTossCharges());
+    }
 }
