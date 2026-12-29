@@ -2,7 +2,7 @@
 
 namespace App\Enums;
 
-// 메시지 종류. 문구는 목록의 마지막 메시지와 메시지 푸시 내용이 글이 아닐 때 쓴다
+// 메시지 종류
 final class MessageType extends Enum
 {
     const TEXT = 'TEXT';

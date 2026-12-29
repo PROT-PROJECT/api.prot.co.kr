@@ -197,7 +197,7 @@ class Conversation extends BaseModel
             }
 
             if (!$isLessonNotice) {
-                Notifier::send($this->getRecipients($sender), NotificationType::MESSAGE_RECEIVED, $this->getSenderName($sender), $message->getPreview(), $this);
+                Notifier::send($this->getRecipients($sender), NotificationType::MESSAGE_RECEIVED, $this->getSenderName($sender), Message::PUSH_MESSAGE, $this);
             }
 
             MessageSent::dispatch($message);

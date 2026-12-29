@@ -103,6 +103,25 @@ class MessagesTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 메시지_푸시에는_대화_원문을_싣지_않는다()
+    {
+        $pushToken = $this->createPushToken($this->kimMinsu);
+
+        foreach ([
+            ['type' => MessageType::TEXT, 'body' => '무릎 수술한 곳이 아파요'],
+            ['type' => MessageType::PHOTO, 'photo_img' => UploadedFile::fake()->image('knee.jpg')],
+        ] as $data) {
+            $this->sendMessage($this->user, $this->conversation, $data)->assertStatus(200);
+            $sent = $this->getSentMessages()[$pushToken->token];
+
+            $this->assertEquals(['title' => '이지훈', 'body' => Message::PUSH_MESSAGE], $sent['notification']);
+            $this->assertStringNotContainsString('무릎', json_encode($sent, JSON_UNESCAPED_UNICODE));
+        }
+
+        $this->assertEquals(0, Notification::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_글_메시지를_보낼_수_있다()
     {
         $data = $this->sendMessage($this->user, $this->conversation, ['type' => MessageType::TEXT, 'body' => '오늘 수업 너무 좋았어요! 감사합니다 🙏'])->assertStatus(200)->json('data');
@@ -947,18 +966,18 @@ class MessagesTest extends BaseTestCase
 
         $this->assertEquals(0, Notification::query()->count());
         $push = $this->getSentMessages()[$pushToken->token];
-        $this->assertEquals(['김민수 트레이너', '다음 수업 때 뵙겠습니다!', "/messages/{$this->conversation->id}"], [$push['notification']['title'], $push['notification']['body'], $push['data']['url']]);
+        $this->assertEquals(['김민수 트레이너', Message::PUSH_MESSAGE, "/messages/{$this->conversation->id}"], [$push['notification']['title'], $push['notification']['body'], $push['data']['url']]);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 회원이_보낸_사진은_트레이너에게_사진_문구로_푸시가_간다()
+    public function 회원이_보낸_사진은_트레이너에게_푸시로_간다()
     {
         $pushToken = $this->createPushToken($this->kimMinsu);
 
         $this->sendMessage($this->user, $this->conversation, ['type' => MessageType::PHOTO, 'photo_img' => UploadedFile::fake()->image('squat.jpg')])->assertStatus(200);
 
         $push = $this->getSentMessages()[$pushToken->token];
-        $this->assertEquals(['이지훈', '사진', "/trainer/messages/{$this->conversation->id}"], [$push['notification']['title'], $push['notification']['body'], $push['data']['url']]);
+        $this->assertEquals(['이지훈', Message::PUSH_MESSAGE, "/trainer/messages/{$this->conversation->id}"], [$push['notification']['title'], $push['notification']['body'], $push['data']['url']]);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -973,8 +992,8 @@ class MessagesTest extends BaseTestCase
         $this->sendMessage($this->owner, $trainerConversation, ['type' => MessageType::FILE, 'attachment_file' => UploadedFile::fake()->create('schedule.pdf', 100, 'application/pdf')])->assertStatus(200);
 
         $sent = $this->getSentMessages();
-        $this->assertEquals(['박지훈 대표', '방문 감사합니다 🙏', "/messages/{$userConversation->id}"], [$sent[$userToken->token]['notification']['title'], $sent[$userToken->token]['notification']['body'], $sent[$userToken->token]['data']['url']]);
-        $this->assertEquals(['박지훈 대표', '파일', "/trainer/messages/{$trainerConversation->id}"], [$sent[$trainerToken->token]['notification']['title'], $sent[$trainerToken->token]['notification']['body'], $sent[$trainerToken->token]['data']['url']]);
+        $this->assertEquals(['박지훈 대표', Message::PUSH_MESSAGE, "/messages/{$userConversation->id}"], [$sent[$userToken->token]['notification']['title'], $sent[$userToken->token]['notification']['body'], $sent[$userToken->token]['data']['url']]);
+        $this->assertEquals(['박지훈 대표', Message::PUSH_MESSAGE, "/trainer/messages/{$trainerConversation->id}"], [$sent[$trainerToken->token]['notification']['title'], $sent[$trainerToken->token]['notification']['body'], $sent[$trainerToken->token]['data']['url']]);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
