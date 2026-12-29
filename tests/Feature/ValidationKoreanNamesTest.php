@@ -28,6 +28,7 @@ class ValidationKoreanNamesTest extends BaseTestCase
             ['post', '/api/owner/membership-pauses', ['center_user_id' => 1, 'started_on' => 'x', 'ended_on' => 'x'], ['휴회 시작일은', '휴회 종료일은']],
             ['delete', '/api/owner/center-exercises', [], ['운동을 입력해주세요']],
             ['post', '/api/owner/conversations', [], ['회원을 입력해주세요']],
+            ['post', '/api/owner/pt-products', ['lesson_count' => 0, 'lesson_minutes' => 0], ['레슨 횟수는 최소 1 이상이어야 합니다']],
         ];
 
         foreach ($cases as [$method, $url, $data, $phrases]) {
