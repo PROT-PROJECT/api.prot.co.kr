@@ -12,8 +12,9 @@ use RuntimeException;
 /*
  * 문자 발송. 네이버 클라우드 SENS SMS API v2 로 보낸다 (정해야할것 00-11). 휴대폰 인증번호와 대표 웹 일괄 연동 요청(앱 설치 안내)이 쓴다.
  * 인증키, 서비스 아이디, 발신번호는 .env 의 NCP_ACCESS_KEY, NCP_SECRET_KEY, NCP_SENS_SERVICE_ID, NCP_SENS_FROM 이다. 발신번호는 SENS 콘솔에 등록한 번호만 쓸 수 있다.
- * 운영서버에서만 보낸다. 로컬과 개발서버는 설정이 있어도 보내지 않고 기록만 남긴다 (개발서버 시드 번호는 실제 번호가 아니다, 사용자 지시 12-10).
- * 운영에 설정이 없으면 오류를 낸다.
+ * 운영서버는 모든 번호에 보낸다. 로컬과 개발서버는 설정이 있어도 보내지 않고 기록만 남긴다 (개발서버 시드 번호는 실제 번호가 아니다, 사용자 지시 12-10).
+ *   시험 번호(SMS_TEST_CONTACTS)만은 로컬과 개발서버에서도 보낸다 (사용자 지시 12-29).
+ * 보낼 번호가 있는데 설정이 없으면 오류를 낸다.
  * SENS 가 실패로 답하거나 연결하지 못하면 SmsException 을 던진다.
  * 테스트는 컨테이너의 이 클래스를 가짜로 바꿔 받은 번호와 글을 본다
  */
@@ -34,12 +35,22 @@ class Sms
 
     const FAILED_MESSAGE = '문자를 보내지 못했습니다. 잠시 후 다시 시도해주세요.';
 
+    // 이 번호에 실제 문자를 보내는지. 운영은 모든 번호, 로컬과 개발서버는 시험 번호(config services.sens.test_contacts)만
+    public static function reaches(string $contact): bool
+    {
+        return Environment::isProd() || in_array($contact, config('services.sens.test_contacts', []), true);
+    }
+
     // contacts: 하이픈 없는 휴대폰 번호 목록. 같은 글을 모두에게 보낸다
     public function send(array $contacts, string $message): void
     {
-        if (!Environment::isProd()) {
-            Log::info('운영서버가 아니라 문자를 보내지 않았습니다.', ['recipients' => count($contacts), 'message' => $message]);
+        $recipients = array_filter($contacts, self::reaches(...));
 
+        if (count($recipients) < count($contacts)) {
+            Log::info('운영서버가 아니라 문자를 보내지 않았습니다.', ['recipients' => count($contacts) - count($recipients), 'message' => $message]);
+        }
+
+        if (!$recipients) {
             return;
         }
 
@@ -56,7 +67,7 @@ class Sms
         $type = strlen(mb_convert_encoding($content, self::ENCODING, 'UTF-8')) > self::SMS_MAX_BYTES ? 'LMS' : 'SMS';
         $path = "/sms/v2/services/{$serviceId}/messages";
 
-        collect($contacts)
+        collect($recipients)
             ->chunk(self::MAX_RECIPIENTS_PER_REQUEST)
             ->each(function ($chunkedContacts) use ($accessKey, $secretKey, $from, $content, $type, $path) {
                 $timestamp = (string) now()->getTimestampMs();

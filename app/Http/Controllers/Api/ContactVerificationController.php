@@ -7,7 +7,6 @@ use App\Http\Requests\ContactVerificationRequest;
 use App\Models\ContactVerification;
 use App\Models\User;
 use App\Services\Sms;
-use App\Utils\Environment;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
@@ -41,8 +40,11 @@ class ContactVerificationController extends ApiController
             return $this->failed('잠시 후 다시 시도해주세요.');
         }
 
-        // 하루 한도는 문자가 실제로 나가는 운영에서만 본다. 번호 한도는 세 앱을 합쳐 센다
-        $dailyLimits = Environment::isProd() ? [
+        // 실제 문자를 보내는 번호인지 (운영의 모든 번호, 로컬과 개발서버의 시험 번호)
+        $reaches = Sms::reaches($contact);
+
+        // 하루 한도는 문자가 실제로 나가는 번호에만 본다. 번호 한도는 세 앱을 합쳐 센다
+        $dailyLimits = $reaches ? [
             'contact-verification-day:contact:' . $contact => ContactVerification::MAX_SENDS_PER_DAY_BY_CONTACT,
             'contact-verification-day:ip:' . $request->ip() => ContactVerification::MAX_SENDS_PER_DAY_BY_IP,
         ] : [];
@@ -59,15 +61,15 @@ class ContactVerificationController extends ApiController
             RateLimiter::hit($dailyKey, 60 * 60 * 24);
         }
 
-        // 로컬과 개발서버는 고정 코드(123456)를 쓰고 실제 발송하지 않는다. 개발서버는 테스트 휴대폰에서 바로 인증하려고 고정한다 (사용자 결정 12-01)
+        // 로컬과 개발서버는 시험 번호(SMS_TEST_CONTACTS)가 아니면 고정 코드(123456)를 쓰고 실제 발송하지 않는다. 개발서버는 테스트 휴대폰에서 바로 인증하려고 고정한다 (사용자 결정 12-01)
         //   개발서버 주소를 아는 사람은 아무 번호로나 가입, 로그인할 수 있다. 개발서버에는 테스트 데이터만 둔다
         // 스토어 심사용 번호는 어느 환경이든 .env 에 정한 인증번호를 쓰고 문자를 보내지 않는다 (사용자 결정 12-02)
         $reviewCode = ContactVerification::reviewCode($contact);
-        $code = $reviewCode ?? (Environment::isProd() ? (string) random_int(100000, 999999) : '123456');
+        $code = $reviewCode ?? ($reaches ? (string) random_int(100000, 999999) : '123456');
 
         // 문자를 보내지 못하면 저장을 되돌려 먼저 받은 인증번호를 그대로 쓸 수 있게 한다
         try {
-            DB::transaction(function () use ($request, $sms, $contact, $code, $reviewCode) {
+            DB::transaction(function () use ($request, $sms, $contact, $code, $reviewCode, $reaches) {
                 ContactVerification::updateOrCreate(
                     ['contact' => $contact, 'account_type' => ContactVerification::getAccountType(static::ACCOUNT_CLASS)],
                     [
@@ -79,8 +81,8 @@ class ContactVerificationController extends ApiController
                     ]
                 );
 
-                // 운영에서만 문자로 보낸다. 심사용 번호($reviewCode 가 있는 번호)에는 보내지 않는다
-                if (Environment::isProd() && $reviewCode === null) {
+                // 심사용 번호($reviewCode 가 있는 번호)에는 보내지 않는다
+                if ($reaches && $reviewCode === null) {
                     $sms->send([$contact], sprintf(self::CODE_MESSAGE, $code, ContactVerification::CODE_TTL_MINUTES));
                 }
             });
