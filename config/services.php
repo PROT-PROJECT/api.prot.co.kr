@@ -62,6 +62,12 @@ return [
         'secret_key' => env('NCP_SECRET_KEY'),
         'service_id' => env('NCP_SENS_SERVICE_ID'),
         'from' => env('NCP_SENS_FROM'),
+        // 운영이 아닌 곳(개발서버)에서도 실제 문자를 받는 번호 (쉼표로 여러 개). 팀원 번호만 적는다. 운영은 이 값과 상관없이 모든 번호에 보낸다
+        'test_contacts' => collect(explode(',', (string) env('SMS_TEST_CONTACTS', '')))
+            ->map(fn ($contact) => preg_replace('/\D/', '', $contact))
+            ->filter()
+            ->values()
+            ->all(),
     ],
 
 ];

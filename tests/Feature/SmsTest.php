@@ -138,6 +138,18 @@ class SmsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 개발서버도_시험_번호에는_보낸다()
+    {
+        $this->fakeSuccess();
+        config(['app.client_url' => 'https://app.dev.prot.co.kr', 'services.sens.test_contacts' => ['01000000009']]);
+
+        app(Sms::class)->send(['01012345678', '01000000009'], '[PROT] 안내');
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request) => $request['messages'] === [['to' => '01000000009']]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 운영에_설정이_없으면_오류를_낸다()
     {
         Http::fake();

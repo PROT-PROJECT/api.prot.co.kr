@@ -452,6 +452,43 @@ class VerificationsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 개발서버의_시험_번호는_무작위_인증번호를_문자로_받고_다른_번호는_고정이다()
+    {
+        config(['app.client_url' => 'https://app.dev.prot.co.kr', 'services.sens.test_contacts' => ['01012345678']]);
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '010-1234-5678'])->assertStatus(200);
+        $code = ContactVerification::where('contact', '01012345678')->first()->code;
+        $this->assertNotEquals('123456', $code);
+        $this->assertEquals([['01012345678', "[PROT] 인증번호는 {$code}입니다. 3분 안에 입력해주세요."]], $this->sms->sentMessages);
+        $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => $code])->assertStatus(200);
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01099998888'])->assertStatus(200);
+        $this->assertEquals('123456', ContactVerification::where('contact', '01099998888')->first()->code);
+        $this->assertCount(1, $this->sms->sentMessages);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 개발서버의_시험_번호는_하루_한도까지만_발송한다()
+    {
+        config(['app.client_url' => 'https://app.dev.prot.co.kr', 'services.sens.test_contacts' => ['01012345678']]);
+        RateLimiter::increment('contact-verification-day:contact:01012345678', 60 * 60 * 24, ContactVerification::MAX_SENDS_PER_DAY_BY_CONTACT - 1);
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(403);
+        $this->assertCount(1, $this->sms->sentMessages);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 시험_번호가_심사용_번호이기도_하면_문자_없이_심사용_인증번호를_쓴다()
+    {
+        config(['app.client_url' => 'https://app.dev.prot.co.kr', 'services.sens.test_contacts' => ['01000000001'], 'app.review_contacts' => ['01000000001'], 'app.review_code' => '135790']);
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01000000001'])->assertStatus(200);
+        $this->assertEquals('135790', ContactVerification::where('contact', '01000000001')->first()->code);
+        $this->assertEquals([], $this->sms->sentMessages);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 같은_IP는_1분에_정해진_횟수까지만_인증번호를_확인할_수_있다()
     {
         for ($i = 0; $i < RouteServiceProvider::VERIFY_REQUESTS_PER_MINUTE; $i++) {
