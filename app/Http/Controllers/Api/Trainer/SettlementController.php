@@ -6,6 +6,7 @@ use App\Enums\LessonStatus;
 use App\Http\Controllers\Api\ApiController;
 use App\Models\Lesson;
 use App\Models\Payment;
+use Illuminate\Support\Facades\DB;
 
 /*
  * 트레이너 이번달 PT 현황의 요약 카드 (총 PT, 결제, 예상 정산). 트레이너 홈 이번달 요약 카드(03)도 lesson_count 를 쓴다.
@@ -13,7 +14,8 @@ use App\Models\Payment;
  */
 class SettlementController extends ApiController
 {
-    /** 정산 금액은 그 달 완료 수업마다 이용권의 회당 금액(가격 / 총 횟수, 원 아래 버림)을 더한 값이고 수수료는 없다 (정해야할것 00-15)
+    /** 정산 금액은 그 달에 차감한 수업(진행, 기한 후 취소, 노쇼)마다 회당 단가(가격 / 총 횟수) x 지급률을 더해 월 합계에서 한 번만 원 단위로 반올림한다.
+     * 회원 확인 대기, 이의, 대표가 보류한 수업은 뺀다. 지급률을 정하지 않았으면 100% 다. lesson_count 는 끝낸 수업 수다
      */
     public function index()
     {
@@ -31,20 +33,27 @@ class SettlementController extends ApiController
         $monthStartedAt = now()->startOfMonth()->format('Y-m-d H:i:s');
         $monthEndedAt = now()->endOfMonth()->format('Y-m-d H:i:s');
 
-        /*
-         * 환불한 이용권과 지운 이용권의 완료 수업도 넣는다. 조인한 표에는 SoftDeletes 범위가 걸리지 않는다.
-         * 회당 금액은 MySQL, SQLite 모두 정수로 나오게 나머지를 빼고 나눈다
-         */
-        $lessonSummary = Lesson::query()
-            ->join('pt_tickets', 'pt_tickets.id', '=', 'lessons.pt_ticket_id')
+        $monthLessons = fn () => Lesson::query()
             ->where('lessons.trainer_id', auth()->id())
             ->where('lessons.center_id', $center->id)
-            ->where('lessons.status', LessonStatus::COMPLETED)
-            ->whereBetween('lessons.scheduled_started_at', [$monthStartedAt, $monthEndedAt])
-            ->selectRaw('count(*) as lesson_count')
-            ->selectRaw('coalesce(sum((pt_tickets.price - pt_tickets.price % pt_tickets.lesson_count) / pt_tickets.lesson_count), 0) as settlement_amount')
+            ->whereBetween('lessons.scheduled_started_at', [$monthStartedAt, $monthEndedAt]);
+
+        $lessonCount = $monthLessons()->where('lessons.status', LessonStatus::COMPLETED)->count();
+
+        $payRate = DB::table('trainer_pay_settings')->where('center_id', $center->id)->where('trainer_id', auth()->id())->value('pay_rate') ?? 100;
+
+        // 환불한 이용권과 지운 이용권의 수업도 넣는다. 조인한 표에는 SoftDeletes 범위가 걸리지 않는다
+        $ticketRows = $monthLessons()
+            ->deducted()
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('settlement_holds')->whereColumn('settlement_holds.lesson_id', 'lessons.id'))
+            ->join('pt_tickets', 'pt_tickets.id', '=', 'lessons.pt_ticket_id')
+            ->groupBy('pt_tickets.price', 'pt_tickets.lesson_count')
+            ->selectRaw('pt_tickets.price, pt_tickets.lesson_count, count(*) as used_count')
             ->toBase()
-            ->first();
+            ->get();
+
+        // 1e-7 은 나누어떨어지지 않는 단가를 더하다 0.5 가 0.4999999 가 되는 것을 막는다
+        $settlementAmount = (int) floor($ticketRows->sum(fn ($row) => $row->price * $row->used_count * $payRate / ($row->lesson_count * 100)) + 0.5 + 1e-7);
 
         // 환불한 결제도 센다 (결제 내역 행 수와 같다)
         $paymentCount = Payment::query()
@@ -54,9 +63,9 @@ class SettlementController extends ApiController
             ->count();
 
         return $this->success([
-            'lesson_count' => (int) $lessonSummary->lesson_count,
+            'lesson_count' => $lessonCount,
             'payment_count' => $paymentCount,
-            'settlement_amount' => (int) $lessonSummary->settlement_amount,
+            'settlement_amount' => $settlementAmount,
         ]);
     }
 }
