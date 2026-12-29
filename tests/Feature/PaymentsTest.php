@@ -627,6 +627,29 @@ class PaymentsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너_정산액은_분수로_더해_반올림하고_이미_확정한_수업은_뺀다()
+    {
+        // 회당 단가 셋의 합이 300001.4999999995 원이다. 소수로 더하면 300002 가 된다
+        $lessons = [];
+        foreach ([[997, 99700362], [991, 99100671], [983, 98300452]] as $index => [$lessonCount, $price]) {
+            $ticket = PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id, 'lesson_count' => $lessonCount, 'price' => $price]);
+            $lessons[] = $this->createLesson($ticket, '2026-05-0' . ($index + 2) . ' 10:00:00', LessonStatus::COMPLETED);
+        }
+
+        $amount = fn () => $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/settlement')->assertStatus(200)->json('data.settlement_amount');
+
+        $this->assertSame(300001, $amount());
+
+        // 지난달에 확정한 수업의 날짜를 이번달로 옮긴 경우
+        DB::table('settlement_items')->insert([
+            'lesson_id' => $lessons[0]->id, 'center_id' => $this->gangnam->id, 'trainer_id' => $this->kimMinsu->id, 'month' => '2026-04',
+            'price' => 99700362, 'lesson_count' => 997, 'pay_rate' => 100, 'owner_id' => $this->owner->id, 'closed_at' => '2026-05-01 10:00:00',
+        ]);
+
+        $this->assertSame(200001, $amount());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_이번달_자기_결제_내역을_조회할_수_있다()
     {
         $first = $this->createPtPayment($this->leeJihoon, $this->kimMinsu, 1, 90000, '2026-05-07 10:00:00');
