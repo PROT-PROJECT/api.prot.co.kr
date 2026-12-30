@@ -48,9 +48,9 @@ class Handler extends ExceptionHandler
             }
         });
 
-        // Cache::lock()->block() 을 기다리다 끝난 요청
+        // Cache::lock()->block() 을 기다리다 끝난 요청. 화면이 안내 문구를 띄우도록 요청 한도와 같이 403 으로 답한다
         $this->renderable(function (LockTimeoutException $e) {
-            return response()->json(['message' => '요청이 많습니다. 잠시 후 다시 시도해주세요.'], 429);
+            return response()->json(['message' => '요청이 많습니다. 잠시 후 다시 시도해주세요.', 'status_code' => 403], 403);
         });
     }
 }
