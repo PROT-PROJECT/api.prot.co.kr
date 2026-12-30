@@ -84,7 +84,8 @@ class SocialAccountErasureTest extends TestCase
         $this->assertDatabaseMissing('user_social_accounts', ['user_id' => $erasing->id]);
 
         // 관리자 화면이 지움 표시 전의 계정을 읽어 둔 뒤 삭제 작업이 끝났다
-        $lifting = User::factory()->withdrawn(8)->create(['suspended_at' => now()]);
+        // 번호 없는 계정은 읽어 둔 모델 그대로 해제하므로 잠금 재조회가 없으면 연결이 남는다
+        $lifting = User::factory()->withdrawn(8)->create(['contact' => null, 'suspended_at' => now()]);
         $link($lifting);
         $stale = User::withTrashed()->find($lifting->id);
         User::withTrashed()->find($lifting->id)->erasePersonalInfo();
