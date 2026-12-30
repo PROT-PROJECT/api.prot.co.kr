@@ -66,4 +66,26 @@ class SocialAccountErasureTest extends TestCase
         $this->assertNull($target->changeSuspension(false));
         $this->assertFalse($target->fresh()->isSuspended());
     }
+
+    public function test_lifting_suspension_on_erased_account_removes_the_social_link_that_was_kept(): void
+    {
+        $member = User::factory()->withdrawn(8)->create(['contact' => null, 'suspended_at' => now()]);
+        DB::table('user_social_accounts')->insert(['user_id' => $member->id, 'provider' => 'KAKAO', 'provider_user_id' => 'k-' . $member->id, 'email' => 'kept@example.com']);
+        $trainer = Trainer::factory()->withdrawn(8)->create(['suspended_at' => now()]);
+        DB::table('trainer_social_accounts')->insert(['trainer_id' => $trainer->id, 'provider' => 'APPLE', 'provider_user_id' => 'a-' . $trainer->id]);
+        $member->erasePersonalInfo();
+        $trainer->erasePersonalInfo();
+        $member = User::withTrashed()->find($member->id);
+        $trainer = Trainer::withTrashed()->find($trainer->id);
+        $this->assertNotNull($member->personal_info_erased_at);
+
+        $this->assertNotNull($member->changeSuspension(true));
+        $this->assertDatabaseHas('user_social_accounts', ['user_id' => $member->id]);
+        $this->assertNull($member->changeSuspension(false));
+        $this->assertNull($trainer->changeSuspension(false));
+
+        $this->assertDatabaseMissing('user_social_accounts', ['user_id' => $member->id]);
+        $this->assertDatabaseMissing('trainer_social_accounts', ['trainer_id' => $trainer->id]);
+        $this->assertFalse($member->fresh()->isSuspended());
+    }
 }

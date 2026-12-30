@@ -48,8 +48,8 @@ trait SuspendsAccount
      */
     public function changeSuspension(bool $isSuspended): ?string
     {
-        // 번호 없이 개인정보를 지운 계정은 지울 때 정지하지 않았던 계정이라 해제할 정지도 없다
-        if ($this->contact === null && $this->personal_info_erased_at !== null) {
+        // 번호 없이 개인정보를 지운 계정은 정지할 수 없다. 정지한 채 지워진 소셜 가입 회원은 번호가 없어도 정지를 해제할 수 있다
+        if ($this->contact === null && $this->personal_info_erased_at !== null && ($isSuspended || $this->suspended_at === null)) {
             return $isSuspended ? '개인정보를 지운 계정은 정지할 수 없습니다.' : null;
         }
 
@@ -70,9 +70,15 @@ trait SuspendsAccount
         $this->pushTokens()->delete();
     }
 
-    // 개인정보를 다 지운 계정은 재가입을 막으려고 남겨 둔 휴대폰 번호도 지운다. 아직 다 지우지 않은 계정은 accounts:erase-withdrawn 이 다음에 지운다
+    // 개인정보를 다 지운 계정은 재가입을 막으려고 남겨 둔 휴대폰 번호와 카카오, Apple 연결도 지운다. 아직 다 지우지 않은 계정은 accounts:erase-withdrawn 이 다음에 지운다
     private function releaseSuspension(): void
     {
-        $this->update(['suspended_at' => null, ...($this->personal_info_erased_at !== null ? ['contact' => null] : [])]);
+        $erased = $this->personal_info_erased_at !== null;
+        $this->update(['suspended_at' => null, ...($erased ? ['contact' => null] : [])]);
+        if ($erased) {
+            // user_social_accounts.user_id, trainer_social_accounts.trainer_id
+            $key = $this->getForeignKey();
+            DB::table(str_replace('_id', '_social_accounts', $key))->where($key, $this->id)->delete();
+        }
     }
 }
