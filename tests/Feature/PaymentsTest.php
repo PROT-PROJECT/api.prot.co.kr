@@ -616,6 +616,9 @@ class PaymentsTest extends BaseTestCase
         }
         $held = $this->createLesson($ticket, '2026-05-10 10:00:00', LessonStatus::COMPLETED);
         DB::table('settlement_holds')->insert(['lesson_id' => $held->id, 'reason' => '확인 필요', 'owner_id' => $this->owner->id]);
+        // 트레이너가 이의를 낸 수업(대표 없이 trainer_id 만 있다)도 같이 빠진다
+        $objected = $this->createLesson($ticket, '2026-05-11 10:00:00', LessonStatus::COMPLETED);
+        DB::table('settlement_holds')->insert(['lesson_id' => $objected->id, 'reason' => '지급률 확인', 'trainer_id' => $this->kimMinsu->id]);
 
         $amount = fn () => $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/settlement')->assertStatus(200)->json('data.settlement_amount');
 
