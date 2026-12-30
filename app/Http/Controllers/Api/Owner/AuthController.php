@@ -60,7 +60,7 @@ class AuthController extends ApiController
          * owners.email unique 인덱스가 탈퇴 계정까지 잡아 탈퇴 계정 이메일도 막는다
          */
         $findRejectedMessage = fn () => $checker->getRejectedMessage($data['business_number'])
-            ?? (Owner::withTrashed()->where('email', $data['email'])->exists() ? self::EMAIL_TAKEN_MESSAGE : null);
+            ?? (($data['email'] ?? null) !== null && Owner::withTrashed()->where('email', $data['email'])->exists() ? self::EMAIL_TAKEN_MESSAGE : null);
 
         try {
             return $this->signUpByContact(Owner::class, $contact, fn () => $this->createOwner($data, $contact), $findRejectedMessage);
@@ -160,7 +160,7 @@ class AuthController extends ApiController
         $owner = Owner::query()->create([
             'name' => $data['name'],
             'contact' => $contact,
-            'email' => $data['email'],
+            'email' => $data['email'] ?? null,
             'password' => Hash::make($data['password']),
             'terms_agreed_at' => now()->toDateTimeString(),
         ]);

@@ -431,6 +431,20 @@ class OwnerAuthTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 이메일_없이_가입한_대표가_여럿이어도_가입한다()
+    {
+        $this->fakeBusinessStatus('01');
+
+        foreach (['010-2345-6789' => null, '010-3456-7890' => ''] as $contact => $email) {
+            $this->verifyContact(str_replace('-', '', $contact), Owner::class);
+            $this->signUp(['contact' => $contact, 'email' => $email])->assertStatus(200);
+            $this->logout();
+        }
+
+        $this->assertSame(2, Owner::query()->whereNull('email')->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 대표_가입은_필수_약관에_모두_동의해야_한다()
     {
         $this->fakeBusinessStatus('01');

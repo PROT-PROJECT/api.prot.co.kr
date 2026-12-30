@@ -25,7 +25,7 @@ class AuthRequest extends BaseFormRequest
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'name' => ['required', 'string', 'max:50'],
-            'email' => ['required', 'email', 'max:254'],
+            'email' => ['nullable', 'email', 'max:254'],
             'password' => ['required', 'string', Regex::PASSWORD_RULE, 'confirmed'],
             'agrees.terms' => ['accepted'],
             'agrees.privacy' => ['accepted'],
