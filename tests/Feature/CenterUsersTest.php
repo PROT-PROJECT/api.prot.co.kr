@@ -191,6 +191,31 @@ class CenterUsersTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 동의를_철회해_끊긴_명부_행은_원래_계정만_이어받는다()
+    {
+        $withdrawn = CenterUser::factory()->unlinked()->create(['center_id' => $this->gangnam->id, 'contact' => self::CONTACT, 'withdrawn_user_id' => $this->user->id]);
+
+        $this->selectCenter($this->gangnam)->assertStatus(200)->assertJsonPath('data.center_user.id', $withdrawn->id);
+
+        $withdrawn->refresh();
+        $this->assertEquals($this->user->id, $withdrawn->user_id);
+        $this->assertNull($withdrawn->withdrawn_user_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 다른_계정이_철회하고_남긴_명부_행은_이어받지_않고_새_행을_만든다()
+    {
+        $otherAccount = User::factory()->create();
+        $withdrawn = CenterUser::factory()->unlinked()->create(['center_id' => $this->gangnam->id, 'contact' => self::CONTACT, 'withdrawn_user_id' => $otherAccount->id]);
+
+        $response = $this->selectCenter($this->gangnam)->assertStatus(200);
+
+        $this->assertNotEquals($withdrawn->id, $response->json('data.center_user.id'));
+        $this->assertSoftDeleted($withdrawn);
+        $this->assertEquals($this->user->id, CenterUser::query()->findOrFail($response->json('data.center_user.id'))->user_id);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 회원이_전에_이어진_센터를_다시_고르면_그_명부_행을_쓴다()
     {
         $this->selectCenter($this->gangnam)->assertStatus(200);
