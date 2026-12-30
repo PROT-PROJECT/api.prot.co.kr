@@ -8,6 +8,8 @@ use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\CenterAppStatRequest;
 use App\Http\Resources\CenterAppStatResource;
 use App\Models\AppInstall;
+use App\Models\User;
+use App\Models\CenterUser;
 use App\Models\AppInstallClick;
 use App\Models\Center;
 use App\Services\CenterAppStats;
@@ -43,6 +45,9 @@ class CenterAppStatController extends ApiController
         $clickCounts = $clicks->clone()->groupBy('device_os')->selectRaw('device_os, count(*) as click_count')->pluck('click_count', 'device_os');
         $installCounts = AppInstall::query()->where('created_at', '>=', $startedAt)
             ->groupBy('platform')->selectRaw('platform, count(*) as install_count')->pluck('install_count', 'platform');
+        // 회원가입과 헬스장 연동은 유입 경로를 남기지 않아 수만 센다. 탈퇴한 계정은 뺀다
+        $linkCounts = CenterUser::query()->whereNotNull('user_id')->where('linked_at', '>=', $startedAt)
+            ->groupBy('center_id')->selectRaw('center_id, count(*) as link_count')->orderBy('center_id')->pluck('link_count', 'center_id');
 
         return $this->success([
             'started_on' => CenterAppStats::getStartedOn($days)->toDateString(),
@@ -58,6 +63,12 @@ class CenterAppStatController extends ApiController
                 'total_count' => (int) $installCounts->sum(),
                 'ios_count' => (int) ($installCounts[ClientPlatform::IOS] ?? 0),
                 'android_count' => (int) ($installCounts[ClientPlatform::ANDROID] ?? 0),
+                'today_count' => AppInstall::query()->where('created_at', '>=', today()->format('Y-m-d H:i:s'))->count(),
+            ],
+            'sign_up' => ['total_count' => User::query()->where('created_at', '>=', $startedAt)->count()],
+            'center_link' => [
+                'total_count' => (int) $linkCounts->sum(),
+                'by_center' => $linkCounts->map(fn ($count, $centerId) => ['center_id' => (int) $centerId, 'count' => (int) $count])->values(),
             ],
         ]);
     }

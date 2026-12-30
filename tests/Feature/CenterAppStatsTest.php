@@ -262,7 +262,10 @@ class CenterAppStatsTest extends BaseTestCase
             ->assertJsonPath('data.install_click.other_count', 1)
             ->assertJsonPath('data.app_install.total_count', 3)
             ->assertJsonPath('data.app_install.ios_count', 1)
-            ->assertJsonPath('data.app_install.android_count', 2);
+            ->assertJsonPath('data.app_install.android_count', 2)
+            ->assertJsonPath('data.app_install.today_count', 1)
+            ->assertJsonPath('data.sign_up.total_count', User::query()->where('created_at', '>=', '2027-01-24')->count())
+            ->assertJsonPath('data.center_link.total_count', CenterUser::query()->whereNotNull('user_id')->where('linked_at', '>=', '2027-01-24')->count());
 
         $this->actingAs($this->admin, 'admin')->json('get', '/api/admin/center-app-stats/summary', ['period' => 30])
             ->assertStatus(200)
