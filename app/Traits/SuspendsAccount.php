@@ -73,12 +73,18 @@ trait SuspendsAccount
     // 개인정보를 다 지운 계정은 재가입을 막으려고 남겨 둔 휴대폰 번호와 카카오, Apple 연결도 지운다. 아직 다 지우지 않은 계정은 accounts:erase-withdrawn 이 다음에 지운다
     private function releaseSuspension(): void
     {
-        $erased = $this->personal_info_erased_at !== null;
+        // 읽어 둔 뒤에 삭제 작업이 지움 표시를 했을 수 있어 행을 잠그고 다시 읽는다
+        $erased = static::withTrashed()->whereKey($this->id)->lockForUpdate()->value('personal_info_erased_at') !== null;
         $this->update(['suspended_at' => null, ...($erased ? ['contact' => null] : [])]);
         if ($erased) {
-            // user_social_accounts.user_id, trainer_social_accounts.trainer_id
-            $key = $this->getForeignKey();
-            DB::table(str_replace('_id', '_social_accounts', $key))->where($key, $this->id)->delete();
+            $this->deleteSocialAccounts();
         }
+    }
+
+    private function deleteSocialAccounts(): void
+    {
+        // user_social_accounts.user_id, trainer_social_accounts.trainer_id
+        $key = $this->getForeignKey();
+        DB::table(str_replace('_id', '_social_accounts', $key))->where($key, $this->id)->delete();
     }
 }

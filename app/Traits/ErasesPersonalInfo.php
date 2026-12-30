@@ -96,7 +96,13 @@ trait ErasesPersonalInfo
             DB::table('withdraw_stats')->insertOrIgnore($key);
             DB::table('withdraw_stats')->where($key)->increment('count');
 
-            $this->update(['withdraw_reason' => null, 'personal_info_erased_at' => now()->format('Y-m-d H:i:s')]);
+            // 지우는 사이에 정지가 풀렸으면 남겨 두었던 연락처와 소셜 연결도 지운다 (releaseSuspension 은 지움 표시 전이라 두고 간다)
+            $keptInfo = $account->isSuspended() ? [] : ['contact' => null];
+            if ($keptInfo) {
+                $this->deleteSocialAccounts();
+            }
+
+            $this->update([...$keptInfo, 'withdraw_reason' => null, 'personal_info_erased_at' => now()->format('Y-m-d H:i:s')]);
         });
     }
 

@@ -108,8 +108,8 @@ Route::get("/centers/{center}", [\App\Http\Controllers\Api\CenterController::cla
 
 Route::middleware('throttle:auth')->group(function () {
     Route::post("/admin/login", [\App\Http\Controllers\Api\AdminController::class, "login"]);
-Route::post("/admin/password-reset/code", [\App\Http\Controllers\Api\AdminPasswordResetController::class, "store"])->middleware('throttle:5,1');
-Route::post("/admin/password-reset", [\App\Http\Controllers\Api\AdminPasswordResetController::class, "update"])->middleware('throttle:10,1');
+Route::post("/admin/password-reset/code", [\App\Http\Controllers\Api\AdminPasswordResetController::class, "store"])->middleware('throttle:admin-password-code');
+Route::post("/admin/password-reset", [\App\Http\Controllers\Api\AdminPasswordResetController::class, "update"])->middleware('throttle:admin-password-reset');
 
     Route::post("/sign-up", [\App\Http\Controllers\Api\AuthController::class, "signUp"]);
     Route::post("/sign-in", [\App\Http\Controllers\Api\AuthController::class, "signIn"]);

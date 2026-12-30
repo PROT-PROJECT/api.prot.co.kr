@@ -29,6 +29,10 @@ class RouteServiceProvider extends ServiceProvider
 
     public const APP_INSTALL_REQUESTS_PER_MINUTE = 10;
 
+    public const ADMIN_PASSWORD_CODE_REQUESTS_PER_MINUTE = 5;
+
+    public const ADMIN_PASSWORD_RESET_REQUESTS_PER_MINUTE = 10;
+
     // 채팅 메시지 도배 방지. 계정마다 MESSAGE_WINDOW_SECONDS 초에 MESSAGES_PER_WINDOW 개까지 보낸다
     public const MESSAGES_PER_WINDOW = 10;
 
@@ -86,6 +90,14 @@ class RouteServiceProvider extends ServiceProvider
 
         RateLimiter::for('app-install', function (Request $request) {
             return $this->limitByIp($request, self::APP_INSTALL_REQUESTS_PER_MINUTE);
+        });
+
+        RateLimiter::for('admin-password-code', function (Request $request) {
+            return $this->limitByIp($request, self::ADMIN_PASSWORD_CODE_REQUESTS_PER_MINUTE);
+        });
+
+        RateLimiter::for('admin-password-reset', function (Request $request) {
+            return $this->limitByIp($request, self::ADMIN_PASSWORD_RESET_REQUESTS_PER_MINUTE);
         });
 
         // 화면이 안내 문구를 띄우도록 IP 한도와 같이 403 과 message 로 거절한다

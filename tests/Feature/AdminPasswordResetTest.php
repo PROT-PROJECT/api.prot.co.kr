@@ -96,4 +96,20 @@ class AdminPasswordResetTest extends BaseTestCase
 
         $this->assertNotNull($admin->refresh()->password_changed_at);
     }
+
+    public function test_ip_limits_are_counted_separately_and_show_a_message(): void
+    {
+        $blocked = ['message' => '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.', 'status_code' => 403];
+        $code = fn () => $this->json('post', '/api/admin/password-reset/code', ['email' => 'nobody@prot.test']);
+
+        $code()->assertStatus(200);
+        for ($i = 0; $i < 4; $i++) {
+            $this->json('post', '/api/admin/password-reset', ['email' => 'nobody@prot.test', 'code' => '000000', 'password' => 'Newpass12!', 'password_confirmation' => 'Newpass12!']);
+        }
+        // 재설정 시도는 발급 한도를 쓰지 않는다
+        for ($i = 0; $i < 4; $i++) {
+            $code()->assertStatus(200);
+        }
+        $code()->assertStatus(403)->assertJson($blocked);
+    }
 }
