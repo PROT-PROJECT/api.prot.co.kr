@@ -464,6 +464,16 @@ class PtBookingPaymentsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 주문에_상품의_일수_기간을_남긴다()
+    {
+        foreach ([30 => '08:00', 0 => '09:00'] as $validDays => $startTime) {
+            $product = $this->createProduct(['name' => "일수 {$validDays}", 'price' => 60000, 'valid_months' => 0, 'valid_days' => $validDays]);
+            $this->storeOrder(['pt_product_id' => $product->id, 'start_time' => $startTime])->assertStatus(200);
+            $this->assertEquals($validDays, PtBookingOrder::query()->where('pt_product_id', $product->id)->sole()->valid_days);
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 결제한_신청은_수락할_때_결제한_때의_상품_값으로_이용권을_만든다()
     {
         $ptBooking = $this->createPaidBooking();
