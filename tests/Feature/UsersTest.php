@@ -290,7 +290,7 @@ class UsersTest extends BaseTestCase
     {
         $user = User::factory()->create(['nickname' => null]);
 
-        foreach (['헬린이^^', '헬_린이', '헬-린이', '헬 린이', '헬린이👨‍👩‍👧', 'ㅎㄹㅇ'] as $nickname) {
+        foreach (['헬린이^^', '헬_린이', '헬-린이', '헬 린이', '헬린이👨‍👩‍👧', 'ㅎㄹㅇ', 'ㅋㅋ', '홍길동!', '길동.'] as $nickname) {
             $this->actingAs($user)
                 ->json('patch', '/api/users/me', ['nickname' => $nickname])
                 ->assertStatus(403)
@@ -298,6 +298,11 @@ class UsersTest extends BaseTestCase
         }
 
         $this->json('patch', '/api/users/me', ['nickname' => '헬린이Pro7'])->assertStatus(200);
+
+        $this->actingAs($this->admin, 'admin')
+            ->json('patch', "/api/admin/users/{$user->id}", ['nickname' => '길 동'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', User::NICKNAME_CHARS_MESSAGE);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
