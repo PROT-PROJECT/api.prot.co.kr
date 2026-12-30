@@ -35,8 +35,9 @@ class ContactVerificationController extends ApiController
         $reaches = Sms::reaches($contact);
 
         // 한도 확인과 세기를 한 번에 한다
-        $rejectedMessage = Cache::lock('contact-verification-send:' . $contact, 10)
-            ->block(5, fn () => $this->reserveSend($request->ip(), $contact, $reaches));
+        // 한도가 IP 와 번호 둘이라 둘 다 잠근다. 항상 IP 다음에 번호 순서로 잡는다
+        $rejectedMessage = Cache::lock('contact-verification-send-ip:' . $request->ip(), 10)->block(5, fn () => Cache::lock('contact-verification-send:' . $contact, 10)
+            ->block(5, fn () => $this->reserveSend($request->ip(), $contact, $reaches)));
 
         if ($rejectedMessage !== null) {
             return $this->failed($rejectedMessage);
