@@ -10,6 +10,8 @@ use App\Models\User;
 use App\Services\Sms;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use App\Providers\RouteServiceProvider;
@@ -54,6 +56,16 @@ class VerificationsTest extends BaseTestCase
 
         // 소비하면 행이 지워져 같은 인증을 재사용할 수 없다
         $this->assertFalse(ContactVerification::consume(User::class, '01012345678'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 앞_요청_처리가_길어지면_잠시_후_다시_하라고_안내한다()
+    {
+        $this->freezeTime();
+        Sleep::fake(syncWithCarbon: true);
+        Cache::lock('contact-verification-send:01012345678', 10)->get();
+
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(429);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

@@ -272,6 +272,30 @@ class UsersTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 닉네임에_줄바꿈이나_제어_문자는_넣을_수_없다()
+    {
+        $user = User::factory()->create(['nickname' => null]);
+
+        foreach (["헬\n린이", "헬\t린이", "헬\u{202E}린이"] as $nickname) {
+            $this->actingAs($user)
+                ->json('patch', '/api/users/me', ['nickname' => $nickname])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('nickname');
+        }
+
+        $this->json('patch', '/api/users/me', ['nickname' => '헬린이 👨‍👩‍👧 ^^'])->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 없는_대상을_부르면_내부_이름_없이_404_를_준다()
+    {
+        $this->actingAs(User::factory()->create())
+            ->json('get', '/api/lessons/999999')
+            ->assertStatus(404)
+            ->assertExactJson(['message' => '요청한 정보를 찾을 수 없습니다.']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_회원_닉네임_API를_쓸_수_없다()
     {
         // 트레이너 토큰은 회원 API 의 api 가드에서 통하지 않아 401 이다. 같은 id 의 회원 닉네임도 바뀌지 않는다
