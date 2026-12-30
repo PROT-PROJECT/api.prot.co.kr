@@ -18,4 +18,13 @@ class MembershipPauseRequest extends FormRequest
             'ended_on' => ['required', 'date_format:Y-m-d', 'after_or_equal:started_on', 'before:+1 year'],
         ];
     }
+
+    public function attributes(): array
+    {
+        return [
+            'started_on' => '휴회 시작일',
+            'ended_on' => '휴회 종료일',
+            'retro_reason' => '소급 사유',
+        ];
+    }
 }

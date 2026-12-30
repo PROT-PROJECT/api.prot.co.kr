@@ -29,4 +29,14 @@ class PauseRuleRequest extends FormRequest
             'total_days' => $limit('total_days'),
         ];
     }
+
+    public function attributes(): array
+    {
+        return [
+            'is_allowed' => '허용 여부',
+            'count' => '휴회 횟수',
+            'max_days' => '1회 최대 일수',
+            'total_days' => '누적 최대 일수',
+        ];
+    }
 }
