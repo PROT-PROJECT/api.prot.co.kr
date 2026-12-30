@@ -29,7 +29,7 @@ class SubscriptionRequest extends BaseFormRequest
     public function agreeContract()
     {
         return [
-            'contract_id' => ['required', 'integer'],
+            'contract_id' => ['required', 'integer', 'min:1'],
         ];
     }
 

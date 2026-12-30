@@ -176,6 +176,10 @@ class CenterContractTest extends BaseTestCase
     {
         $subscription = $this->createSubscription();
 
+        // 조건이 없는 지점에서 0 으로 동의하거나, 저장할 수 없는 날짜를 넣으면 거절한다
+        $this->agree($subscription, 0)->assertStatus(422);
+        $this->agree($subscription, 999)->assertStatus(403)->assertJsonPath('message', CenterContract::CHANGED_MESSAGE);
+        $this->save($subscription, ['usage_started_on' => '0001-01-01'])->assertStatus(422);
         $this->save($subscription, ['discount_supply_amount' => null])->assertStatus(422);
         $this->save($subscription, ['regular_supply_amount' => 70050])->assertStatus(422);
         $this->save($subscription)->assertStatus(200);

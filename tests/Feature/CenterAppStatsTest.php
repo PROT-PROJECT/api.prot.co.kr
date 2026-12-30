@@ -277,6 +277,18 @@ class CenterAppStatsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 헬스장_연동_수에서_연동한_뒤_탈퇴한_회원은_뺀다()
+    {
+        $this->createLinkedUser($this->gangnam);
+        $this->createLinkedUser($this->gangnam)->delete();
+
+        $this->actingAs($this->admin, 'admin')->json('get', '/api/admin/center-app-stats/summary', ['period' => 7])
+            ->assertStatus(200)
+            ->assertJsonPath('data.center_link.total_count', 1)
+            ->assertJsonPath('data.center_link.by_center', [['center_id' => $this->gangnam->id, 'count' => 1]]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 로그아웃과_탈퇴_요청도_정상_응답하고_이용_기록은_남기지_않는다()
     {
         foreach ([['post', '/api/logout', []], ['delete', '/api/users', ['withdraw_reason' => WithdrawReason::PRICE]]] as [$method, $uri, $data]) {

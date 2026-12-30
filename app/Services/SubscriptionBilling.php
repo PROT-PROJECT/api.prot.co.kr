@@ -251,7 +251,7 @@ class SubscriptionBilling
 
             $contract = $subscription->contract()->first();
 
-            if ((int) $contract?->id !== $contractId) {
+            if ($contract === null || (int) $contract->id !== $contractId) {
                 return CenterContract::CHANGED_MESSAGE;
             }
 

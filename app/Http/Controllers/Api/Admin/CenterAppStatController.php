@@ -46,7 +46,7 @@ class CenterAppStatController extends ApiController
         $installCounts = AppInstall::query()->where('created_at', '>=', $startedAt)
             ->groupBy('platform')->selectRaw('platform, count(*) as install_count')->pluck('install_count', 'platform');
         // 회원가입과 헬스장 연동은 유입 경로를 남기지 않아 수만 센다. 탈퇴한 계정은 뺀다
-        $linkCounts = CenterUser::query()->whereNotNull('user_id')->where('linked_at', '>=', $startedAt)
+        $linkCounts = CenterUser::query()->whereLinkedAt(now())->where('linked_at', '>=', $startedAt)
             ->groupBy('center_id')->selectRaw('center_id, count(*) as link_count')->orderBy('center_id')->pluck('link_count', 'center_id');
 
         return $this->success([
