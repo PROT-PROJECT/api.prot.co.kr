@@ -6,11 +6,14 @@ use App\Enums\CenterTrainerStatus;
 use App\Enums\ConversationReportReason;
 use App\Enums\ConversationType;
 use App\Enums\LessonSatisfaction;
+use App\Enums\MemberTitle;
 use App\Enums\MessageType;
 use App\Enums\SatisfactionKeyword;
 use App\Enums\WithdrawReason;
+use App\Enums\XpReason;
 use App\Models\Block;
 use App\Models\CenterUser;
+use App\Models\CheckIn;
 use App\Models\ClientError;
 use App\Models\Consultation;
 use App\Models\ContactVerification;
@@ -116,6 +119,59 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->assertModelExists($message);
         $this->assertEquals([$otherName, null], [$this->other->fresh()->name, $this->other->fresh()->personal_info_erased_at]);
         $this->assertEquals('김민수', $this->kimMinsu->fresh()->name);
+    }
+
+    // 헬스장 출석 기록 하나와 그 출석으로 받은 경험치를 만든다
+    private function createGrowth(): CheckIn
+    {
+        $checkIn = CheckIn::query()->create([
+            'center_id' => $this->leeJihoon->center_id,
+            'center_user_id' => $this->leeJihoon->id,
+            'checked_in_at' => now()->subDays(20)->format('Y-m-d H:i:s'),
+            'checked_in_on' => now()->subDays(20)->toDateString(),
+        ]);
+        $this->user->xpHistories()->create(['reason' => XpReason::CHECK_IN, 'xp' => 10, 'check_in_id' => $checkIn->id, 'earned_on' => $checkIn->checked_in_on]);
+        $this->user->forceFill(['xp' => 10, 'attendance_count' => 1, 'representative_title' => MemberTitle::STARTER])->save();
+
+        return $checkIn;
+    }
+
+    private function assertGrowth(array $expected, int $historyCount): void
+    {
+        $user = $this->findUser();
+        $this->assertEquals($expected, [(int) $user->xp, (int) $user->attendance_count, $user->representative_title]);
+        $this->assertSame($historyCount, $user->xpHistories()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 탈퇴하고_7일이_지나면_출석_횟수와_경험치를_지우고_헬스장_출석_기록은_남긴다()
+    {
+        $checkIn = $this->createGrowth();
+        $this->withdraw($this->user, 6);
+        $this->eraseWithdrawn();
+        $this->assertGrowth([10, 1, MemberTitle::STARTER], 1);
+
+        $this->travel(2)->days();
+        $this->eraseWithdrawn();
+
+        $this->assertGrowth([0, 0, null], 0);
+        $this->assertModelExists($checkIn);
+
+        // 관리자가 출석 기록을 고치거나 지워 다시 세어도 지운 계정에는 남기지 않는다
+        $this->findUser()->refreshGrowth();
+        $this->assertGrowth([0, 0, null], 0);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 이미_개인정보를_지운_회원의_출석_횟수와_경험치도_지운다()
+    {
+        $this->createGrowth();
+        $this->withdraw($this->user, 30);
+        $this->findUser()->forceFill(['name' => '알 수 없음', 'personal_info_erased_at' => now()->subDays(20)->format('Y-m-d H:i:s')])->save();
+
+        $this->eraseWithdrawn();
+
+        $this->assertGrowth([0, 0, null], 0);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

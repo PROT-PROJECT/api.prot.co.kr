@@ -12,6 +12,7 @@ use App\Traits\RecordsConsents;
 use App\Traits\SuspendsAccount;
 use App\Traits\UseMedia;
 use Carbon\Carbon;
+use Illuminate\Support\Str;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -26,6 +27,22 @@ class User extends Authenticatable implements HasMedia, JWTSubject
     protected $guarded = ["id"];
 
     protected $collection = 'img';
+
+    const NICKNAME_TAKEN_MESSAGE = '이미 사용 중인 닉네임입니다.';
+
+    const NICKNAME_CHARS_MESSAGE = '닉네임은 한글, 영문, 숫자만 사용할 수 있습니다.';
+
+    const NICKNAME_BANNED_MESSAGE = '사용할 수 없는 닉네임입니다.';
+
+    // 운영진 사칭과 욕설. 소문자로 바꾸고 숫자를 뺀 닉네임에 들어 있으면 받지 않는다. Spring NicknamePolicy 와 같은 목록이다
+    const NICKNAME_BANNED_WORDS = [
+        '관리자', '운영자', '운영진', '고객센터', '고객상담', '프로티', '트레이너', '대표', '공식', 'admin', 'official', 'trainer',
+        '씨발', '시발', '씨팔', '시팔', '씨바', '쓰발', '병신', '븅신', '지랄', '좆', '존나', '개새', '새끼야', '미친놈', '미친년', '썅', '닥쳐', '꺼져',
+        '느금', '애미', '창녀', '섹스', 'fuck', 'shit', 'bitch', 'asshole', 'porn',
+    ];
+
+    // 다른 낱말에 섞여 나올 수 있어 닉네임 전체가 같을 때만 막는다
+    const NICKNAME_BANNED_EXACT = ['prot', 'sex', '자지', '보지'];
 
     public function getJWTIdentifier()
     {
@@ -56,6 +73,30 @@ class User extends Authenticatable implements HasMedia, JWTSubject
         return Carbon::parse($this->deleted_at)->addDays(self::REJOIN_BLOCKED_DAYS)->toDateTimeString();
     }
 
+    // 닉네임을 새로 정하거나 바꿀 때 받지 않는 이유. 받을 수 있으면 null
+    public function getNicknameRejection(string $nickname): ?string
+    {
+        if (!preg_match('/\A[가-힣a-zA-Z0-9]+\z/u', $nickname)) {
+            return self::NICKNAME_CHARS_MESSAGE;
+        }
+
+        $plain = preg_replace('/[0-9]+/', '', mb_strtolower($nickname));
+
+        if (Str::contains($plain, self::NICKNAME_BANNED_WORDS) || in_array($plain, self::NICKNAME_BANNED_EXACT, true)) {
+            return self::NICKNAME_BANNED_MESSAGE;
+        }
+
+        // 트레이너, 대표의 이름을 써서 사칭하지 못하게 한다. 본인 성함은 그대로 쓸 수 있다
+        if ($nickname !== $this->name && (Trainer::query()->where('name', $nickname)->exists() || Owner::query()->where('name', $nickname)->exists())) {
+            return self::NICKNAME_BANNED_MESSAGE;
+        }
+
+        // 탈퇴하고 복구 기간이 남은 계정의 닉네임도 쓰는 중이다. 개인정보를 지우면 닉네임이 비어 다시 쓸 수 있다
+        $isTaken = static::withTrashed()->whereKeyNot($this->getKey())->whereRaw('lower(nickname) = ?', [mb_strtolower($nickname)])->exists();
+
+        return $isTaken ? self::NICKNAME_TAKEN_MESSAGE : null;
+    }
+
     public function withdraw(?string $reason): void
     {
         $this->update(['withdraw_reason' => $reason]);
@@ -65,6 +106,7 @@ class User extends Authenticatable implements HasMedia, JWTSubject
     protected function eraseOwnRecords(): void
     {
         $this->update(['nickname' => null, 'nickname_changed_at' => null]);
+        $this->eraseGrowth();
 
         // 카카오, Apple 연결을 지운다. 정지했거나 신고를 확인 중인 계정은 연락처처럼 남겨 다시 가입하지 못하게 한다
         if (!$this->isSuspended() && !$this->hasPendingReport()) {
@@ -95,6 +137,13 @@ class User extends Authenticatable implements HasMedia, JWTSubject
         TrainerBlock::query()->where('user_id', $this->id)->delete();
     }
 
+    // 계정에 딸린 출석 횟수, 경험치, 칭호를 지운다. 헬스장 명부의 출석 기록(check_ins)은 헬스장이 보관하는 기록이라 남긴다
+    public function eraseGrowth(): void
+    {
+        $this->xpHistories()->delete();
+        $this->forceFill(['xp' => 0, 'attendance_count' => 0, 'representative_title' => null])->saveQuietly();
+    }
+
     public function centerUsers()
     {
         return $this->hasMany(CenterUser::class);
@@ -102,6 +151,11 @@ class User extends Authenticatable implements HasMedia, JWTSubject
 
     public function refreshGrowth(): void
     {
+        // 개인정보를 지운 계정은 남아 있는 헬스장 출석 기록으로 다시 세지 않는다
+        if ($this->isPersonalInfoErased()) {
+            return;
+        }
+
         $this->forceFill([
             'xp' => (int) $this->xpHistories()->sum('xp'),
             'attendance_count' => MemberGrowth::of($this)->attendanceCount,

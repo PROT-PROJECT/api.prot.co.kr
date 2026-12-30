@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\UserRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Database\Eloquent\Builder;
 
 class UserController extends ApiController
@@ -29,7 +30,17 @@ class UserController extends ApiController
 
     public function update(UserRequest $request, User $user)
     {
-        $user->update($request->validated());
+        $nickname = $request->validated('nickname');
+
+        if ($nickname !== null && $nickname !== $user->nickname && ($rejection = $user->getNicknameRejection($nickname))) {
+            return $this->failed($rejection);
+        }
+
+        try {
+            $user->update($request->validated());
+        } catch (UniqueConstraintViolationException) {
+            return $this->failed(User::NICKNAME_TAKEN_MESSAGE);
+        }
 
         return $this->success(UserResource::make($user->load('center')));
     }
