@@ -56,6 +56,8 @@ class PtTicket extends BaseModel
             ['source' => TrainerUserSource::TICKET, 'created_at' => $acceptedAt, 'updated_at' => $acceptedAt],
         );
 
+        MembershipPause::stopNewTicket($ptTicket);
+
         return $ptTicket;
     }
 

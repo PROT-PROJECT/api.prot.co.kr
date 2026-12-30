@@ -153,6 +153,11 @@ class PtBookingController extends ApiController
                     return PtBooking::TRIAL_ONCE_MESSAGE;
                 }
 
+                // 상품은 수락한 날이 1일 차다. 그 기간 밖의 수업은 이용권을 만들기 전에 거절한다
+                if (substr($ptBooking->scheduled_started_at, 0, 10) > MembershipPause::getExpiryIfIssuedToday($centerUser->id, $ptProduct->valid_days, (int) $ptProduct->valid_months)) {
+                    return '이용 기간이 지난 뒤의 수업이라 수락할 수 없습니다.';
+                }
+
                 $ptTicket = PtTicket::createForBooking($ptBooking, $ptProduct, now());
 
                 // 신청 때 토스페이먼츠로 결제한 신청이면 그 결제에 새 이용권을 잇는다. 결제가 없는 무료 체험은 잇지 않는다 (사용자 지시 11-30, 정해야할것 07-9)

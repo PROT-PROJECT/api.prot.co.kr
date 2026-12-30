@@ -88,6 +88,17 @@ class PtBookingPaymentsTest extends BaseTestCase
         ]);
     }
 
+    public function test_a_day_product_cannot_be_ordered_for_a_date_after_its_period(): void
+    {
+        $this->singlePt->update(['valid_days' => 1, 'valid_months' => 0]);
+
+        $this->storeOrder()->assertForbidden()->assertJsonPath('message', '상품 이용 기간 밖의 날짜입니다.');
+        $this->assertSame(0, PtBookingOrder::query()->count());
+
+        $this->singlePt->update(['valid_days' => 2]);
+        $this->storeOrder()->assertOk();
+    }
+
     private function storeOrder(array $data = [], ?User $user = null)
     {
         return $this->actingAs($user ?? $this->user)->json('post', '/api/pt-bookings/orders', [
