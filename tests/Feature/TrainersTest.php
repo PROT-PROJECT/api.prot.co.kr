@@ -296,6 +296,16 @@ class TrainersTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_둘째_주에_수업이_있는_시각은_예약_가능_시각에서_볼_수_없다()
+    {
+        $this->createWeeklyAvailability($this->kimMinsu, $this->gangnam, Weekday::THU, '17:00', '19:00');
+        $this->createScheduledLesson($this->kimMinsu, '2026-05-21 17:00:00');
+
+        $rows = collect($this->getTrainers()->assertStatus(200)->json('data'))->keyBy('name');
+        $this->assertEquals(['2026-05-14 17:00:00', '2026-05-14 18:00:00', '2026-05-21 18:00:00'], $rows['김민수']['next_slots']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_선택한_헬스장이_없으면_트레이너_목록을_조회할_수_없다()
     {
         // 지금 센터 명부 행이 없으면 등록한 트레이너를 볼 수 없다. 전체 탐색은 지금 센터만 있으면 된다

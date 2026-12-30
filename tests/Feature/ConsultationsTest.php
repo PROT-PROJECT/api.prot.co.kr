@@ -135,9 +135,14 @@ class ConsultationsTest extends BaseTestCase
             ['date' => '2026-05-17', 'hours' => self::hours(9, 17)],
             ['date' => '2026-05-18', 'hours' => self::hours(6, 22)],
             ['date' => '2026-05-19', 'hours' => self::hours(6, 22)],
-        ], array_slice($days, 0, 7));
-        $this->assertCount(14, $days);
-        $this->assertSame('2026-05-26', $days[13]['date']);
+            ['date' => '2026-05-20', 'hours' => self::hours(6, 22)],
+            ['date' => '2026-05-21', 'hours' => self::hours(6, 22)],
+            ['date' => '2026-05-22', 'hours' => self::hours(6, 22)],
+            ['date' => '2026-05-23', 'hours' => self::hours(8, 19)],
+            ['date' => '2026-05-24', 'hours' => self::hours(9, 17)],
+            ['date' => '2026-05-25', 'hours' => self::hours(6, 22)],
+            ['date' => '2026-05-26', 'hours' => self::hours(6, 22)],
+        ], $days);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

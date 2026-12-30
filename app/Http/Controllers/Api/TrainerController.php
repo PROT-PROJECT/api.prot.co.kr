@@ -95,12 +95,16 @@ class TrainerController extends ApiController
             return [];
         }
 
+        // 날짜마다 읽으면 시간 조건 검색에서 트레이너 수 x 기간만큼 조회해서, 기간 전체를 한 번에 읽는다
+        $from = today();
+        $availabilities = Availability::getCenterAvailabilities($trainer, $center, $from, $from->copy()->addDays(Availability::BOOKING_DAYS - 1));
+        $busyRanges = Availability::getBusyRanges($trainer->id, $from, $from->copy()->addDays(Availability::BOOKING_DAYS));
         $slots = [];
 
         for ($offset = 0; $offset < Availability::BOOKING_DAYS && count($slots) < self::NEXT_SLOT_COUNT; $offset++) {
             $date = today()->addDays($offset);
 
-            foreach (Availability::getFreeSlots($trainer, $center, $date) as $time) {
+            foreach (Availability::getFreeSlots($trainer, $center, $date, availabilities: $availabilities, busyRanges: $busyRanges) as $time) {
                 $isOutOfHours = $startHour !== null
                     && ($time < sprintf('%02d:00', $startHour) || $time >= sprintf('%02d:00', $endHour));
 

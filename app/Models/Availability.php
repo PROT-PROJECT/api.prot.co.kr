@@ -114,16 +114,23 @@ class Availability extends BaseModel
         return self::toMinutes($this->end_time) - self::toMinutes($this->start_time);
     }
 
-    public static function getFreeSlots(Trainer $trainer, Center $center, Carbon $date, ?int $lessonMinutes = null, ?PtBooking $movingBooking = null): array
+    public static function getCenterAvailabilities(Trainer $trainer, Center $center, Carbon $from, Carbon $to): Collection
     {
-        $dayStart = $date->copy()->startOfDay();
-        $busyRanges = self::getBusyRanges($trainer->id, $dayStart, $dayStart->copy()->addDay(), $movingBooking);
-
         return static::query()
             ->where('trainer_id', $trainer->id)
             ->where('center_id', $center->id)
-            ->openWithin($dayStart, $dayStart)
-            ->get()
+            ->openWithin($from, $to)
+            ->get();
+    }
+
+    // $availabilities, $busyRanges: 여러 날짜를 이어 계산할 때 기간 전체를 한 번 읽어 넘긴다. 없으면 그 날짜 것을 읽는다
+    public static function getFreeSlots(Trainer $trainer, Center $center, Carbon $date, ?int $lessonMinutes = null, ?PtBooking $movingBooking = null, ?Collection $availabilities = null, ?Collection $busyRanges = null): array
+    {
+        $dayStart = $date->copy()->startOfDay();
+        $busyRanges ??= self::getBusyRanges($trainer->id, $dayStart, $dayStart->copy()->addDay(), $movingBooking);
+        $availabilities ??= self::getCenterAvailabilities($trainer, $center, $dayStart, $dayStart);
+
+        return $availabilities
             ->filter(fn (Availability $availability) => $availability->occursOn($dayStart))
             ->flatMap(function (Availability $availability) use ($dayStart, $lessonMinutes) {
                 $minutes = $lessonMinutes ?? $availability->slot_minutes;
