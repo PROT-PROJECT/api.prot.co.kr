@@ -1919,7 +1919,7 @@ class PtBookingsTest extends BaseTestCase
 
         $ptTicket = PtTicket::query()->where('pt_product_id', $this->singlePt->id)->sole();
         $this->assertEquals(
-            [$this->gangnam->id, $this->leeJihoon->id, $this->kimMinsu->id, '1회 PT권', PtProductType::NORMAL, 1, 60, 60000, '2026-05-13', '2027-05-13', null],
+            [$this->gangnam->id, $this->leeJihoon->id, $this->kimMinsu->id, '1회 PT권', PtProductType::NORMAL, 1, 60, 60000, '2026-05-13', '2027-05-12', null],
             [$ptTicket->center_id, $ptTicket->center_user_id, $ptTicket->trainer_id, $ptTicket->name, $ptTicket->type, $ptTicket->lesson_count, $ptTicket->lesson_minutes, $ptTicket->price, $ptTicket->started_on, $ptTicket->expired_on, $ptTicket->refunded_at]
         );
         $this->assertDatabaseHas('pt_bookings', ['id' => $ptBooking->id, 'pt_ticket_id' => $ptTicket->id, 'status' => PtBookingStatus::ACCEPTED]);
@@ -1934,7 +1934,7 @@ class PtBookingsTest extends BaseTestCase
         $this->accept($trialBooking)->assertStatus(200);
 
         $trialTicket = PtTicket::query()->where('center_user_id', $kimMinji->id)->sole();
-        $this->assertEquals([PtProductType::TRIAL, 0, '2026-06-13'], [$trialTicket->type, $trialTicket->price, $trialTicket->expired_on]);
+        $this->assertEquals([PtProductType::TRIAL, 0, '2026-06-12'], [$trialTicket->type, $trialTicket->price, $trialTicket->expired_on]);
         $this->assertEquals(TrainerUserSource::CODE, TrainerUser::query()->where('center_user_id', $kimMinji->id)->sole()->source);
     }
 

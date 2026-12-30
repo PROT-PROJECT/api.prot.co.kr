@@ -67,7 +67,8 @@ class CheckInController extends ApiController
             return $this->failed('휴회 중에는 체크인할 수 없어요. 휴회를 해제하면 바로 이용할 수 있어요.');
         }
 
-        if (!$centerUser->hasAlive()) {
+        // PT 이용권만으로는 입장할 수 없다. 이 지점의 시설 회원권이 있어야 한다
+        if (!$centerUser->memberships()->alive()->exists()) {
             return $this->failed(CheckIn::NO_MEMBERSHIP_MESSAGE);
         }
 

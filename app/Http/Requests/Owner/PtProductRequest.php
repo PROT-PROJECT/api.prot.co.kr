@@ -24,7 +24,8 @@ class PtProductRequest extends BaseFormRequest
             'name' => ['required', 'string', 'max:50'],
             'lesson_count' => ['required', 'integer', 'min:1', 'max:999'],
             'price' => ['required', 'integer', 'min:0', 'max_digits:10'],
-            'valid_months' => ['required', 'integer', 'min:1', 'max:999'],
+            'valid_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
+            'valid_months' => ['required_without:valid_days', 'nullable', 'integer', 'min:1', 'max:999'],
             'trainer_id' => ['required', 'integer'],
         ];
     }

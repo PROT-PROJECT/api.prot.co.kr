@@ -7,6 +7,7 @@ use App\Traits\AutoOrder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Http\Request;
 
 // PT 상품. 트레이너는 자기 상품만, 대표는 센터 전체 상품을 만들고 고친다
 class PtProduct extends BaseModel
@@ -21,6 +22,14 @@ class PtProduct extends BaseModel
     protected $casts = [
         'pause_rule' => 'array',
     ];
+
+    // 상품 폼의 기간. valid_days 를 보내면 일수 상품(0 은 기간 없음)이고, 없으면 개월 상품이다
+    public static function getPeriodInput(Request $request): array
+    {
+        return $request->filled('valid_days')
+            ? ['valid_days' => $request->integer('valid_days'), 'valid_months' => 0]
+            : ['valid_days' => null, 'valid_months' => $request->integer('valid_months')];
+    }
 
     // 두 상품 폼에 종류 칸이 없어 판매 가격으로 정한다. 0원이면 무료 체험이다 (정해야할것 10-B1)
     public static function getTypeByPrice(int $price): string

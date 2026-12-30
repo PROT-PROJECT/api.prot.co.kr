@@ -53,7 +53,7 @@ class PtProductController extends ApiController
             'name' => $request->name,
             'lesson_count' => $request->lesson_count,
             'price' => $request->price,
-            'valid_months' => $request->valid_months,
+            ...PtProduct::getPeriodInput($request),
         ]);
 
         return $this->success(PtProductResource::make($product->refresh()->load('trainer')));
@@ -82,7 +82,7 @@ class PtProductController extends ApiController
             'name' => $request->name,
             'lesson_count' => $request->lesson_count,
             'price' => $request->price,
-            'valid_months' => $request->valid_months,
+            ...PtProduct::getPeriodInput($request),
         ]);
 
         return $this->success(PtProductResource::make($ptProduct->refresh()->load('trainer')));

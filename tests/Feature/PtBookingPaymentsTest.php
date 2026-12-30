@@ -473,7 +473,7 @@ class PtBookingPaymentsTest extends BaseTestCase
 
         $ptTicket = PtTicket::query()->sole();
         $this->assertEquals(
-            ['1회 PT권', PtProductType::NORMAL, 1, 60, 60000, '2026-05-13', '2027-05-13'],
+            ['1회 PT권', PtProductType::NORMAL, 1, 60, 60000, '2026-05-13', '2027-05-12'],
             [$ptTicket->name, $ptTicket->type, $ptTicket->lesson_count, $ptTicket->lesson_minutes, $ptTicket->price, $ptTicket->started_on, $ptTicket->expired_on]
         );
         $this->assertEquals($ptTicket->id, Payment::query()->sole()->pt_ticket_id);

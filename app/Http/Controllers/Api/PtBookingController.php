@@ -17,6 +17,7 @@ use App\Models\Availability;
 use App\Models\Center;
 use App\Models\CenterUser;
 use App\Models\CenterTrainer;
+use App\Models\MembershipPause;
 use App\Models\Payment;
 use App\Models\PtBooking;
 use App\Models\PtBookingOrder;
@@ -210,6 +211,7 @@ class PtBookingController extends ApiController
             'lesson_count' => $ptProduct->lesson_count,
             'lesson_minutes' => $ptProduct->lesson_minutes,
             'valid_months' => $ptProduct->valid_months,
+            'valid_days' => $ptProduct->valid_days,
             'date' => $request->date,
             'start_time' => $request->start_time,
             'purposes' => $request->purposes,
@@ -750,6 +752,10 @@ class PtBookingController extends ApiController
     ): ?string {
         if ($ptTicket && !$ptTicket->coversDate($date)) {
             return PtBooking::OUT_OF_TICKET_PERIOD_MESSAGE;
+        }
+
+        if (!$ptTicket && MembershipPause::isPausedOn($centerUserId, $date)) {
+            return MembershipPause::PAUSED_MESSAGE;
         }
 
         $bookingDate = Carbon::parse($date);

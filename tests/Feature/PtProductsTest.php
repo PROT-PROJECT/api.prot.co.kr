@@ -779,6 +779,7 @@ class PtProductsTest extends BaseTestCase
                 'lesson_minutes' => 60,
                 'price' => 800000,
                 'valid_months' => 6,
+                'valid_days' => null,
                 'is_visible' => 0,
                 'pause_rule' => null,
                 'order' => 2,
@@ -816,5 +817,24 @@ class PtProductsTest extends BaseTestCase
             ->assertJsonPath('data.1.trainer.name', '탈퇴 트레이너');
 
         $this->assertNotNull($this->getOwnerProducts()->json('data.1.trainer.deleted_at'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 상품은_일수나_기간_없음으로_저장하고_예전_개월_입력도_받는다()
+    {
+        foreach ([[30, 30], [0, 0]] as [$days, $saved]) {
+            $form = $this->trainerForm(['name' => "기간 {$days}", 'valid_days' => $days]);
+            unset($form['valid_months']);
+
+            $this->actingAs($this->kimMinsu)->json('post', '/api/trainer/pt-products', $form)
+                ->assertStatus(200)->assertJsonPath('data.valid_days', $saved)->assertJsonPath('data.valid_months', 0);
+        }
+
+        $this->actingAs($this->kimMinsu)->json('post', '/api/trainer/pt-products', $this->trainerForm(['name' => '개월', 'valid_months' => 3]))
+            ->assertStatus(200)->assertJsonPath('data.valid_days', null)->assertJsonPath('data.valid_months', 3);
+
+        $form = $this->trainerForm();
+        unset($form['valid_months']);
+        $this->actingAs($this->kimMinsu)->json('post', '/api/trainer/pt-products', $form)->assertStatus(422)->assertJsonValidationErrors('valid_months');
     }
 }

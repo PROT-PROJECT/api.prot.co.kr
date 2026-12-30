@@ -32,6 +32,8 @@ class PtProductRequest extends BaseFormRequest
         if ($this->isAdmin) {
             return [
                 ...TrainerPtProductRequest::productRules(),
+                // 일수, 기간 없는 상품은 개월이 0 이다. 관리자 화면에서는 기간 종류를 바꾸지 않는다
+                'valid_months' => ['required', 'integer', 'min:' . ($this->route('pt_product')->valid_days === null ? 1 : 0), 'max:999'],
                 'is_visible' => ['required', 'boolean'],
             ];
         }

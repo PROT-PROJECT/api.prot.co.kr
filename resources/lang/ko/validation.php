@@ -391,6 +391,7 @@ return [
         'types.*' => '운동 유형',
         'user_coupon_id' => '쿠폰',
         'valid_months' => '유효 기간(개월)',
+        'valid_days' => '유효 기간(일)',
         'verified_at' => '인증 시각',
         'visit_date' => '방문일',
         'visit_time' => '방문 시간',
