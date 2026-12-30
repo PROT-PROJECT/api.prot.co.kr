@@ -87,6 +87,16 @@ class PtBookingsTest extends BaseTestCase
         Lesson::factory()->count(12)->for($this->summerTicket)->completed()->create();
     }
 
+    public function test_accepting_a_day_product_after_its_period_makes_no_ticket(): void
+    {
+        $this->singlePt->update(['valid_days' => 1, 'valid_months' => 0]);
+        $ptBooking = $this->createBooking();
+        $count = PtTicket::query()->count();
+
+        $this->accept($ptBooking)->assertForbidden()->assertJsonPath('message', '이용 기간이 지난 뒤의 수업이라 수락할 수 없습니다.');
+        $this->assertSame($count, PtTicket::query()->count());
+    }
+
     private function createProduct(array $attributes = []): PtProduct
     {
         return PtProduct::factory()->create([

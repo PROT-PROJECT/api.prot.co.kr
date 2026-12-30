@@ -337,7 +337,13 @@ class MembershipPause extends BaseModel
             ->where('status', LessonStatus::SCHEDULED)
             ->lockForUpdate()
             ->get();
-        $bookings = self::getPendingBookings($centerUser, $this->started_on, $this->ended_on);
+        // 그사이 반려, 취소된 신청은 건드리지 않는다
+        $bookings = PtBooking::query()
+            ->with('trainer')
+            ->whereKey(self::getPendingBookings($centerUser, $this->started_on, $this->ended_on)->modelKeys())
+            ->where('status', PtBookingStatus::PENDING)
+            ->lockForUpdate()
+            ->get();
         $cancellations = self::getCancellationRows($lessons, $bookings);
 
         foreach ($items as $item) {
