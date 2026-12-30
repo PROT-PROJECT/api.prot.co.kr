@@ -467,7 +467,7 @@ class AvailabilitiesTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 회원은_오늘부터_7일_동안_예약할_수_있는_시작_시각을_조회할_수_있다()
+    public function 회원은_오늘부터_14일_동안_예약할_수_있는_시작_시각을_조회할_수_있다()
     {
         $this->createAvailability(Weekday::THU, '08:00', '10:00');
         $product = $this->createProduct();
@@ -475,9 +475,11 @@ class AvailabilitiesTest extends BaseTestCase
 
         $days = $this->getSlots(['pt_product_id' => $product->id])->assertStatus(200)->json('data');
 
-        $this->assertEquals(['2026-05-13', '2026-05-14', '2026-05-15', '2026-05-16', '2026-05-17', '2026-05-18', '2026-05-19'], collect($days)->pluck('date')->all());
+        $this->assertEquals(['2026-05-13', '2026-05-14', '2026-05-15', '2026-05-16', '2026-05-17', '2026-05-18', '2026-05-19', '2026-05-20', '2026-05-21', '2026-05-22', '2026-05-23', '2026-05-24', '2026-05-25', '2026-05-26'], collect($days)->pluck('date')->all());
+        // 매주 목요일이라 이번 주 14일과 다음 주 21일에 칸이 있다
         $this->assertEquals(['08:00', '09:00'], $days[1]['slots']);
-        $this->assertEquals([[], [], [], [], [], []], collect($days)->except(1)->pluck('slots')->values()->all());
+        $this->assertEquals(['08:00', '09:00'], $days[8]['slots']);
+        $this->assertEquals(array_fill(0, 12, []), collect($days)->except([1, 8])->pluck('slots')->values()->all());
 
         $this->assertEquals(['08:00'], $this->getSlots(['pt_product_id' => $longProduct->id])->assertStatus(200)->json('data.1.slots'));
 
@@ -549,7 +551,7 @@ class AvailabilitiesTest extends BaseTestCase
 
         $slotsByDate = collect($this->getSlots(['pt_ticket_id' => $ptTicket->id])->assertStatus(200)->json('data'))->pluck('slots', 'date');
 
-        $this->assertCount(7, $slotsByDate);
+        $this->assertCount(14, $slotsByDate);
         $this->assertEquals([], $slotsByDate['2026-05-13']);
         $this->assertEquals(['08:00', '09:00', '10:00', '11:00', '12:00'], $slotsByDate['2026-05-14']);
         $this->assertEquals([], $slotsByDate['2026-05-15']);

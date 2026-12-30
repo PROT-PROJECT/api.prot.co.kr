@@ -358,7 +358,7 @@ class PtBookingsTest extends BaseTestCase
             '예약 단위 칸이 아닌 시각' => ['date' => '2026-05-14', 'start_time' => '08:30'],
             '지난 시각' => ['date' => '2026-05-13', 'start_time' => '09:00'],
             '어제' => ['date' => '2026-05-12', 'start_time' => '09:00'],
-            '8일 뒤' => ['date' => '2026-05-21', 'start_time' => '08:00'],
+            '14일 뒤' => ['date' => '2026-05-27', 'start_time' => '08:00'],
             '다른 회원 대기 신청' => ['date' => '2026-05-14', 'start_time' => '09:00'],
             '수업' => ['date' => '2026-05-14', 'start_time' => '10:00'],
         ];
@@ -370,7 +370,7 @@ class PtBookingsTest extends BaseTestCase
         $this->assertEquals(0, PtBooking::query()->where('center_user_id', $this->leeJihoon->id)->count());
 
         $this->createWeeklyAvailability($this->kimMinsu, $this->gangnam, Weekday::TUE, '08:00', '12:00');
-        $this->storeBooking(['date' => '2026-05-19', 'start_time' => '08:00'])->assertStatus(200);
+        $this->storeBooking(['date' => '2026-05-26', 'start_time' => '08:00'])->assertStatus(200);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -1151,7 +1151,7 @@ class PtBookingsTest extends BaseTestCase
         $seolleungTicket = $this->createTicket(CenterUser::factory()->create(['center_id' => $this->seolleung->id]), $this->kimMinsu, ['center_id' => $this->seolleung->id]);
         $this->createLesson($seolleungTicket, '2026-05-14 10:00:00');
 
-        foreach ([['2026-05-14', '13:00'], ['2026-05-14', '08:30'], ['2026-05-13', '09:00'], ['2026-05-20', '08:00'], ['2026-05-14', '09:00'], ['2026-05-14', '10:00']] as [$date, $startTime]) {
+        foreach ([['2026-05-14', '13:00'], ['2026-05-14', '08:30'], ['2026-05-13', '09:00'], ['2026-05-27', '08:00'], ['2026-05-14', '09:00'], ['2026-05-14', '10:00']] as [$date, $startTime]) {
             $this->reschedule($ptBooking, $date, $startTime)
                 ->assertStatus(403)
                 ->assertJsonPath('message', '예약할 수 없는 시간입니다. 다른 시간을 골라 주세요.');
@@ -1305,7 +1305,7 @@ class PtBookingsTest extends BaseTestCase
 
         $this->assertEquals(['2026-05-13', '2026-05-14', '2026-05-15'], collect($days)->take(3)->pluck('date')->all());
         $this->assertEquals([[], ['09:00', '10:00'], ['08:00', '09:00', '10:00']], collect($days)->take(3)->pluck('slots')->all());
-        $this->assertCount(7, $days);
+        $this->assertCount(14, $days);
 
         $ptBooking->update(['rescheduled_at' => '2026-05-13 09:30:00']);
         $this->json('get', "/api/pt-bookings/{$ptBooking->id}/slots")->assertStatus(403)->assertJsonPath('message', '예약 변경은 한 번만 할 수 있습니다.');

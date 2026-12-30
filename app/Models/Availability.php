@@ -16,7 +16,7 @@ class Availability extends BaseModel
 {
     use HasFactory;
 
-    const BOOKING_DAYS = 7;
+    const BOOKING_DAYS = 14;
 
     const OVERLAPPED_MESSAGE = '이미 등록한 가능시간과 겹칩니다.';
 

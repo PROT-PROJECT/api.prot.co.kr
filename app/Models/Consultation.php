@@ -17,7 +17,7 @@ class Consultation extends BaseModel
 {
     use FiltersByDays, HasFactory;
 
-    // 상담신청 날짜 칸 수. 오늘부터 7일이고 PT 예약 일정과 같은 날짜 칸이다 (00 공통 규칙 날짜 칸)
+    // 상담신청 날짜 칸 수. 오늘부터 BOOKING_DAYS 일이고 PT 예약 일정과 같은 날짜 칸이다 (00 공통 규칙 날짜 칸)
     const APPLY_DAYS = Availability::BOOKING_DAYS;
 
     // 요청 사항(ScheduleRequestInput REQUEST_MAX_LENGTH), 반려 사유(ConsultationRejectModal reasonMaxLength) 최대 길이
