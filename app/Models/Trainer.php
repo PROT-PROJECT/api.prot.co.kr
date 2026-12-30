@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\DB;
 use Spatie\MediaLibrary\HasMedia;
 use Tymon\JWTAuth\Contracts\JWTSubject;
 
@@ -183,6 +184,11 @@ class Trainer extends Authenticatable implements HasMedia, JWTSubject
 
         Block::query()->where('trainer_id', $this->id)->delete();
         TrainerBlock::query()->where('trainer_id', $this->id)->delete();
+
+        // 카카오, Apple 연결을 지운다. 정지했거나 신고를 확인 중인 계정은 연락처처럼 남겨 다시 가입하지 못하게 한다
+        if (!$this->isSuspended() && !$this->hasPendingReport()) {
+            DB::table('trainer_social_accounts')->where('trainer_id', $this->id)->delete();
+        }
 
         // 개인별 탈퇴 사유는 복구 기간이 지나면 남기지 않는다
         $this->update(['withdraw_reason' => null]);
