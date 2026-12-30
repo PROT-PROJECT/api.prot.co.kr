@@ -11,6 +11,7 @@ use App\Exceptions\TossPaymentException;
 use App\Jobs\CloseEndedCenter;
 use App\Jobs\DeleteTossBillingKey;
 use App\Jobs\ReassignCenterTrainers;
+use App\Models\CenterContract;
 use App\Models\CenterSubscription;
 use App\Models\Notice;
 use App\Models\SubscriptionPayment;
@@ -197,6 +198,74 @@ class SubscriptionBilling
         });
     }
 
+    /*
+     * 관리자가 지점의 계약 조건을 등록한다. 등록할 수 없으면 거절 문구를 돌려준다. 저장된 조건과 같으면 아무것도 하지 않아 대표의 동의가 남는다.
+     * 조건이 있는 센터는 청구하지 않으므로 결제 없이 이용으로 바꿔 계속 이용하게 한다
+     */
+    public function registerContract(CenterSubscription $subscription, array $terms, int $adminId): ?string
+    {
+        return DB::transaction(function () use ($subscription, $terms, $adminId) {
+            $subscription = $this->lock($subscription->id);
+            $rejectedMessage = $subscription->getContractRejectedMessage();
+
+            if ($rejectedMessage !== null) {
+                return $rejectedMessage;
+            }
+
+            $current = $subscription->contract()->first();
+
+            if ($current?->hasTerms($terms)) {
+                return null;
+            }
+
+            $this->cancelCurrentContract($subscription);
+
+            if (!$subscription->isExempt()) {
+                $this->startExemption($subscription);
+            }
+
+            CenterContract::query()->create([...$terms, 'center_id' => $subscription->center_id, 'admin_id' => $adminId]);
+            $this->sendSms($subscription, "[PROT] {$subscription->center->name}의 이용요금 계약 조건이 등록되었습니다. 대표 웹 설정의 요금 결제에서 금액과 일정을 확인하고 동의해주세요.");
+
+            return null;
+        });
+    }
+
+    // 관리자가 계약 조건을 취소한다. 결제 없이 이용은 그대로 두고, 요금을 받으려면 관리자가 따로 바꾼다
+    public function cancelContract(CenterSubscription $subscription): void
+    {
+        DB::transaction(fn () => $this->cancelCurrentContract($this->lock($subscription->id)));
+    }
+
+    // 대표가 화면에서 본 계약 조건($contractId)에 동의한다. 동의할 수 없으면 거절 문구를 돌려준다
+    public function agreeContract(CenterSubscription $subscription, int $contractId, int $ownerId): ?string
+    {
+        return DB::transaction(function () use ($subscription, $contractId, $ownerId) {
+            $subscription = $this->lock($subscription->id);
+
+            if ((int) $subscription->center()->value('owner_id') !== $ownerId) {
+                return CenterSubscription::NOT_MY_CENTER_MESSAGE;
+            }
+
+            $contract = $subscription->contract()->first();
+
+            if ((int) $contract?->id !== $contractId) {
+                return CenterContract::CHANGED_MESSAGE;
+            }
+
+            if (!$contract->isAgreed()) {
+                $contract->update(['agreed_at' => now()->format('Y-m-d H:i:s'), 'agreed_owner_id' => $ownerId]);
+            }
+
+            return null;
+        });
+    }
+
+    private function cancelCurrentContract(CenterSubscription $subscription): void
+    {
+        $subscription->contract()->update(['canceled_at' => now()->format('Y-m-d H:i:s')]);
+    }
+
     // 해지하고 결제한 기간이 지난 센터의 이용을 끝낸다 (subscriptions:end-canceled). 회원과 트레이너에게는 해지를 신청한 때 안내했다
     public function endCanceled(int $subscriptionId): void
     {
@@ -298,6 +367,10 @@ class SubscriptionBilling
     // 토스페이먼츠를 부르기 전에 결제를 확인 중으로 남긴다. 구독 행을 잠근 트랜잭션 안에서 부른다
     private function openPayment(CenterSubscription $subscription, bool $isScheduled): SubscriptionPayment
     {
+        if ($subscription->hasContract()) {
+            throw new LogicException("계약 조건이 있는 센터는 결제하지 않습니다: {$subscription->id}");
+        }
+
         // 빌링키를 여기서 먼저 읽는다. 없거나 암호를 풀 수 없으면 결제 행을 남기지 않고 오류가 난다
         if ($subscription->billing_key === null || !TossBilling::isEnabled()) {
             throw new LogicException("빌링키나 자동결제 시크릿 키가 없어 결제할 수 없는 구독입니다: {$subscription->id}");
@@ -441,6 +514,8 @@ class SubscriptionBilling
     private function end(CenterSubscription $subscription, string $endReason): void
     {
         $this->removeCard($subscription);
+        // 이용이 끝난 센터에 조건이 남으면 대표가 다시 결제해 이용할 수 없다
+        $this->cancelCurrentContract($subscription);
 
         $subscription->update([
             'status' => SubscriptionStatus::ENDED,

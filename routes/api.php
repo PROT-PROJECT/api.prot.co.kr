@@ -50,6 +50,9 @@ Route::middleware("admin")->prefix("/admin")->group(function () {
         Route::delete("/centers", [\App\Http\Controllers\Api\Admin\CenterController::class, "destroy"]);
         Route::resource("/centers", \App\Http\Controllers\Api\Admin\CenterController::class)->only(["show", "update"]);
         Route::patch("/centers/{center}/subscription/cancel", [\App\Http\Controllers\Api\Admin\CenterController::class, "cancelSubscription"]);
+        Route::get("/centers/{center}/contract", [\App\Http\Controllers\Api\Admin\CenterController::class, "contract"]);
+        Route::put("/centers/{center}/contract", [\App\Http\Controllers\Api\Admin\CenterController::class, "saveContract"]);
+        Route::delete("/centers/{center}/contract", [\App\Http\Controllers\Api\Admin\CenterController::class, "deleteContract"]);
         Route::delete("/center-trainers", [\App\Http\Controllers\Api\Admin\CenterTrainerController::class, "destroy"]);
         Route::resource("/center-trainers", \App\Http\Controllers\Api\Admin\CenterTrainerController::class)->only(["index", "show", "update"]);
 
@@ -382,6 +385,8 @@ Route::middleware(['owner', 'usable-center'])->prefix("/owner")->group(function 
         Route::post("/subscription/cancel", [\App\Http\Controllers\Api\Owner\SubscriptionController::class, "cancel"]);
         Route::delete("/subscription/cancel", [\App\Http\Controllers\Api\Owner\SubscriptionController::class, "undoCancel"]);
         Route::get("/subscription/payments", [\App\Http\Controllers\Api\Owner\SubscriptionController::class, "payments"]);
+        Route::get("/subscription/contract", [\App\Http\Controllers\Api\Owner\SubscriptionController::class, "contract"]);
+        Route::post("/subscription/contract/agreement", [\App\Http\Controllers\Api\Owner\SubscriptionController::class, "agreeContract"]);
     });
 
     Route::get("/dashboard", [\App\Http\Controllers\Api\Owner\DashboardController::class, "index"]);

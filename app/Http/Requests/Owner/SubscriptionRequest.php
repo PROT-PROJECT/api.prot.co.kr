@@ -25,6 +25,14 @@ class SubscriptionRequest extends BaseFormRequest
         return $this->getAgreedTermsRules();
     }
 
+    // 동의하는 계약 조건은 화면에서 본 것의 id 로 받는다. 그 사이 조건이 바뀌면 동의를 받지 않는다
+    public function agreeContract()
+    {
+        return [
+            'contract_id' => ['required', 'integer'],
+        ];
+    }
+
     public function payments()
     {
         return [

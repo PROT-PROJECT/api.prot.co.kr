@@ -58,6 +58,14 @@ class CenterSubscription extends BaseModel
     // 토스페이먼츠의 답을 받지 못한 결제가 있는 동안 새 결제, 카드 변경, 해지, 금액 변경을 받지 않는다. 결제가 나중에 성공으로 확인돼 그 사이 바꾼 것이 사라지지 않게 한다
     const CONFIRMING_MESSAGE = '결제 결과를 확인하고 있습니다. 잠시 뒤 다시 시도해주세요.';
 
+    const CONTRACT_BILLING_MESSAGE = '계약 조건을 적용하는 헬스장은 아직 화면에서 결제할 수 없습니다.';
+
+    const CONTRACT_TERMS_MESSAGE = '계약 조건을 등록한 센터는 월 이용요금과 결제 없이 이용을 바꿀 수 없습니다. 계약 조건을 먼저 취소해주세요.';
+
+    const CONTRACT_PAYING_MESSAGE = '이용요금을 결제하고 있는 센터는 계약 조건을 등록할 수 없습니다. 해지를 접수하고 이용이 끝난 뒤 등록해주세요.';
+
+    const CONTRACT_ENDED_MESSAGE = '이용이 끝난 센터입니다. 결제 없이 이용으로 바꾼 뒤 계약 조건을 등록해주세요.';
+
     protected $guarded = ['id'];
 
     protected $casts = [
@@ -106,12 +114,35 @@ class CenterSubscription extends BaseModel
                 ->where($query->qualifyColumn('period_ended_on'), '>=', today()->toDateString())));
     }
 
-    // 오늘 결제할 구독 (subscriptions:charge). 지운 센터와 결제 없이 이용하는 센터는 결제하지 않는다
+    // 이 센터의 지금 계약 조건. 조건이 있는 센터는 결제하지 않는다 (CenterContract)
+    public function contract()
+    {
+        return $this->hasOne(CenterContract::class, 'center_id', 'center_id')->whereNull('canceled_at');
+    }
+
+    public function hasContract(): bool
+    {
+        return $this->contract()->exists();
+    }
+
+    // 계약 조건을 등록할 수 없는 이유. 등록할 수 있으면 null 이다
+    public function getContractRejectedMessage(): ?string
+    {
+        return match (true) {
+            $this->hasConfirmingPayment() => self::CONFIRMING_MESSAGE,
+            $this->isPaying() => self::CONTRACT_PAYING_MESSAGE,
+            $this->status === SubscriptionStatus::ENDED => self::CONTRACT_ENDED_MESSAGE,
+            default => null,
+        };
+    }
+
+    // 오늘 결제할 구독 (subscriptions:charge). 지운 센터, 결제 없이 이용하는 센터, 계약 조건이 있는 센터는 결제하지 않는다
     public function scopeWhereChargeable(Builder $query): void
     {
         $query->whereIn($query->qualifyColumn('status'), [SubscriptionStatus::ACTIVE, SubscriptionStatus::PAST_DUE])
             ->where($query->qualifyColumn('is_exempt'), 0)
             ->where($query->qualifyColumn('next_charge_on'), '<=', today()->toDateString())
+            ->whereDoesntHave('contract')
             ->whereHas('center', fn (Builder $centerQuery) => $centerQuery->whereNull($centerQuery->qualifyColumn('deleted_at')));
     }
 
@@ -190,6 +221,7 @@ class CenterSubscription extends BaseModel
     public function getPaymentRejectedMessage(?array $agreedTerms): ?string
     {
         return match (true) {
+            $this->hasContract() => self::CONTRACT_BILLING_MESSAGE,
             !TossBilling::isEnabled() => self::NOT_ENABLED_MESSAGE,
             $this->monthly_price === null => self::PRICE_REQUIRED_MESSAGE,
             $this->hasConfirmingPayment() => self::CONFIRMING_MESSAGE,
@@ -203,6 +235,7 @@ class CenterSubscription extends BaseModel
     public function getCardRejectedMessage(?array $agreedTerms): ?string
     {
         return match (true) {
+            $this->hasContract() => self::CONTRACT_BILLING_MESSAGE,
             !TossBilling::isEnabled() => self::NOT_ENABLED_MESSAGE,
             $this->monthly_price === null => self::PRICE_REQUIRED_MESSAGE,
             $this->hasConfirmingPayment() => self::CONFIRMING_MESSAGE,
@@ -261,6 +294,7 @@ class CenterSubscription extends BaseModel
 
         return match (true) {
             !$isPriceChanged && !$isExemptChanged => null,
+            $this->hasContract() => self::CONTRACT_TERMS_MESSAGE,
             $this->hasConfirmingPayment() => self::CONFIRMING_MESSAGE,
             !TossBilling::isEnabled() && (($isPriceChanged && $monthlyPrice !== null) || ($isExemptChanged && !$isExempt)) => self::KEY_REQUIRED_MESSAGE,
             $monthlyPrice === null && !$isExempt && $this->isPaying() => self::PRICE_NOT_EMPTIABLE_MESSAGE,
