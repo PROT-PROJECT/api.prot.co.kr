@@ -33,7 +33,12 @@ class BaseFormRequest extends FormRequest
             return static::imageFileRules('nullable', $value);
         }
 
-        return ['nullable', 'array'];
+        // 남길 사진은 {id, name, url} 로만 받는다. 새 파일은 사진 칸에 그대로 보낸다
+        return ['nullable', 'array', function (string $attribute, mixed $value, Closure $fail) {
+            if (collect(Arr::dot((array) $value))->contains(fn (mixed $item) => $item instanceof UploadedFile)) {
+                $fail('올릴 수 없는 파일 형식입니다.');
+            }
+        }];
     }
 
     protected static function imageFileRules(string $requirement, mixed $value): array

@@ -133,6 +133,17 @@ class TrainerProfilesTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표_사진은_정해진_형식만_받는다()
+    {
+        $this->actingAs($this->kimMinsu)
+            ->json('patch', '/api/trainer/profile', ['img' => [UploadedFile::fake()->create('note.html', 1, 'text/html')]])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('img');
+
+        $this->assertNull($this->kimMinsu->fresh()->img()->useMedia());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_프로필을_저장할_때_보내지_않은_목록은_그대로_둔다()
     {
         // 프로필편집 화면에 전문분야 칸이 없어 전문분야를 보내지 않는다. 대표 사진, 사진 칸, 자격증도 보내지 않으면 지금 값 그대로다

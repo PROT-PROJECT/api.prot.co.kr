@@ -2,6 +2,7 @@
 
 namespace App\Exceptions;
 
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
 use Illuminate\Http\Request;
@@ -45,6 +46,11 @@ class Handler extends ExceptionHandler
             if ($request->is('api/*') && $e->getPrevious() instanceof ModelNotFoundException) {
                 return response()->json(['message' => '요청한 정보를 찾을 수 없습니다.'], 404);
             }
+        });
+
+        // Cache::lock()->block() 을 기다리다 끝난 요청
+        $this->renderable(function (LockTimeoutException $e) {
+            return response()->json(['message' => '요청이 많습니다. 잠시 후 다시 시도해주세요.'], 429);
         });
     }
 }

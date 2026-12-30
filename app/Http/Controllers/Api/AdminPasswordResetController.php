@@ -24,12 +24,11 @@ class AdminPasswordResetController extends ApiController
     public function store(AdminPasswordResetRequest $request)
     {
         $email = strtolower($request->email);
+        $admin = Admin::query()->where('email', $email)->first();
 
-        if (!RateLimiter::attempt("admin-password-code:{$email}", self::MAX_PER_HOUR, fn () => true, 3600)) {
+        if (!RateLimiter::attempt('admin-password-code:' . $this->subject($admin, $email), self::MAX_PER_HOUR, fn () => true, 3600)) {
             return $this->failed(self::TOO_MANY_MESSAGE);
         }
-
-        $admin = Admin::query()->where('email', $email)->first();
 
         if ($admin) {
             $code = (string) random_int(100000, 999999);
@@ -44,14 +43,22 @@ class AdminPasswordResetController extends ApiController
     public function update(AdminPasswordResetRequest $request)
     {
         $email = strtolower($request->email);
+        $admin = Admin::query()->where('email', $email)->first();
+        $subject = $this->subject($admin, $email);
+
+        // 같은 계정의 요청은 순서대로 처리한다
+        return Cache::lock("admin-password-reset-lock:{$subject}", 10)->block(5, fn () => $this->reset($request, $admin, $subject));
+    }
+
+    private function reset(AdminPasswordResetRequest $request, ?Admin $admin, string $subject)
+    {
         // 틀린 횟수는 인증번호를 새로 받아도 이어서 센다
-        $failKey = "admin-password-fail:{$email}";
+        $failKey = "admin-password-fail:{$subject}";
 
         if (RateLimiter::tooManyAttempts($failKey, self::MAX_PER_HOUR)) {
             return $this->failed(self::TOO_MANY_MESSAGE);
         }
 
-        $admin = Admin::query()->where('email', $email)->first();
         $hash = $admin ? Cache::get($this->cacheKey($admin)) : null;
 
         if ($hash === null || !Hash::check($request->code, $hash)) {
@@ -65,6 +72,12 @@ class AdminPasswordResetController extends ApiController
         $admin->update(['password' => $request->password, 'password_changed_at' => now()]);
 
         return $this->success();
+    }
+
+    // 횟수는 계정으로 센다 (LoginThrottle::key 와 같은 규칙). 없는 계정은 입력한 값으로 센다
+    private function subject(?Admin $admin, string $email): string
+    {
+        return $admin ? "id:{$admin->id}" : "input:{$email}";
     }
 
     private function cacheKey(Admin $admin): string

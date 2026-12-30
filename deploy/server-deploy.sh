@@ -41,7 +41,8 @@ pm2_clean() { env -i HOME="$HOME" PATH="$PATH" pm2 "$@"; }
 refresh() {
   composer install $COMPOSER_FLAGS --optimize-autoloader --no-interaction --no-progress
   [ "$1" != migrate ] || "$PHP" artisan migrate --force
-  "$PHP" artisan optimize:clear
+  # 애플리케이션 캐시는 배포 때 유지한다
+  "$PHP" artisan optimize:clear --except=cache
   "$PHP" artisan optimize
   sudo systemctl reload "$PHP-fpm"
 }
