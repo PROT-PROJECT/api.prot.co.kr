@@ -111,4 +111,67 @@ class CheckInRetentionTest extends BaseTestCase
         $this->assertModelExists($kept);
         $this->assertSame(365, (int) (require base_path('config/retention.php'))['check_in_days']);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 분리해도_마지막_방문일은_명부에_남아_휴면으로_바뀌지_않는다()
+    {
+        $this->leeJihoon->update(['joined_on' => now()->subMonths(2)->toDateString()]);
+        CheckIn::factory()->for($this->leeJihoon)->at(now()->subDays(9), null)->create();
+        CheckIn::factory()->for($this->leeJihoon)->at(now()->subDays(3), null)->create();
+        $dormantDate = CenterUser::getDormantDate()->toDateString();
+        $this->assertFalse($this->leeJihoon->fresh()->getLastVisitedOn()->lte($dormantDate));
+        $before = $this->leeJihoon->fresh()->getLastVisitedOn()->toDateString();
+
+        CheckInRetention::separate([$this->leeJihoon->id]);
+
+        $fresh = $this->leeJihoon->fresh();
+        $this->assertSame(now()->subDays(3)->toDateString(), Carbon::parse($fresh->last_visited_on)->toDateString());
+        $this->assertSame($before, $fresh->getLastVisitedOn()->toDateString());
+        $this->assertSame(0, CenterUser::query()->whereKey($fresh->id)->whereLastVisitedOnOrBefore($dormantDate)->count());
+        $this->assertSame(1, CenterUser::query()->whereKey($fresh->id)->whereLastVisitedOnOrBefore(now()->toDateString())->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 오래전에_마지막으로_방문한_회원은_분리_뒤에도_휴면이다()
+    {
+        $this->leeJihoon->update(['joined_on' => now()->subMonths(6)->toDateString()]);
+        CheckIn::factory()->for($this->leeJihoon)->at(now()->subDays(40), null)->create();
+
+        CheckInRetention::separate([$this->leeJihoon->id]);
+
+        $this->assertSame(1, CenterUser::query()->whereKey($this->leeJihoon->id)->whereLastVisitedOnOrBefore(CenterUser::getDormantDate()->toDateString())->count());
+        $this->assertTrue($this->leeJihoon->fresh()->getLastVisitedOn()->lte(CenterUser::getDormantDate()));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 마지막_방문일은_보관_기간이_지나면_지운다()
+    {
+        config(['retention.check_in_days' => 30]);
+        $this->leeJihoon->update(['last_visited_on' => now()->subDays(31)->toDateString()]);
+        $other = CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'last_visited_on' => now()->subDays(29)->toDateString()]);
+
+        $this->artisan('check-ins:purge-retained')->assertExitCode(0);
+
+        $this->assertNull($this->leeJihoon->fresh()->last_visited_on);
+        $this->assertNotNull($other->fresh()->last_visited_on);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 보관_일수가_잘못되면_지우지_않고_실패한다()
+    {
+        $row = CheckInRetention::query()->create(['center_id' => $this->gangnam->id, 'name' => '이지훈', 'checked_in_at' => '2026-01-01 09:00:00', 'archived_at' => now()->format('Y-m-d H:i:s')]);
+
+        foreach (['abc', '0', '-5', '1.5'] as $bad) {
+            config(['retention.check_in_days' => $bad]);
+            $this->artisan('check-ins:purge-retained')->assertExitCode(1);
+            $this->assertModelExists($row);
+        }
+
+        // 비어 있거나 없으면 기본 365일이라 방금 보관한 것은 지우지 않는다
+        foreach (['', null] as $unset) {
+            config(['retention.check_in_days' => $unset]);
+            $this->artisan('check-ins:purge-retained')->assertExitCode(0);
+            $this->assertModelExists($row);
+        }
+    }
 }

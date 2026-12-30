@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\CheckInRetention;
 use Illuminate\Console\Command;
+use InvalidArgumentException;
 
 class PurgeCheckInRetentions extends Command
 {
@@ -13,7 +14,14 @@ class PurgeCheckInRetentions extends Command
 
     public function handle(): int
     {
-        CheckInRetention::query()->expired()->delete();
+        try {
+            CheckInRetention::query()->expired()->delete();
+            CheckInRetention::purgeLastVisitedOn();
+        } catch (InvalidArgumentException $exception) {
+            $this->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
 
         return self::SUCCESS;
     }
