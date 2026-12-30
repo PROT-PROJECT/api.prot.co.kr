@@ -7,6 +7,9 @@ use App\Traits\ValidatesAdminAccounts;
 
 class UserRequest extends BaseFormRequest
 {
+    // 닉네임에 줄바꿈, 제어 문자, 글 방향을 바꾸는 문자는 받지 않는다
+    private const NICKNAME_CHARS = 'not_regex:/[\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u';
+
     use ValidatesAdminAccounts;
 
     // 탈퇴 사유 필터는 회원 목록에만 있다 (16). 트레이너는 탈퇴 사유가 없다
@@ -27,12 +30,12 @@ class UserRequest extends BaseFormRequest
     {
         if ($this->isAdmin) {
             return [
-                'nickname' => ['nullable', 'string', 'max:20'],
+                'nickname' => ['nullable', 'string', 'max:20', self::NICKNAME_CHARS],
             ];
         }
 
         return [
-            'nickname' => ['required', 'string', 'max:20'],
+            'nickname' => ['required', 'string', 'max:20', self::NICKNAME_CHARS],
         ];
     }
 
