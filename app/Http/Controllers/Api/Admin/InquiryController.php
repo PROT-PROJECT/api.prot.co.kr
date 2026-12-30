@@ -57,7 +57,7 @@ class InquiryController extends ApiController
 
     public function original(InquiryRequest $request, Inquiry $inquiry)
     {
-        $rejectedMessage = $inquiry->recordOriginalAccess(auth()->user(), $request->reason);
+        $rejectedMessage = $inquiry->recordOriginalAccess(auth()->user(), $request->purpose, $request->reason);
 
         if ($rejectedMessage) {
             return $this->failed($rejectedMessage);

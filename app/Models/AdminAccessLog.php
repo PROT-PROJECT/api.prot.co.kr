@@ -15,12 +15,13 @@ class AdminAccessLog extends BaseModel
     protected $casts = [
     ];
 
-    public static function record(Admin $admin, string $targetType, int $targetId, string $reason): static
+    public static function record(Admin $admin, string $targetType, int $targetId, string $purpose, string $reason): static
     {
         return static::query()->create([
             'admin_id' => $admin->id,
             'target_type' => $targetType,
             'target_id' => $targetId,
+            'purpose' => $purpose,
             'reason' => $reason,
         ]);
     }

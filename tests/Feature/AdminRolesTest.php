@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AdminAccessPurpose;
 use App\Enums\AdminAccessTarget;
 use App\Enums\AdminRole;
 use App\Enums\CenterTrainerStatus;
@@ -260,11 +261,11 @@ class AdminRolesTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 배정된_담당자만_사유를_남기고_대화_원문을_열람하고_처리하면_열람할_수_없다()
+    public function 대화_원문은_승인을_확인할_수_없는_이_서버에서_열리지_않는다()
     {
         $conversation = $this->reportConversation();
         $conversation->update(['assigned_admin_id' => $this->general->id]);
-        $openOriginal = fn (array $data = ['reason' => '신고 내용 확인']) => $this->json('post', "/api/admin/conversations/{$conversation->id}/original", $data);
+        $openOriginal = fn () => $this->json('post', "/api/admin/conversations/{$conversation->id}/original", ['purpose' => AdminAccessPurpose::REPORT_ACTION, 'reason' => '신고 내용 확인']);
 
         $this->actingAsAdmin($this->admin);
         $openOriginal()->assertStatus(403)->assertJsonPath('message', '배정된 담당자만 원문을 열람할 수 있습니다.');
@@ -272,25 +273,13 @@ class AdminRolesTest extends BaseTestCase
             ->assertStatus(403)->assertJsonPath('message', '배정된 담당자만 처리할 수 있습니다.');
 
         $this->actingAsAdmin($this->general);
-        $openOriginal([])->assertStatus(422)->assertJsonValidationErrors('reason');
-        $openOriginal(['reason' => str_repeat('가', AdminAccessLog::REASON_MAX_LENGTH + 1)])->assertStatus(422)->assertJsonValidationErrors('reason');
+        $openOriginal()->assertStatus(403)->assertJsonPath('message', '원문 열람 승인이 필요합니다.')->assertJsonMissingPath('data');
         $this->assertEquals(0, AdminAccessLog::query()->count());
-
-        $original = $openOriginal()->assertStatus(200)->json('data');
-        $this->assertEquals(['이지훈', '01012345678'], [$original['center_user']['name'], $original['center_user']['contact']]);
-        $this->assertEquals(['트레이너님 연락처 알려주세요'], collect($original['messages'])->pluck('body')->all());
-        $this->assertEquals('이지훈', $original['messages'][0]['sender']['name']);
-        $this->assertEquals('이지훈', $original['reports'][0]['reporter_name']);
-
-        $log = AdminAccessLog::query()->sole();
-        $this->assertEquals([$this->general->id, AdminAccessTarget::CONVERSATION, $conversation->id, '신고 내용 확인'], [$log->admin_id, $log->target_type, $log->target_id, $log->reason]);
-
         $this->json('get', "/api/admin/conversations/{$conversation->id}")->assertJsonPath('data.center_user.name', '이*훈')->assertJsonMissingPath('data.messages');
 
         $this->json('patch', "/api/admin/conversations/{$conversation->id}/reports/handle", ['last_report_id' => $conversation->reports()->max('id')])->assertStatus(200);
         $openOriginal()->assertStatus(403)->assertJsonPath('message', '처리가 끝난 건은 원문을 열람할 수 없습니다.');
         $this->assertEquals($this->general->id, $conversation->fresh()->assigned_admin_id);
-        $this->assertEquals(1, AdminAccessLog::query()->count());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -314,7 +303,7 @@ class AdminRolesTest extends BaseTestCase
     {
         $inquiry = Inquiry::factory()->anonymous()->create(['center_user_id' => $this->leeJihoon->id]);
         $answered = Inquiry::factory()->answered()->create(['center_user_id' => $this->leeJihoon->id]);
-        $openOriginal = fn (Inquiry $target) => $this->json('post', "/api/admin/inquiries/{$target->id}/original", ['reason' => '회원 연락 필요']);
+        $openOriginal = fn (Inquiry $target, array $data = ['purpose' => AdminAccessPurpose::INQUIRY_REPLY, 'reason' => '회원 연락 필요']) => $this->json('post', "/api/admin/inquiries/{$target->id}/original", $data);
 
         $this->actingAsAdmin($this->general);
         $this->json('get', "/api/admin/inquiries/{$inquiry->id}")->assertStatus(200)
@@ -333,8 +322,14 @@ class AdminRolesTest extends BaseTestCase
         $this->assertEquals([$answered->id], collect($this->json('get', '/api/admin/inquiries', ['assignee' => Admin::ASSIGNEE_NONE])->json('data'))->pluck('id')->all());
         $this->json('get', '/api/admin/inquiries', ['assignee' => 'all'])->assertStatus(422)->assertJsonValidationErrors('assignee');
 
+        $openOriginal($inquiry, [])->assertStatus(422)->assertJsonValidationErrors(['purpose', 'reason']);
+        $openOriginal($inquiry, ['purpose' => 'ETC', 'reason' => '확인'])->assertStatus(422)->assertJsonValidationErrors('purpose');
+        $openOriginal($inquiry, ['purpose' => AdminAccessPurpose::DISPUTE, 'reason' => "첫 줄\n둘째 줄"])->assertStatus(422)->assertJsonValidationErrors('reason');
+        $openOriginal($inquiry, ['purpose' => AdminAccessPurpose::DISPUTE, 'reason' => str_repeat('가', AdminAccessLog::REASON_MAX_LENGTH + 1)])->assertStatus(422)->assertJsonValidationErrors('reason');
+        $this->assertEquals(0, AdminAccessLog::query()->count());
+
         $openOriginal($inquiry)->assertStatus(200)->assertJsonPath('data.center_user.name', '이지훈')->assertJsonPath('data.center_user.contact', '010-****-5678');
-        $this->assertEquals([AdminAccessTarget::INQUIRY, $inquiry->id], [AdminAccessLog::query()->sole()->target_type, AdminAccessLog::query()->sole()->target_id]);
+        $this->assertEquals([AdminAccessTarget::INQUIRY, $inquiry->id, AdminAccessPurpose::INQUIRY_REPLY], [AdminAccessLog::query()->sole()->target_type, AdminAccessLog::query()->sole()->target_id, AdminAccessLog::query()->sole()->purpose]);
 
         $this->json('patch', "/api/admin/inquiries/{$inquiry->id}", ['type' => $inquiry->type, 'title' => $inquiry->title, 'description' => $inquiry->description, 'answer' => '확인했습니다.'])
             ->assertStatus(200)->assertJsonPath('data.can_view_original', 0);
@@ -345,9 +340,9 @@ class AdminRolesTest extends BaseTestCase
     public function 최고_관리자는_원문_열람_기록을_조회한다()
     {
         $other = Admin::factory()->general()->create(['name' => '다른 담당']);
-        AdminAccessLog::record($this->general, AdminAccessTarget::INQUIRY, 3, '회원 연락 필요');
+        AdminAccessLog::record($this->general, AdminAccessTarget::INQUIRY, 3, AdminAccessPurpose::INQUIRY_REPLY, '회원 연락 필요');
         $this->travel(1)->minutes();
-        AdminAccessLog::record($other, AdminAccessTarget::CONVERSATION, 7, '신고 내용 확인');
+        AdminAccessLog::record($other, AdminAccessTarget::CONVERSATION, 7, AdminAccessPurpose::REPORT_ACTION, '신고 내용 확인');
         $other->delete();
 
         $this->actingAsAdmin($this->admin);
@@ -357,6 +352,7 @@ class AdminRolesTest extends BaseTestCase
             collect($logs)->map(fn (array $log) => [$log['admin']['name'], $log['target_type'], $log['target_id'], $log['reason']])->all(),
         );
         $this->assertNotNull($logs[0]['admin']['deleted_at']);
+        $this->assertEquals([AdminAccessPurpose::REPORT_ACTION, AdminAccessPurpose::INQUIRY_REPLY], array_column($logs, 'purpose'));
         $this->assertEquals([3], collect($this->json('get', '/api/admin/access-logs', ['target_type' => AdminAccessTarget::INQUIRY])->json('data'))->pluck('target_id')->all());
         $this->assertEquals([7], collect($this->json('get', '/api/admin/access-logs', ['admin_id' => $other->id])->json('data'))->pluck('target_id')->all());
     }

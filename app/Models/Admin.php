@@ -34,6 +34,8 @@ class Admin extends Authenticatable implements JWTSubject
 
     const CLOSED_CASE_MESSAGE = '처리가 끝난 건은 원문을 열람할 수 없습니다.';
 
+    const APPROVAL_NEEDED_MESSAGE = '원문 열람 승인이 필요합니다.';
+
     const NOT_ASSIGNED_HANDLE_MESSAGE = '배정된 담당자만 처리할 수 있습니다.';
 
     const ASSIGNEE_ME = 'me';

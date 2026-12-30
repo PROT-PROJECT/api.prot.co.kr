@@ -6,7 +6,6 @@ use App\Enums\ConversationReportReason;
 use App\Enums\ConversationReportStatus;
 use App\Enums\ConversationType;
 use App\Models\Admin;
-use App\Models\AdminAccessLog;
 use Illuminate\Validation\Rule;
 
 class ConversationRequest extends BaseFormRequest
@@ -51,13 +50,6 @@ class ConversationRequest extends BaseFormRequest
     {
         return [
             'admin_id' => ['required', 'integer'],
-        ];
-    }
-
-    public function original()
-    {
-        return [
-            'reason' => ['required', 'string', 'max:' . AdminAccessLog::REASON_MAX_LENGTH],
         ];
     }
 

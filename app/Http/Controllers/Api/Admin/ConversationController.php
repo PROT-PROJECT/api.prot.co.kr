@@ -61,17 +61,10 @@ class ConversationController extends ApiController
         return $this->success(ConversationResource::make($this->loadDetail($conversation->refresh())));
     }
 
-    public function original(ConversationRequest $request, Conversation $conversation)
+    // 대화 원문은 다른 관리자의 승인이 있어야 연다. 승인 신청과 확인은 Spring 에만 있어 이 서버는 열지 않는다
+    public function original(Conversation $conversation)
     {
-        $rejectedMessage = $conversation->recordOriginalAccess(auth()->user(), $request->reason);
-
-        if ($rejectedMessage) {
-            return $this->failed($rejectedMessage);
-        }
-
-        return $this->success(ConversationResource::make($this->loadDetail($conversation)->load([
-            'messages' => fn ($messageQuery) => $messageQuery->with('sender')->oldest('id'),
-        ])));
+        return $this->failed($conversation->getOriginalRejectedMessage(auth()->user()) ?? Admin::APPROVAL_NEEDED_MESSAGE);
     }
 
     public function handleReports(ConversationRequest $request, Conversation $conversation)

@@ -40,12 +40,12 @@ trait HasAdminAssignee
         });
     }
 
-    public function recordOriginalAccess(Admin $admin, string $reason): ?string
+    public function recordOriginalAccess(Admin $admin, string $purpose, string $reason): ?string
     {
         $rejectedMessage = $this->getOriginalRejectedMessage($admin);
 
         if ($rejectedMessage === null) {
-            AdminAccessLog::record($admin, $this->getAdminAccessTarget(), $this->id, $reason);
+            AdminAccessLog::record($admin, $this->getAdminAccessTarget(), $this->id, $purpose, $reason);
         }
 
         return $rejectedMessage;
