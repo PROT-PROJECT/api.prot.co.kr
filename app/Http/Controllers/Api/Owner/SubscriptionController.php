@@ -7,6 +7,7 @@ use App\Enums\SubscriptionPaymentStatus;
 use App\Exceptions\TossPaymentException;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\Owner\SubscriptionRequest;
+use App\Http\Resources\CenterContractResource;
 use App\Http\Resources\CenterSubscriptionResource;
 use App\Http\Resources\SubscriptionPaymentResource;
 use App\Models\CenterSubscription;
@@ -91,6 +92,24 @@ class SubscriptionController extends ApiController
         $subscription = $this->getCurrentSubscription();
 
         return $this->respondCancel($subscription, $billing->undoCancel($subscription));
+    }
+
+    /** 지금 센터의 이용요금 계약 조건. 등록한 조건이 없으면 data 가 null 이다
+     */
+    public function contract()
+    {
+        $contract = $this->getCurrentSubscription()->contract()->first();
+
+        return $this->success($contract === null ? null : CenterContractResource::make($contract));
+    }
+
+    /** 계약 조건의 금액과 일정에 동의
+     */
+    public function agreeContract(SubscriptionRequest $request, SubscriptionBilling $billing)
+    {
+        $rejectedMessage = $billing->agreeContract($this->getCurrentSubscription(), (int) $request->contract_id, auth()->id());
+
+        return $rejectedMessage === null ? $this->contract() : $this->failed($rejectedMessage);
     }
 
     /** 결제 내역. 실패한 결제도 이유와 함께 보여준다

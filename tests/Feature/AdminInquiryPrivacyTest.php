@@ -35,7 +35,7 @@ class AdminInquiryPrivacyTest extends TestCase
         $this->assertNull($inquiry->fresh()->answered_at);
 
         $inquiry->update(['assigned_admin_id' => $admin->id]);
-        $this->json('post', "{$url}/original", ['reason' => '답변 작성'])->assertStatus(200)->assertJsonPath('data.description', '벨트에서 소음이 나요');
+        $this->json('post', "{$url}/original", ['purpose' => 'INQUIRY_REPLY', 'reason' => '답변 작성'])->assertStatus(200)->assertJsonPath('data.description', '벨트에서 소음이 나요');
         $this->json('patch', $url, [...$base, 'answer' => '확인'])->assertStatus(200)->assertJsonPath('data.answer', null);
         $this->assertSame('확인', $inquiry->fresh()->answer);
         $this->assertNotNull($inquiry->fresh()->answered_at);

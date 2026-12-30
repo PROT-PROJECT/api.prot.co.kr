@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Trainer;
 use App\Traits\RespondsCurrentCenter;
+use App\Utils\StringUtils;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -25,7 +26,8 @@ class TrainerResource extends JsonResource
         return [
             'id' => $this->id,
             'name' => $this->name,
-            'contact' => $this->when($canSeeContact, $this->contact),
+            // 관리자 대화 화면의 연락처는 가린다 (가리지 않은 값은 승인을 받아 원문에서 연다)
+            'contact' => $this->when($canSeeContact, $request->is('api/admin/conversations*') && $this->contact !== null ? StringUtils::maskContact($this->contact) : $this->contact),
             'gender' => $this->gender,
             ...$this->getCurrentCenterFields(),
             // 마케팅 수신 동의(알림설정 프로모션)는 본인, 관리자 경로 응답에만 넣는다

@@ -15,6 +15,7 @@ class AdminAccessLogResource extends JsonResource
             'admin_id' => $this->admin_id,
             'target_type' => $this->target_type,
             'target_id' => $this->target_id,
+            'purpose' => $this->purpose,
             'reason' => $this->reason,
             'created_at' => $this->created_at,
             'admin' => AdminResource::make($this->whenLoaded('admin')),

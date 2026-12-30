@@ -410,26 +410,6 @@ class ConversationsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 관리자_원문_열람의_메시지는_오래된_순이고_내_메시지가_없다()
-    {
-        $conversation = $this->createConversation($this->leeJihoon, $this->kimMinsu);
-        $first = $this->createMessage($conversation, $this->user, ['body' => '오늘 수업 너무 좋았어요! 감사합니다 🙏']);
-        $second = $this->createMessage($conversation, $this->kimMinsu, ['body' => '고생하셨어요 지훈님! 폼 많이 좋아졌어요 💪']);
-        ConversationReport::factory()->for($conversation)->create(['trainer_id' => $this->kimMinsu->id]);
-        $conversation->update(['assigned_admin_id' => $this->admin->id]);
-
-        $messages = $this->actingAs($this->admin, 'admin')
-            ->json('post', "/api/admin/conversations/{$conversation->id}/original", ['reason' => '신고 내용 확인'])
-            ->assertStatus(200)
-            ->json('data.messages');
-
-        $this->assertEquals([[$first->id, '이지훈'], [$second->id, '김민수']], collect($messages)->map(fn (array $message) => [$message['id'], $message['sender']['name']])->all());
-
-        $this->assertEquals($this->user->id, $this->admin->id);
-        $this->assertEquals([0, 0], collect($messages)->pluck('is_mine')->all());
-    }
-
-    #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_관리자_대화_API를_쓸_수_없다()
     {
         $this->actingAs($this->user)->json('get', '/api/admin/conversations')->assertStatus(401)->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);

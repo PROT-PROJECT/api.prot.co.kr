@@ -193,6 +193,12 @@ return [
 
         'monthly_price' => '월 이용요금',
         'is_exempt' => '결제 없이 이용',
+        'usage_started_on' => '이용 시작일',
+        'free_months' => '무상 이용 개월',
+        'discount_months' => '할인 개월',
+        'discount_supply_amount' => '할인 월 이용요금',
+        'regular_supply_amount' => '정가 월 이용요금',
+        'contract_id' => '계약 조건',
         'subscription_status' => '이용요금 상태',
         'refund_amount' => '환불 금액',
         'refund_reason' => '환불 사유',

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Enums\CenterTrainerStatus;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\CenterRequest;
+use App\Http\Resources\CenterContractResource;
 use App\Http\Resources\CenterResource;
 use App\Models\Center;
 use App\Models\CenterSubscription;
@@ -95,6 +96,39 @@ class CenterController extends ApiController
         });
 
         return $rejectedMessage === null ? $this->respondCenter($center) : $this->failed($rejectedMessage);
+    }
+
+    /** 지점의 이용요금 계약 조건. 등록한 조건이 없으면 data 가 null 이다
+     */
+    public function contract(Center $center)
+    {
+        return $this->respondContract($center->subscription);
+    }
+
+    /** 계약 조건 등록, 변경. 조건이 바뀌면 대표의 동의를 다시 받는다
+     */
+    public function saveContract(CenterRequest $request, Center $center, SubscriptionBilling $billing)
+    {
+        $subscription = $center->subscription;
+        $rejectedMessage = $billing->registerContract($subscription, $request->validated(), auth()->id());
+
+        return $rejectedMessage === null ? $this->respondContract($subscription) : $this->failed($rejectedMessage);
+    }
+
+    /** 계약 조건 취소
+     */
+    public function deleteContract(Center $center, SubscriptionBilling $billing)
+    {
+        $billing->cancelContract($center->subscription);
+
+        return $this->success();
+    }
+
+    private function respondContract(CenterSubscription $subscription)
+    {
+        $contract = $subscription->contract()->first();
+
+        return $this->success($contract === null ? null : CenterContractResource::make($contract));
     }
 
     /** 이메일이나 전화로 받은 해지 신청 접수 (이용약관 제9조 1항). 대표가 대표 웹에서 신청한 해지와 같고, 결제 없이 이용하는 센터는 접수한 날 이용이 끝난다

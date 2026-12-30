@@ -72,6 +72,19 @@ class CenterRequest extends BaseFormRequest
         return [];
     }
 
+    // 지점별 이용요금 계약 조건. 금액은 공급가액(부가세 별도)이고 부가세에 원 미만이 생기지 않게 100원 단위로 받는다
+    public function saveContract()
+    {
+        return [
+            // MySQL DATE 범위를 벗어난 값이 저장되지 않게 (무상, 할인 개월을 더한 날까지 들어가야 한다)
+            'usage_started_on' => ['required', 'date_format:Y-m-d', 'after_or_equal:2000-01-01', 'before_or_equal:2099-12-31'],
+            'free_months' => ['required', 'integer', 'between:0,12'],
+            'discount_months' => ['required', 'integer', 'between:0,60'],
+            'discount_supply_amount' => ['present', 'nullable', 'required_unless:discount_months,0', 'integer', 'min:100', 'max_digits:9', 'multiple_of:100'],
+            'regular_supply_amount' => ['required', 'integer', 'min:100', 'max_digits:9', 'multiple_of:100'],
+        ];
+    }
+
     public function destroy()
     {
         if ($this->isAdmin) {

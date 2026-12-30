@@ -262,7 +262,10 @@ class CenterAppStatsTest extends BaseTestCase
             ->assertJsonPath('data.install_click.other_count', 1)
             ->assertJsonPath('data.app_install.total_count', 3)
             ->assertJsonPath('data.app_install.ios_count', 1)
-            ->assertJsonPath('data.app_install.android_count', 2);
+            ->assertJsonPath('data.app_install.android_count', 2)
+            ->assertJsonPath('data.app_install.today_count', 1)
+            ->assertJsonPath('data.sign_up.total_count', User::query()->where('created_at', '>=', '2027-01-24')->count())
+            ->assertJsonPath('data.center_link.total_count', CenterUser::query()->whereNotNull('user_id')->where('linked_at', '>=', '2027-01-24')->count());
 
         $this->actingAs($this->admin, 'admin')->json('get', '/api/admin/center-app-stats/summary', ['period' => 30])
             ->assertStatus(200)
@@ -271,6 +274,18 @@ class CenterAppStatsTest extends BaseTestCase
             ->assertJsonPath('data.app_install.total_count', 3);
 
         $this->getStats(['period' => 7])->assertStatus(200)->assertJsonPath('meta.total', 2);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 헬스장_연동_수에서_연동한_뒤_탈퇴한_회원은_뺀다()
+    {
+        $this->createLinkedUser($this->gangnam);
+        $this->createLinkedUser($this->gangnam)->delete();
+
+        $this->actingAs($this->admin, 'admin')->json('get', '/api/admin/center-app-stats/summary', ['period' => 7])
+            ->assertStatus(200)
+            ->assertJsonPath('data.center_link.total_count', 1)
+            ->assertJsonPath('data.center_link.by_center', [['center_id' => $this->gangnam->id, 'count' => 1]]);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

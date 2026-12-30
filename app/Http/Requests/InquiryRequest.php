@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\AdminAccessPurpose;
 use App\Enums\InquiryStatus;
 use App\Enums\InquiryType;
 use App\Models\Admin;
@@ -87,7 +88,9 @@ class InquiryRequest extends BaseFormRequest
     public function original()
     {
         return [
-            'reason' => ['required', 'string', 'max:' . AdminAccessLog::REASON_MAX_LENGTH],
+            'purpose' => ['required', AdminAccessPurpose::ruleIn()],
+            // 한 줄
+            'reason' => ['required', 'string', 'max:' . AdminAccessLog::REASON_MAX_LENGTH, 'not_regex:/[\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u'],
         ];
     }
 
@@ -106,5 +109,10 @@ class InquiryRequest extends BaseFormRequest
     public function rules(): array
     {
         return parent::rules();
+    }
+
+    public function attributes(): array
+    {
+        return ['purpose' => '열람 목적'];
     }
 }

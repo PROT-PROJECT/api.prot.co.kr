@@ -540,6 +540,7 @@ class UnusableCentersTest extends BaseTestCase
             'GET api/owner/notifications/summary',
             'GET api/owner/owners/me',
             'GET api/owner/subscription',
+            'GET api/owner/subscription/contract',
             'GET api/owner/subscription/payments',
             'PATCH api/owner/centers/{center}/select',
             'PATCH api/owner/notifications/read-all',
@@ -549,6 +550,7 @@ class UnusableCentersTest extends BaseTestCase
             'POST api/owner/logout',
             'POST api/owner/subscription/cancel',
             'POST api/owner/subscription/card',
+            'POST api/owner/subscription/contract/agreement',
             'POST api/owner/subscription/pay',
         ], $openUris);
     }
