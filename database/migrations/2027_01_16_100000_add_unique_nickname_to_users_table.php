@@ -25,13 +25,17 @@ return new class extends Migration
                     $candidate = mb_substr(rtrim($user->nickname), 0, 20 - strlen((string) $number)) . $number;
                 } while (DB::table('users')->whereRaw('lower(nickname) = ?', [mb_strtolower($candidate)])->exists());
 
-                DB::table('users')->where('id', $user->id)->update(['nickname' => $candidate]);
+                // 읽은 뒤에 회원이 닉네임을 바꿨으면 그 값을 덮어쓰지 않는다
+                DB::table('users')->where('id', $user->id)->where('nickname', $user->nickname)->update(['nickname' => $candidate]);
             }
         }
 
-        Schema::table('users', function (Blueprint $table) {
-            $table->unique('nickname');
-        });
+        // 색인을 만든 뒤 완료 기록 전에 끊겼으면 다시 실행할 때 색인이 이미 있다
+        if (!Schema::hasIndex('users', 'users_nickname_unique')) {
+            Schema::table('users', function (Blueprint $table) {
+                $table->unique('nickname');
+            });
+        }
     }
 
     public function down(): void

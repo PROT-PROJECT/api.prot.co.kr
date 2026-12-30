@@ -82,7 +82,8 @@ class User extends Authenticatable implements HasMedia, JWTSubject
 
         $plain = preg_replace('/[0-9]+/', '', mb_strtolower($nickname));
 
-        if (Str::contains($plain, self::NICKNAME_BANNED_WORDS) || in_array($plain, self::NICKNAME_BANNED_EXACT, true)) {
+        // 욕설 조각이 들어 있지만 흔히 쓰는 낱말은 빼고 검사한다 (PushIt, 시발점)
+        if (Str::contains(str_replace(['push', '시발점'], ' ', $plain), self::NICKNAME_BANNED_WORDS) || in_array($plain, self::NICKNAME_BANNED_EXACT, true)) {
             return self::NICKNAME_BANNED_MESSAGE;
         }
 

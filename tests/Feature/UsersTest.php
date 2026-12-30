@@ -332,14 +332,14 @@ class UsersTest extends BaseTestCase
         Trainer::factory()->create(['name' => '박코치']);
         $user = User::factory()->create(['name' => '이지훈', 'nickname' => null]);
 
-        foreach (['관리자', '관1리1자', '프로티팀', 'Admin7', '강남점대표', '씨1발', 'PROT', '박코치'] as $nickname) {
+        foreach (['관리자', '관1리1자', '프로티팀', 'Admin7', '강남점대표', '씨1발', 'PROT', '박코치', 'pushshit'] as $nickname) {
             $this->actingAs($user)
                 ->json('patch', '/api/users/me', ['nickname' => $nickname])
                 ->assertStatus(403)
                 ->assertJsonPath('message', User::NICKNAME_BANNED_MESSAGE);
         }
 
-        foreach (['프로틴', '이지훈'] as $nickname) {
+        foreach (['프로틴', 'PushIt', '시발점', '이지훈'] as $nickname) {
             $this->json('patch', '/api/users/me', ['nickname' => $nickname])->assertStatus(200);
         }
     }
@@ -360,6 +360,10 @@ class UsersTest extends BaseTestCase
         // 탈퇴하지 않은 가장 먼저 가입한 계정이 원래 닉네임을 갖는다
         $this->assertEquals(['Lifter4', 'lifter', 'LIFTER3'], [$first->fresh()->nickname, $second->fresh()->nickname, $third->fresh()->nickname]);
         $this->assertEquals([str_repeat('가', 20), str_repeat('가', 19) . '2'], $long->map(fn (User $user) => $user->fresh()->nickname)->all());
+
+        // 색인까지 만들고 완료 기록 전에 끊겨 다시 실행해도 실패하지 않는다
+        $migration->up();
+        $this->assertEquals('lifter', $second->fresh()->nickname);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
