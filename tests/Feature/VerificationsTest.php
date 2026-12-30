@@ -65,7 +65,7 @@ class VerificationsTest extends BaseTestCase
         Sleep::fake(syncWithCarbon: true);
         Cache::lock('contact-verification-send:01012345678', 10)->get();
 
-        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(429);
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(403)->assertJson(['status_code' => 403]);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Mail\VerificationCode;
 use App\Models\Admin;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Sleep;
 use Tests\BaseTestCase;
 
 class AdminPasswordResetTest extends BaseTestCase
@@ -68,6 +70,20 @@ class AdminPasswordResetTest extends BaseTestCase
         }
 
         $this->reset($code)->assertJsonPath('message', '요청이 많습니다. 1시간 뒤 다시 시도해주세요.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 재설정을_처리하는_동안에는_인증번호_발급도_차례를_기다린다()
+    {
+        Mail::fake();
+        $admin = Admin::factory()->create(['email' => 'boss@prot.test']);
+        $this->freezeTime();
+        Sleep::fake(syncWithCarbon: true);
+        Cache::lock("admin-password-reset-lock:id:{$admin->id}", 10)->get();
+
+        $this->json('post', '/api/admin/password-reset/code', ['email' => 'boss@prot.test'])->assertStatus(403)->assertJson(['status_code' => 403]);
+
+        Mail::assertNothingSent();
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

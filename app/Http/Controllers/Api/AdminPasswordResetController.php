@@ -25,19 +25,23 @@ class AdminPasswordResetController extends ApiController
     {
         $email = strtolower($request->email);
         $admin = Admin::query()->where('email', $email)->first();
+        $subject = $this->subject($admin, $email);
 
-        if (!RateLimiter::attempt('admin-password-code:' . $this->subject($admin, $email), self::MAX_PER_HOUR, fn () => true, 3600)) {
-            return $this->failed(self::TOO_MANY_MESSAGE);
-        }
+        // 재설정과 같은 잠금: 처리 중인 재설정이 새로 받은 인증번호를 지우지 않는다
+        return $this->locked($subject, function () use ($admin, $subject) {
+            if (!RateLimiter::attempt("admin-password-code:{$subject}", self::MAX_PER_HOUR, fn () => true, 3600)) {
+                return $this->failed(self::TOO_MANY_MESSAGE);
+            }
 
-        if ($admin) {
-            $code = (string) random_int(100000, 999999);
-            Cache::put($this->cacheKey($admin), Hash::make($code), now()->addMinutes(self::CODE_MINUTES));
-            // 응답 시간으로 계정이 있는지 드러나지 않게 응답 뒤에 보낸다
-            dispatch(fn () => Mail::to($admin->email)->send(new VerificationCode($code)))->afterResponse();
-        }
+            if ($admin) {
+                $code = (string) random_int(100000, 999999);
+                Cache::put($this->cacheKey($admin), Hash::make($code), now()->addMinutes(self::CODE_MINUTES));
+                // 응답 시간으로 계정이 있는지 드러나지 않게 응답 뒤에 보낸다
+                dispatch(fn () => Mail::to($admin->email)->send(new VerificationCode($code)))->afterResponse();
+            }
 
-        return $this->success();
+            return $this->success();
+        });
     }
 
     public function update(AdminPasswordResetRequest $request)
@@ -46,8 +50,13 @@ class AdminPasswordResetController extends ApiController
         $admin = Admin::query()->where('email', $email)->first();
         $subject = $this->subject($admin, $email);
 
-        // 같은 계정의 요청은 순서대로 처리한다
-        return Cache::lock("admin-password-reset-lock:{$subject}", 10)->block(5, fn () => $this->reset($request, $admin, $subject));
+        return $this->locked($subject, fn () => $this->reset($request, $admin, $subject));
+    }
+
+    // 같은 계정의 요청은 순서대로 처리한다
+    private function locked(string $subject, \Closure $callback)
+    {
+        return Cache::lock("admin-password-reset-lock:{$subject}", 10)->block(5, $callback);
     }
 
     private function reset(AdminPasswordResetRequest $request, ?Admin $admin, string $subject)
