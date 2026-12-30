@@ -90,7 +90,7 @@ class InquiryRequest extends BaseFormRequest
         return [
             'purpose' => ['required', AdminAccessPurpose::ruleIn()],
             // 한 줄
-            'reason' => ['required', 'string', 'max:' . AdminAccessLog::REASON_MAX_LENGTH, 'not_regex:/[\r\n]/'],
+            'reason' => ['required', 'string', 'max:' . AdminAccessLog::REASON_MAX_LENGTH, 'not_regex:/[\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u'],
         ];
     }
 

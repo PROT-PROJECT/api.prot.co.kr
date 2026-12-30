@@ -275,7 +275,8 @@ class AdminRolesTest extends BaseTestCase
         $this->actingAsAdmin($this->general);
         $openOriginal()->assertStatus(403)->assertJsonPath('message', '원문 열람 승인이 필요합니다.')->assertJsonMissingPath('data');
         $this->assertEquals(0, AdminAccessLog::query()->count());
-        $this->json('get', "/api/admin/conversations/{$conversation->id}")->assertJsonPath('data.center_user.name', '이*훈')->assertJsonMissingPath('data.messages');
+        $detail = $this->json('get', "/api/admin/conversations/{$conversation->id}")->assertJsonPath('data.center_user.name', '이*훈')->assertJsonMissingPath('data.messages')->json('data');
+        $this->assertStringContainsString('****', $detail['trainer']['contact']);
 
         $this->json('patch', "/api/admin/conversations/{$conversation->id}/reports/handle", ['last_report_id' => $conversation->reports()->max('id')])->assertStatus(200);
         $openOriginal()->assertStatus(403)->assertJsonPath('message', '처리가 끝난 건은 원문을 열람할 수 없습니다.');
