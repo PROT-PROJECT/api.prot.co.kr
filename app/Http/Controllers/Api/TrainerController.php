@@ -20,7 +20,7 @@ class TrainerController extends ApiController
 
     /*
      * 지금 센터 트레이너 목록 (06 트레이너 목록 계산). is_mine 1 이면 지금 센터 명부 행과 이어진 트레이너(휴직 포함)다.
-     * 예약 가능 시각은 07 빈 시간 계산(오늘부터 7일)이라 시간 조건과 가까운 시간순은 컬렉션에서 거르고 정렬한 뒤 나눈다.
+     * 예약 가능 시각은 07 빈 시간 계산(오늘부터 BOOKING_DAYS 일)이라 시간 조건과 가까운 시간순은 컬렉션에서 거르고 정렬한 뒤 나눈다.
      * 센터 트레이너는 수십 명 이하라 한 번에 읽는다. 응답 모양은 paginate 와 같다 (data, meta.total)
      */
     public function index(TrainerRequest $request)
@@ -85,7 +85,7 @@ class TrainerController extends ApiController
     }
 
     /*
-     * 오늘부터 7일 안의 예약 가능 시작 시각(Y-m-d H:i:s) 앞 3개, 이른 순 (카드 칩). 수업 시간 없이 가능시간의 예약 단위로 만든다 (07 Availability::getFreeSlots).
+     * 오늘부터 BOOKING_DAYS 일 안의 예약 가능 시작 시각(Y-m-d H:i:s) 앞 3개, 이른 순 (카드 칩). 수업 시간 없이 가능시간의 예약 단위로 만든다 (07 Availability::getFreeSlots).
      * 시간 조건이 있으면 시작 시각이 start_hour:00 이상 end_hour:00 미만인 칸만 남긴다. 3개를 채우면 뒤 날짜는 계산하지 않는다.
      * 그 센터에서 예약할 수 없는 트레이너(등록한 트레이너의 휴직 담당 트레이너)는 휴직 전 가능시간이 남아 있어도 칸이 없다 (예약 옵션도 막힌다, 07)
      */
@@ -95,12 +95,16 @@ class TrainerController extends ApiController
             return [];
         }
 
+        // 날짜마다 읽으면 시간 조건 검색에서 트레이너 수 x 기간만큼 조회해서, 기간 전체를 한 번에 읽는다
+        $from = today();
+        $availabilities = Availability::getCenterAvailabilities($trainer, $center, $from, $from->copy()->addDays(Availability::BOOKING_DAYS - 1));
+        $busyRanges = Availability::getBusyRanges($trainer->id, $from, $from->copy()->addDays(Availability::BOOKING_DAYS));
         $slots = [];
 
         for ($offset = 0; $offset < Availability::BOOKING_DAYS && count($slots) < self::NEXT_SLOT_COUNT; $offset++) {
             $date = today()->addDays($offset);
 
-            foreach (Availability::getFreeSlots($trainer, $center, $date) as $time) {
+            foreach (Availability::getFreeSlots($trainer, $center, $date, availabilities: $availabilities, busyRanges: $busyRanges) as $time) {
                 $isOutOfHours = $startHour !== null
                     && ($time < sprintf('%02d:00', $startHour) || $time >= sprintf('%02d:00', $endHour));
 

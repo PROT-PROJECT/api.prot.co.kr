@@ -123,9 +123,11 @@ class ConsultationsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 회원은_오늘부터_7일_동안_날짜별로_신청할_수_있는_시를_조회할_수_있다()
+    public function 회원은_오늘부터_14일_동안_날짜별로_신청할_수_있는_시를_조회할_수_있다()
     {
-        $this->getAvailableTimes()->assertStatus(200)->assertJsonPath('data', [
+        $days = $this->getAvailableTimes()->assertStatus(200)->json('data');
+
+        $this->assertSame([
             ['date' => '2026-05-13', 'hours' => self::hours(10, 22)],
             ['date' => '2026-05-14', 'hours' => self::hours(6, 22)],
             ['date' => '2026-05-15', 'hours' => self::hours(6, 22)],
@@ -133,7 +135,14 @@ class ConsultationsTest extends BaseTestCase
             ['date' => '2026-05-17', 'hours' => self::hours(9, 17)],
             ['date' => '2026-05-18', 'hours' => self::hours(6, 22)],
             ['date' => '2026-05-19', 'hours' => self::hours(6, 22)],
-        ]);
+            ['date' => '2026-05-20', 'hours' => self::hours(6, 22)],
+            ['date' => '2026-05-21', 'hours' => self::hours(6, 22)],
+            ['date' => '2026-05-22', 'hours' => self::hours(6, 22)],
+            ['date' => '2026-05-23', 'hours' => self::hours(8, 19)],
+            ['date' => '2026-05-24', 'hours' => self::hours(9, 17)],
+            ['date' => '2026-05-25', 'hours' => self::hours(6, 22)],
+            ['date' => '2026-05-26', 'hours' => self::hours(6, 22)],
+        ], $days);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -268,14 +277,14 @@ class ConsultationsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 회원은_오늘부터_7일_밖의_시간에_상담을_신청할_수_없다()
+    public function 회원은_오늘부터_14일_밖의_시간에_상담을_신청할_수_없다()
     {
-        $this->storeConsultation(['visit_date' => '2026-05-20'])
+        $this->storeConsultation(['visit_date' => '2026-05-27'])
             ->assertStatus(403)
-            ->assertJsonPath('message', '오늘부터 7일 안의 시간만 신청할 수 있습니다.');
+            ->assertJsonPath('message', '오늘부터 14일 안의 시간만 신청할 수 있습니다.');
         $this->assertEquals(0, Consultation::query()->count());
 
-        $this->storeConsultation(['visit_date' => '2026-05-19'])->assertStatus(200);
+        $this->storeConsultation(['visit_date' => '2026-05-26'])->assertStatus(200);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

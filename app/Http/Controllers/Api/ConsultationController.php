@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\DB;
  */
 class ConsultationController extends ApiController
 {
-    /** 오늘부터 7일, 날짜마다 신청할 수 있는 시. 시가 없는 날은 프론트가 마감으로 그린다. 시간 새로고침도 이 API 를 다시 부른다
+    /** 오늘부터 APPLY_DAYS 일, 날짜마다 신청할 수 있는 시. 시가 없는 날은 프론트가 마감으로 그린다. 시간 새로고침도 이 API 를 다시 부른다
      */
     public function availableTimes()
     {
@@ -83,7 +83,7 @@ class ConsultationController extends ApiController
             }
 
             if ($visitedAt->copy()->startOfDay()->gte(today()->addDays(Consultation::APPLY_DAYS))) {
-                return '오늘부터 7일 안의 시간만 신청할 수 있습니다.';
+                return '오늘부터 ' . Consultation::APPLY_DAYS . '일 안의 시간만 신청할 수 있습니다.';
             }
 
             if (!in_array($request->visit_time, Consultation::getOpenHours($center, $visitedAt), true)) {

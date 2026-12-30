@@ -204,8 +204,8 @@ class TrainersTest extends BaseTestCase
         $rows = collect($this->getTrainers(['start_hour' => 17, 'end_hour' => 21])->assertStatus(200)->json('data'));
 
         $this->assertEquals(['김민수'], $rows->pluck('name')->all());
-        // 17:00 이상 21:00 미만에 시작하는 칸만 있다. 다음 주 수요일(5월 20일)은 7일 밖이다
-        $this->assertEquals(['2026-05-13 17:00:00', '2026-05-13 19:00:00'], $rows[0]['next_slots']);
+        // 17:00 이상 21:00 미만에 시작하는 칸만 있다. 오늘부터 14일이라 다음 주 수요일(5월 20일) 17:00 까지 앞 3개가 나온다
+        $this->assertEquals(['2026-05-13 17:00:00', '2026-05-13 19:00:00', '2026-05-20 17:00:00'], $rows[0]['next_slots']);
 
         // 끝 시각 24 는 그날 마지막 칸까지 받는다. 이지원 오전 칸은 6 ~ 12 시 조건에 나온다
         $this->assertEquals(['김민수'], $this->getTrainerNames(['start_hour' => 19, 'end_hour' => 24]));
@@ -288,11 +288,21 @@ class TrainersTest extends BaseTestCase
 
         $rows = collect($this->getTrainers(['is_mine' => 1])->assertStatus(200)->json('data'))->keyBy('name');
         $this->assertEquals([], $rows['노수민']['next_slots']);
-        $this->assertEquals(['2026-05-14 17:00:00', '2026-05-14 18:00:00'], $rows['김민수']['next_slots']);
+        $this->assertEquals(['2026-05-14 17:00:00', '2026-05-14 18:00:00', '2026-05-21 17:00:00'], $rows['김민수']['next_slots']);
 
         // 시간 조건을 걸면 빠지고, 가까운 시간순이면 칸이 없는 트레이너처럼 맨 뒤다
         $this->assertEquals(['김민수'], $this->getTrainerNames(['is_mine' => 1, 'start_hour' => 16, 'end_hour' => 21]));
         $this->assertEquals(['김민수', '노수민'], $this->getTrainerNames(['is_mine' => 1, 'order_by' => 'next_slot']));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_둘째_주에_수업이_있는_시각은_예약_가능_시각에서_볼_수_없다()
+    {
+        $this->createWeeklyAvailability($this->kimMinsu, $this->gangnam, Weekday::THU, '17:00', '19:00');
+        $this->createScheduledLesson($this->kimMinsu, '2026-05-21 17:00:00');
+
+        $rows = collect($this->getTrainers()->assertStatus(200)->json('data'))->keyBy('name');
+        $this->assertEquals(['2026-05-14 17:00:00', '2026-05-14 18:00:00', '2026-05-21 18:00:00'], $rows['김민수']['next_slots']);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

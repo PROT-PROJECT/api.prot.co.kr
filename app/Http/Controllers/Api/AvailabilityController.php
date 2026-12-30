@@ -42,7 +42,7 @@ class AvailabilityController extends ApiController
         ]);
     }
 
-    /** 오늘부터 7일, 날짜마다 예약할 수 있는 시작 시각. 시작 시각이 없는 날은 프론트가 마감으로 그린다. 시간 새로고침도 이 API 를 다시 부른다.
+    /** 오늘부터 BOOKING_DAYS 일, 날짜마다 예약할 수 있는 시작 시각. 시작 시각이 없는 날은 프론트가 마감으로 그린다. 시간 새로고침도 이 API 를 다시 부른다.
      * 다회권(pt_ticket_id)이면 이용권 기간 밖의 날짜를 칸 없이 내려 준다 (신청이 그 날을 '이용권 기간 밖의 날짜입니다.' 로 거절한다, 정해야할것 연동-29)
      */
     public function slots(AvailabilityRequest $request, Trainer $trainer)
