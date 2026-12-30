@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -28,9 +29,14 @@ return new class extends Migration
 
     public function down(): void
     {
+        // 트레이너 이의(owner_id 없음)가 남아 있으면 되돌릴 때 누가 냈는지 사라지므로, 아무것도 지우기 전에 멈춘다
+        if (DB::table('settlement_holds')->whereNull('owner_id')->exists()) {
+            throw new RuntimeException('트레이너 이의가 있는 동안에는 되돌릴 수 없습니다.');
+        }
         Schema::dropIfExists('settlement_confirmations');
         Schema::table('settlement_holds', function (Blueprint $table) {
             $table->dropColumn('trainer_id');
+            $table->unsignedBigInteger('owner_id')->nullable(false)->change();
         });
     }
 };
