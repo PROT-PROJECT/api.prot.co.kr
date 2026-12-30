@@ -683,6 +683,21 @@ class CenterTrainersTest extends BaseTestCase
         $this->json('get', '/api/admin/center-trainers')->assertStatus(401)->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
     }
 
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_입사일을_보낼_때만_고친다()
+    {
+        $before = $this->gangnamCenterTrainer->joined_on;
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => CenterTrainerStatus::ACTIVE])->assertStatus(200);
+        $this->assertEquals($before, $this->gangnamCenterTrainer->fresh()->joined_on);
+
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => CenterTrainerStatus::ACTIVE, 'joined_on' => '2025-03-04'])->assertStatus(200);
+        $this->assertDatabaseHas('center_trainers', ['id' => $this->gangnamCenterTrainer->id, 'joined_on' => '2025-03-04']);
+
+        $this->updateOwnerTrainer($this->gangnamCenterTrainer, ['status' => CenterTrainerStatus::ACTIVE, 'joined_on' => today()->addDay()->toDateString()])
+            ->assertStatus(422)->assertJsonPath('message', '입사일은 미래 날짜로 정할 수 없습니다.');
+        $this->assertDatabaseHas('center_trainers', ['id' => $this->gangnamCenterTrainer->id, 'joined_on' => '2025-03-04']);
+    }
+
     // ─────────────────────────────────────────────────────────────
     // 11 대표 트레이너 관리
     // ─────────────────────────────────────────────────────────────

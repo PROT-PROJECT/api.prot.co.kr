@@ -205,7 +205,8 @@ class CenterTrainerController extends ApiController
             }
 
             $trainer->update(['name' => $request->name]);
-            $centerTrainer->update(['status' => $request->status]);
+            // 입사일은 보낼 때만 고친다
+            $centerTrainer->update(['status' => $request->status] + array_filter(['joined_on' => $request->joined_on]));
             CenterTrainer::reassignCurrentCenter($trainer);
 
             return $centerTrainer;
