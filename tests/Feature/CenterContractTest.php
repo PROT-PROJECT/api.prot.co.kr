@@ -82,9 +82,10 @@ class CenterContractTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 등록하면_결제_없이_이용이_되고_같은_조건을_다시_저장해도_동의가_남는다()
     {
-        $subscription = $this->createSubscription();
+        $subscription = $this->createSubscription(['monthly_price' => null]);
 
         $this->save($subscription)->assertStatus(200);
+        $this->assertSame(70000, (int) $subscription->fresh()->monthly_price);
         $this->assertSame([1, SubscriptionStatus::PENDING, true], [(int) $subscription->fresh()->is_exempt, $subscription->fresh()->status, $subscription->fresh()->isUsable()]);
         $this->assertCount(1, $this->sms->sentMessages);
 
@@ -148,7 +149,7 @@ class CenterContractTest extends BaseTestCase
         $form = ['name' => $center->name, 'business_number' => $center->business_number, 'address' => $center->address];
         $patch = fn (array $terms) => $this->actingAs($this->admin)->json('patch', "/api/admin/centers/{$center->id}", [...$form, ...$terms]);
 
-        $patch(['is_exempt' => 1, 'monthly_price' => 159000])->assertStatus(200);
+        $patch(['is_exempt' => 1, 'monthly_price' => 70000])->assertStatus(200);
         $patch(['is_exempt' => 0])->assertStatus(403)->assertJsonPath('message', CenterSubscription::CONTRACT_TERMS_MESSAGE);
         $patch(['monthly_price' => 50000])->assertStatus(403)->assertJsonPath('message', CenterSubscription::CONTRACT_TERMS_MESSAGE);
 

@@ -225,6 +225,8 @@ class SubscriptionBilling
             }
 
             CenterContract::query()->create([...$terms, 'center_id' => $subscription->center_id, 'admin_id' => $adminId]);
+            // 월 이용요금이 비어 있으면 대표 웹이 요금 결제 화면을 감춰 동의할 수 없다
+            $subscription->update(['monthly_price' => $terms['regular_supply_amount']]);
             $this->sendSms($subscription, "[PROT] {$subscription->center->name}의 이용요금 계약 조건이 등록되었습니다. 대표 웹 설정의 요금 결제에서 금액과 일정을 확인하고 동의해주세요.");
 
             return null;
