@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\CheckInRetention;
 use App\Models\Trainer;
 use App\Models\User;
 use Illuminate\Console\Command;
@@ -40,6 +41,12 @@ class EraseWithdrawnAccounts extends Command
             ->whereNotNull('personal_info_erased_at')
             ->where(fn (Builder $query) => $query->where('xp', '>', 0)->orWhere('attendance_count', '>', 0)->orWhereNotNull('representative_title')->orWhereHas('xpHistories'))
             ->eachById(fn (User $user) => $user->eraseGrowth());
+
+        // 이미 개인정보를 지운 회원의 출석이 남아 있으면 이름과 시각만 분리해 보관한다 (출석을 분리하기 전에 지운 계정)
+        User::onlyTrashed()
+            ->whereNotNull('personal_info_erased_at')
+            ->whereExists(fn ($query) => $query->selectRaw('1')->from('check_ins')->join('center_users', 'center_users.id', '=', 'check_ins.center_user_id')->whereColumn('center_users.user_id', 'users.id'))
+            ->eachById(fn (User $user) => CheckInRetention::separate($user->centerUsers()->withTrashed()->pluck('id')));
 
         return $hasFailed ? self::FAILURE : self::SUCCESS;
     }

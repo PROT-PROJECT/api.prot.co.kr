@@ -129,6 +129,9 @@ class User extends Authenticatable implements HasMedia, JWTSubject
         WorkoutSet::query()->whereIn('workout_id', $workouts->clone()->select('id'))->delete();
         $workouts->delete();
 
+        // 출석은 이름과 입장, 퇴장 시각만 분리해 보관 기간 동안 두고 원본은 지운다
+        CheckInRetention::separate($centerUserIds);
+
         foreach ([PtBooking::class, PtBookingOrder::class, Consultation::class] as $requestClass) {
             $requestClass::query()->whereIn('center_user_id', $centerUserIds)->whereNotNull('description')->update(['description' => null]);
         }
@@ -137,7 +140,7 @@ class User extends Authenticatable implements HasMedia, JWTSubject
         TrainerBlock::query()->where('user_id', $this->id)->delete();
     }
 
-    // 계정에 딸린 출석 횟수, 경험치, 칭호를 지운다. 헬스장 명부의 출석 기록(check_ins)은 헬스장이 보관하는 기록이라 남긴다
+    // 계정에 딸린 출석 횟수, 경험치, 칭호를 지운다. 헬스장 명부의 출석 기록(check_ins)은 eraseOwnRecords 가 이름과 시각만 분리 보관하고 지운다 (CheckInRetention)
     public function eraseGrowth(): void
     {
         $this->xpHistories()->delete();

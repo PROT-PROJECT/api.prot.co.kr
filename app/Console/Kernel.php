@@ -60,6 +60,8 @@ class Kernel extends ConsoleKernel
 
         $schedule->command('accounts:erase-withdrawn')->dailyAt('05:00');
 
+        $schedule->command('check-ins:purge-retained')->dailyAt('05:30');
+
         $schedule->command('subscriptions:end-canceled')->dailyAt('00:05');
 
         $schedule->command('points:expire')->dailyAt('00:10');

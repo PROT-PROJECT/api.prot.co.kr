@@ -13,6 +13,7 @@ use App\Enums\WithdrawReason;
 use App\Enums\XpReason;
 use App\Models\Block;
 use App\Models\CenterUser;
+use App\Models\CheckInRetention;
 use App\Models\CheckIn;
 use App\Models\ClientError;
 use App\Models\Consultation;
@@ -144,7 +145,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 탈퇴하고_7일이_지나면_출석_횟수와_경험치를_지우고_헬스장_출석_기록은_남긴다()
+    public function 탈퇴하고_7일이_지나면_출석_횟수와_경험치를_지우고_헬스장_출석은_분리_보관한다()
     {
         $checkIn = $this->createGrowth();
         $this->withdraw($this->user, 6);
@@ -155,7 +156,8 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->eraseWithdrawn();
 
         $this->assertGrowth([0, 0, null], 0);
-        $this->assertModelExists($checkIn);
+        $this->assertModelMissing($checkIn);
+        $this->assertEquals(1, CheckInRetention::query()->count());
 
         // 관리자가 출석 기록을 고치거나 지워 다시 세어도 지운 계정에는 남기지 않는다
         $this->findUser()->refreshGrowth();
