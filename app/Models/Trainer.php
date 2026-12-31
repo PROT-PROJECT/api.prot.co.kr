@@ -190,6 +190,9 @@ class Trainer extends Authenticatable implements HasMedia, JWTSubject
             DB::table('trainer_social_accounts')->where('trainer_id', $this->id)->delete();
         }
 
+        // 회차 복구 요청에 트레이너가 적은 사유
+        DB::table('lesson_requests')->where('trainer_id', $this->id)->where('type', 'RESTORE')->update(['reason' => null]);
+
         // 개인별 탈퇴 사유는 복구 기간이 지나면 남기지 않는다
         $this->update(['withdraw_reason' => null]);
     }

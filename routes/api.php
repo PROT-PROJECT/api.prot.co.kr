@@ -326,6 +326,7 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
     Route::patch("/lesson-records/{lesson}/confirm", [\App\Http\Controllers\Api\Trainer\LessonRecordController::class, "confirm"]);
     Route::get("/lesson-confirmations", [\App\Http\Controllers\Api\Trainer\LessonAttendanceController::class, "index"]);
     Route::patch("/lessons/{lesson}/no-show", [\App\Http\Controllers\Api\Trainer\LessonAttendanceController::class, "noShow"]);
+    Route::patch("/lessons/{lesson}/late-cancel", [\App\Http\Controllers\Api\Trainer\LessonAttendanceController::class, "lateCancel"]);
     Route::patch("/lessons/{lesson}/restore", [\App\Http\Controllers\Api\Trainer\LessonAttendanceController::class, "restore"]);
 
     Route::get("/availabilities", [\App\Http\Controllers\Api\Trainer\AvailabilityController::class, "index"]);

@@ -38,6 +38,7 @@ use App\Models\User;
 use App\Models\Workout;
 use App\Models\WorkoutSet;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Tests\BaseTestCase;
@@ -221,6 +222,22 @@ class WithdrawnAccountErasureTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 지점_제공_동의를_철회해_연결이_끊긴_명부의_후기도_지운다()
+    {
+        $ptTicket = PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id]);
+        $review = Review::factory()->for(Lesson::factory()->for($ptTicket)->completed()->create())->create();
+        $checkIn = CheckIn::factory()->create(['center_user_id' => $this->leeJihoon->id]);
+        $this->leeJihoon->forceFill(['user_id' => null, 'withdrawn_user_id' => $this->user->id])->save();
+        $this->withdraw($this->user, 8);
+
+        $this->eraseWithdrawn();
+
+        $this->assertModelMissing($review);
+        $this->assertModelMissing($checkIn);
+        $this->assertTrue(CheckInRetention::query()->where('name', $this->leeJihoon->name)->exists());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 회원이_남긴_후기는_지우고_수업의_만족도와_키워드는_남긴다()
     {
         $ptTicket = PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id]);
@@ -273,6 +290,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $ptBooking = PtBooking::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id, 'description' => '허리 디스크가 있어요']);
         $consultation = Consultation::factory()->for($this->leeJihoon)->create(['description' => '무릎이 아파요']);
         $rosterValues = [$this->leeJihoon->fresh()->name, $this->leeJihoon->fresh()->contact, $this->user->id];
+        $this->createLessonRequests();
         $this->withdraw($this->user, 8);
 
         $this->eraseWithdrawn();
@@ -286,6 +304,20 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->assertEquals($rosterValues, [$centerUser->name, $centerUser->contact, $centerUser->user_id]);
         $this->assertNull($ptBooking->fresh()->description);
         $this->assertNull($consultation->fresh()->description);
+        $this->assertSame(['RESTORE' => '복구 사유'], $this->lessonRequestReasons());
+    }
+
+    private function createLessonRequests(): void
+    {
+        foreach (['CANCEL' => '회원 사유', 'RESTORE' => '복구 사유'] as $type => $reason) {
+            DB::table('lesson_requests')->insert(['center_id' => $this->leeJihoon->center_id, 'type' => $type, 'lesson_id' => 1, 'center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->kimMinsu->id, 'reason' => $reason]);
+        }
+    }
+
+    // 남아 있는 요청 사유
+    private function lessonRequestReasons(): array
+    {
+        return DB::table('lesson_requests')->whereNotNull('reason')->pluck('reason', 'type')->all();
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -345,6 +377,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $trainerCode = $this->kimMinsu->trainer_code;
         $this->withdraw($this->kimMinsu, 8);
 
+        $this->createLessonRequests();
         $this->eraseWithdrawn();
 
         $trainer = $this->findTrainer();
@@ -369,6 +402,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
             ->json('get', "/api/conversations/{$conversation->id}")
             ->assertStatus(200)
             ->assertJsonPath('data.trainer.name', '알 수 없음');
+        $this->assertSame(['CANCEL' => '회원 사유'], $this->lessonRequestReasons());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

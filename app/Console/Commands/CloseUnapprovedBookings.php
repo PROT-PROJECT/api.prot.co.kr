@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Enums\PtBookingStatus;
+use App\Models\Payment;
 use App\Models\PtBooking;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +30,7 @@ class CloseUnapprovedBookings extends Command
             } catch (Throwable $exception) {
                 // 실패한 신청은 대기로 남아 다음 실행에서 다시 한다. 나머지 신청은 계속 처리한다
                 report($exception);
+                Payment::recordRefundFailure($ptBooking, $exception);
             }
         }
 

@@ -44,6 +44,8 @@ class PtTicket extends BaseModel
             'lesson_count' => $ptProduct->lesson_count,
             'lesson_minutes' => $ptProduct->lesson_minutes,
             'price' => $ptProduct->price,
+            // 신청 때 값이 있으면 그 휴회 규정이다. 없으면 creating 이 지금 상품에서 읽는다
+            'pause_rule' => $ptProduct->pause_rule,
             // 결제와 함께 신청한 상품은 신청할 때 동의한 규정이다
             'cancel_policy' => $ptBooking->cancel_policy,
             'cancel_hours' => $ptBooking->cancel_hours,

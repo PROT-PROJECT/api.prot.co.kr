@@ -61,6 +61,15 @@ final class NotificationType extends Enum
     const PAUSE_RELEASED = 'PAUSE_RELEASED';
     const OWNER_PAUSE_REQUESTED = 'OWNER_PAUSE_REQUESTED';
     const LESSON_REGISTERED = 'LESSON_REGISTERED';
+    // 트레이너의 기한 후 취소, 관리자의 수업 취소와 시각 변경, 환불로 취소된 수업. 가리키는 행은 수업이다
+    const LESSON_CANCELED = 'LESSON_CANCELED';
+    const LESSON_RESCHEDULED = 'LESSON_RESCHEDULED';
+    // 트레이너의 정산표 이의와 대표가 그 보류를 푼 답 (새 서버가 보낸다). 가리키는 행은 센터(대표), 수업(트레이너)이다
+    const OWNER_SETTLEMENT_OBJECTED = 'OWNER_SETTLEMENT_OBJECTED';
+    const SETTLEMENT_ANSWERED = 'SETTLEMENT_ANSWERED';
+    // 대표 승인이 필요한 요청(마감한 수업의 회차 복구, 예약 변경·취소)과 그 처리 결과 (새 서버가 보낸다)
+    const OWNER_LESSON_REQUESTED = 'OWNER_LESSON_REQUESTED';
+    const LESSON_REQUEST_ANSWERED = 'LESSON_REQUEST_ANSWERED';
     const REPORT_RESULT = 'REPORT_RESULT';
 
     public static function getLabel($value)
@@ -108,6 +117,12 @@ final class NotificationType extends Enum
             self::PAUSE_RELEASED => '휴회 해제',
             self::OWNER_PAUSE_REQUESTED => '휴회 신청',
             self::LESSON_REGISTERED => '수업 등록',
+            self::LESSON_CANCELED => 'PT 수업 취소',
+            self::LESSON_RESCHEDULED => 'PT 수업 변경',
+            self::OWNER_SETTLEMENT_OBJECTED => '정산 문의',
+            self::SETTLEMENT_ANSWERED => '정산 문의 답변',
+            self::OWNER_LESSON_REQUESTED => '승인 요청',
+            self::LESSON_REQUEST_ANSWERED => '요청 처리 결과',
             self::REPORT_RESULT => '신고 처리 결과',
         ];
         return $items[$value] ?? null;
@@ -160,6 +175,9 @@ final class NotificationType extends Enum
             $type === self::LESSON_CONFIRM_REQUESTED => "{$appPath}/home",
             $type === self::LESSON_CONFIRM_DISPUTED => "{$appPath}/mypage/confirmations",
             in_array($type, [self::LESSON_NO_SHOW, self::LESSON_RESTORED, self::LESSON_REGISTERED], true) => "{$appPath}/pt",
+            in_array($type, [self::LESSON_CANCELED, self::LESSON_RESCHEDULED], true) => $isTrainerApp ? "{$appPath}/schedule" : "{$appPath}/pt",
+            $type === self::LESSON_REQUEST_ANSWERED => $isTrainerApp ? "{$appPath}/mypage/confirmations" : "{$appPath}/pt",
+            $type === self::SETTLEMENT_ANSWERED => "{$appPath}/mypage/settlement/sheet",
             in_array($type, [self::PT_BOOKING_ACCEPTED, self::PT_BOOKING_REJECTED], true) => "{$appPath}/pt/requests/{$notifiableId}",
             in_array($type, [self::PT_BOOKING_REQUESTED, self::PT_BOOKING_RESCHEDULED, self::PT_BOOKING_CANCELED], true) => "{$appPath}/schedule/requests/{$notifiableId}",
             $type === self::LESSON_REMINDER && !$isTrainerApp => "{$appPath}/pt",
@@ -229,6 +247,8 @@ final class NotificationType extends Enum
             self::OWNER_COUPON_USED => '/owner/points',
             self::OWNER_PAUSE_REQUESTED => '/owner/pauses',
             self::OWNER_SUBSCRIPTION_PAID => '/owner/settings/billing',
+            self::OWNER_SETTLEMENT_OBJECTED => '/owner/settlements',
+            self::OWNER_LESSON_REQUESTED => '/owner/dashboard',
             default => null,
         };
     }
@@ -253,6 +273,10 @@ final class NotificationType extends Enum
             self::PT_BOOKING_RESCHEDULED,
             self::PT_BOOKING_CANCELED,
             self::LESSON_CONFIRM_DISPUTED,
+            self::LESSON_CANCELED,
+            self::LESSON_RESCHEDULED,
+            self::LESSON_REQUEST_ANSWERED,
+            self::SETTLEMENT_ANSWERED,
         ], true);
     }
 
@@ -344,6 +368,12 @@ final class NotificationType extends Enum
             self::MEMBER_PAUSED => $rule(null, null),
             self::PAUSE_RELEASED => $rule(null, null),
             self::OWNER_PAUSE_REQUESTED => $rule(null, null),
+            self::LESSON_CANCELED => $rule(NotificationCategory::PT, null),
+            self::LESSON_RESCHEDULED => $rule(NotificationCategory::PT, null),
+            self::OWNER_SETTLEMENT_OBJECTED => $rule(null, null),
+            self::SETTLEMENT_ANSWERED => $rule(null, null),
+            self::OWNER_LESSON_REQUESTED => $rule(null, null),
+            self::LESSON_REQUEST_ANSWERED => $rule(NotificationCategory::PT, null),
             self::REPORT_RESULT => $rule(null, null),
         ];
     }

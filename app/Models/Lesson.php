@@ -15,6 +15,7 @@ use App\Traits\TracksPausedTime;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Collection;
 
 class Lesson extends BaseModel
@@ -210,12 +211,36 @@ class Lesson extends BaseModel
         return $this->status === LessonStatus::SCHEDULED && Carbon::parse($this->scheduled_ended_at)->lte(now());
     }
 
-    public static function lockForLessonNotice(Lesson $lesson): Lesson
+    public static function lockForLessonNotice(Lesson $lesson, bool $locksCenter = false): Lesson
     {
         Trainer::query()->whereKey($lesson->trainer_id)->sharedLock()->first();
         CenterUser::withTrashed()->whereKey($lesson->center_user_id)->lockForUpdate()->first();
 
+        // 정산 마감과 겹치지 않게 지점 줄을 잠근다. 마감과 같이 수업보다 먼저 잡는다
+        if ($locksCenter) {
+            Center::withTrashed()->whereKey($lesson->center_id)->lockForUpdate()->first();
+        }
+
         return self::query()->lockForUpdate()->findOrFail($lesson->id);
+    }
+
+    // 알림에 쓰는 예정 시각
+    public function getScheduledLabel(): string
+    {
+        return Carbon::parse($this->scheduled_started_at)->format('n월 j일 H:i');
+    }
+
+    // 수업이 취소되거나 시각이 바뀐 것을 회원(앱 연동)과 트레이너에게 알린다
+    public function notifyChanged(string $type, string $message): void
+    {
+        Notifier::send([$this->centerUser->user], $type, $this->trainer->name, $message, $this);
+        Notifier::send([$this->trainer], $type, $this->centerUser->name, $message, $this);
+    }
+
+    // 정산을 마감해 확정한 수업. 마감 직후의 값을 읽게 잠금 읽기를 한다
+    public function isSettled(): bool
+    {
+        return DB::table('settlement_items')->where('lesson_id', $this->id)->sharedLock()->first() !== null;
     }
 
     const START_MISSED_MESSAGE = '예약 시간이 지난 수업은 시작할 수 없습니다. 지난 수업 기록에서 일지를 작성해주세요.';

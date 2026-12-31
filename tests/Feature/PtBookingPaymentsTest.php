@@ -434,6 +434,19 @@ class PtBookingPaymentsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 환불로_취소된_예정_수업은_회원과_트레이너에게_알린다()
+    {
+        $ptBooking = $this->createPaidBooking();
+        $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/pt-bookings/{$ptBooking->id}/accept")->assertStatus(200);
+        $payment = Payment::query()->sole();
+        $this->fakeTossCanceled();
+
+        $this->actingAs($this->owner)->json('patch', "/api/owner/payments/{$payment->id}/refund", ['refund_amount' => 30000])->assertStatus(200);
+
+        $this->assertSame(2, Notification::query()->where('type', 'LESSON_CANCELED')->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 토스_취소가_실패하면_대표_환불이_남지_않는다()
     {
         $ptBooking = $this->createPaidBooking();
@@ -972,5 +985,28 @@ class PtBookingPaymentsTest extends BaseTestCase
             ->assertJsonPath('data.easy_pay_provider', '토스페이')
             ->assertJsonPath('data.card_approval_number', null)
             ->assertJsonPath('data.bank_name', null);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 결제_취소가_실패하면_결제에_남기고_다시_성공하면_비운다()
+    {
+        $ptBooking = $this->createPaidBooking();
+        $cancelStatus = 400;
+        Http::fake(['api.tosspayments.com/v1/payments/*/cancel' => function () use (&$cancelStatus) {
+            return Http::response($cancelStatus === 200 ? ['status' => 'CANCELED'] : ['code' => 'PROVIDER_ERROR', 'message' => '잠시 뒤 다시 해주세요.'], $cancelStatus);
+        }]);
+
+        $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/pt-bookings/{$ptBooking->id}/reject")->assertStatus(403);
+        $payment = Payment::query()->sole();
+        $this->assertSame([PaymentStatus::PAID, '잠시 뒤 다시 해주세요.'], [$payment->status, $payment->refund_failure]);
+        $this->assertNotNull($payment->refund_failed_at);
+        $this->actingAs($this->user)->json('get', "/api/pt-bookings/{$ptBooking->id}")
+            ->assertJsonPath('data.payment', ['status' => PaymentStatus::PAID, 'amount' => 60000, 'refund_amount' => null]);
+
+        $cancelStatus = 200;
+        $this->actingAs($this->user)->json('patch', "/api/pt-bookings/{$ptBooking->id}/cancel")
+            ->assertStatus(200)
+            ->assertJsonPath('data.payment', ['status' => PaymentStatus::REFUNDED, 'amount' => 60000, 'refund_amount' => 60000]);
+        $this->assertNull($payment->refresh()->refund_failed_at);
     }
 }

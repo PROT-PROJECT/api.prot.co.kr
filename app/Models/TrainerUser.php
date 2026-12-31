@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\LessonStatus;
+use App\Enums\TrainerUserSource;
 use App\Enums\UserStatus;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -24,6 +25,26 @@ class TrainerUser extends BaseModel
 
     protected $casts = [
     ];
+
+    /*
+     * 담당이 이어지는 연결. 유효한 PT 이용권, 예정·진행 중 수업, 대기 신청 중 하나가 있어야 한다. 트레이너 코드로 등록했고 이용권이 없던
+     * 연결만 그것이 없어도 이어지는 것으로 본다 (담당이 바뀐 이용권, 대체 수업으로 생긴 연결은 끝난다). 코칭 메모 열람과 휴회 알림이 같이 쓴다
+     */
+    public function scopeWhereOngoing(Builder $query): void
+    {
+        $same = fn (QueryBuilder $sub, string $table) => $sub->selectRaw('1')->from($table)
+            ->whereColumn("{$table}.trainer_id", 'trainer_users.trainer_id')
+            ->whereColumn("{$table}.center_user_id", 'trainer_users.center_user_id');
+
+        $query->where(fn (Builder $ongoing) => $ongoing
+            ->where(fn (Builder $registered) => $registered->where('trainer_users.source', TrainerUserSource::CODE)
+                ->whereNotExists(fn (QueryBuilder $sub) => $same($sub, 'pt_tickets')->whereNull('pt_tickets.deleted_at')))
+            ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'pt_tickets')->whereNull('pt_tickets.deleted_at')->whereNull('refunded_at')
+                ->where('expired_on', '>=', today()->toDateString())
+                ->whereRaw("(select count(*) from lessons where lessons.pt_ticket_id = pt_tickets.id and (lessons.status != 'CANCELED' or lessons.is_late_canceled = 1)) < pt_tickets.lesson_count"))
+            ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'lessons')->whereIn('lessons.status', [LessonStatus::SCHEDULED, LessonStatus::IN_PROGRESS]))
+            ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'pt_bookings')->where('pt_bookings.status', 'PENDING')));
+    }
 
     /*
      * 트레이너 기준 UserStatus. EXPIRED, EXPIRING 은 대표 기준(CenterUser)과 같고 DORMANT 대신 NEW 를 본다

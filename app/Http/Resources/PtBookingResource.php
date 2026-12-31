@@ -62,6 +62,12 @@ class PtBookingResource extends JsonResource
                 'trainer_allows_reschedule' => (int) !$this->isRescheduleBlockedByTrainer(),
                 'is_start_passed' => (int) $this->hasScheduledStartPassed(),
                 'approval_deadline_at' => Carbon::parse($this->scheduled_started_at)->subMinutes(PtBooking::APPROVAL_DEADLINE_MINUTES)->format('Y-m-d H:i:s'),
+                // 신청 때 앱에서 한 결제의 상태 (환불 안내). 결제 없는 신청은 null
+                'payment' => $this->payment === null ? null : [
+                    'status' => $this->payment->status,
+                    'amount' => (int) $this->payment->amount,
+                    'refund_amount' => $this->payment->refund_amount === null ? null : (int) $this->payment->refund_amount,
+                ],
             ]),
             /*
              * 아래 회차, 회원은 트레이너 목록과 관리자 응답에 넣는다. 회원 경로는 카드와 예약 변경 화면이 트레이너만 써서, 위 판정이 이용권, 명부 행을 읽어도 넣지 않는다.

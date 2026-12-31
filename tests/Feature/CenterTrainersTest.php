@@ -1136,4 +1136,16 @@ class CenterTrainersTest extends BaseTestCase
 
         $this->assertEquals([230000, 3], [$row['single_pt_amount'], $row['single_pt_count']]);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_퇴사_처리한_소속을_삭제할_수_없다()
+    {
+        $resigned = $this->addCenterTrainer(Trainer::factory()->create(), $this->gangnam, CenterTrainerStatus::RESIGNED, 10);
+
+        $this->actingAs($this->admin, 'admin')->json('delete', '/api/admin/center-trainers', ['ids' => [$this->seolleungCenterTrainer->id, $resigned->id]])
+            ->assertStatus(403);
+
+        $this->assertDatabaseHas('center_trainers', ['id' => $resigned->id]);
+        $this->assertDatabaseHas('center_trainers', ['id' => $this->seolleungCenterTrainer->id]);
+    }
 }

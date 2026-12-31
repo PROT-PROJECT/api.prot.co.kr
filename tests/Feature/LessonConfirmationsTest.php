@@ -13,6 +13,7 @@ use App\Models\Owner;
 use App\Models\PtTicket;
 use App\Models\Trainer;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\BaseTestCase;
 
@@ -187,5 +188,34 @@ class LessonConfirmationsTest extends BaseTestCase
         $this->travel(2)->hours();
         $this->artisan('lessons:auto-confirm');
         $this->assertSame(LessonConfirmStatus::PENDING, $lesson->fresh()->member_confirm_status);
+    }
+
+    #[Test]
+    public function 정산을_마감한_수업은_트레이너가_복구할_수_없다()
+    {
+        $lesson = $this->createLesson();
+        $this->actingAs($this->trainer)->withHeader(Center::REQUEST_HEADER, $this->center->id);
+        $this->json('patch', "/api/trainer/lessons/{$lesson->id}/no-show")->assertStatus(200);
+        DB::table('settlement_items')->insert(['lesson_id' => $lesson->id, 'center_id' => $this->center->id, 'trainer_id' => $this->trainer->id, 'month' => '2026-05', 'price' => 1000, 'lesson_count' => 10, 'pay_rate' => 50, 'owner_id' => $this->owner->id, 'closed_at' => '2026-06-05 00:00:00']);
+
+        $this->json('get', '/api/trainer/lesson-confirmations')->assertStatus(200)->assertJsonPath('data.0.is_restorable', 0);
+        $this->json('patch', "/api/trainer/lessons/{$lesson->id}/restore", ['reason' => '사정'])->assertStatus(403)->assertJsonPath('message', '정산을 마감한 수업은 복구할 수 없습니다.');
+        $this->assertSame([1, 9], $this->counts());
+    }
+
+    #[Test]
+    public function 기한_후_취소는_노쇼_없이_차감하고_지난_예정_수업만_받는다()
+    {
+        $lesson = $this->createLesson();
+        $future = $this->createLesson(LessonStatus::SCHEDULED, 2);
+        $future->update(['scheduled_started_at' => '2026-05-21 14:00:00', 'scheduled_ended_at' => '2026-05-21 15:00:00']);
+        $this->actingAs($this->trainer)->withHeader(Center::REQUEST_HEADER, $this->center->id);
+
+        $this->json('patch', "/api/trainer/lessons/{$future->id}/late-cancel")->assertStatus(403);
+        $this->json('patch', "/api/trainer/lessons/{$lesson->id}/late-cancel")->assertStatus(200);
+
+        $this->assertDatabaseHas('lessons', ['id' => $lesson->id, 'status' => LessonStatus::CANCELED, 'is_late_canceled' => 1, 'is_no_show' => 0]);
+        $this->assertDatabaseHas('notifications', ['type' => 'LESSON_CANCELED', 'account_id' => $this->user->id]);
+        $this->assertSame(1, $this->ticket->fresh()->getDeductedCount());
     }
 }

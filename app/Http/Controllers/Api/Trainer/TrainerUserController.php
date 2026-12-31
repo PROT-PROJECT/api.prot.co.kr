@@ -39,6 +39,10 @@ class TrainerUserController extends ApiController
     {
         $trainerUser = $this->getManagedTrainerUserOrFail($centerUser);
 
+        if (!TrainerUser::query()->whereKey($trainerUser->id)->whereOngoing()->exists()) {
+            return $this->failed('담당이 끝난 회원의 메모는 고칠 수 없습니다.');
+        }
+
         $trainerUser->update([
             'coaching_memo' => $request->coaching_memo,
             'memo_updated_at' => now()->format('Y-m-d H:i:s'),

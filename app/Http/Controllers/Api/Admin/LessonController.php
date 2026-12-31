@@ -3,10 +3,14 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Enums\LessonStatus;
+use App\Enums\MessageType;
+use App\Enums\NotificationType;
 use App\Enums\PtBookingStatus;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\LessonRequest;
 use App\Http\Resources\LessonResource;
+use App\Models\CenterUser;
+use App\Models\Conversation;
 use App\Models\Lesson;
 use App\Models\PtBooking;
 use App\Models\PtTicket;
@@ -50,6 +54,8 @@ class LessonController extends ApiController
         $result = DB::transaction(function () use ($request, $lesson) {
             Trainer::withTrashed()->lockForUpdate()->findOrFail($lesson->trainer_id);
             $ptBooking = $lesson->pt_booking_id === null ? null : PtBooking::query()->lockForUpdate()->findOrFail($lesson->pt_booking_id);
+            // 완료로 바꾸면 수업 종료 카드가 대화를 연다. 수락과 같은 순서(트레이너, 신청, 명부 행, 이용권)로 잡는다
+            CenterUser::withTrashed()->whereKey($lesson->center_user_id)->lockForUpdate()->first();
             $ptTicket = PtTicket::withTrashed()->lockForUpdate()->findOrFail($lesson->pt_ticket_id);
             $lesson = Lesson::query()->lockForUpdate()->findOrFail($lesson->id);
             $isCanceledByUser = $ptBooking?->status === PtBookingStatus::CANCELED;
@@ -140,6 +146,12 @@ class LessonController extends ApiController
 
             $lesson->save();
 
+            // 수업 상태나 시작 시각이 바뀌면 기다리던 변경·취소 요청은 끝낸다 (예전 요청이 나중에 승인되지 않게)
+            if ($lesson->wasChanged(['status', 'scheduled_started_at'])) {
+                DB::table('lesson_requests')->where('lesson_id', $lesson->id)->where('status', 'PENDING')->where('type', '!=', 'RESTORE')
+                    ->update(['status' => 'REJECTED', 'reject_reason' => '수업이 바뀌어 요청이 종료됐어요.', 'decided_at' => now(), 'updated_at' => now()]);
+            }
+
             if ($isRevertedToScheduled) {
                 $lesson->journal()->delete();
             }
@@ -150,6 +162,19 @@ class LessonController extends ApiController
                 if ($isCanceledByUser && $ptBooking->pt_product_id !== null) {
                     $ptTicket->returnIfUnusedTrial();
                 }
+            }
+
+            // 회원 신청내역과 예약 상세는 신청의 시각을 보여 주므로 승인된 신청도 같이 옮긴다. 회원의 1회 변경(rescheduled_at)은 쓰지 않은 것으로 둔다
+            if ($ptBooking?->status === PtBookingStatus::ACCEPTED && $lesson->wasChanged(['scheduled_started_at', 'scheduled_ended_at'])) {
+                $ptBooking->update($lesson->only(['scheduled_started_at', 'scheduled_ended_at']));
+            }
+
+            if ($wasUnfinished && $lesson->status === LessonStatus::CANCELED) {
+                $lesson->notifyChanged(NotificationType::LESSON_CANCELED, $lesson->getScheduledLabel() . ((int) $lesson->is_late_canceled === 1 ? ' PT 수업이 취소되어 1회가 차감됐어요' : ' PT 수업이 취소됐어요'));
+            } elseif ($lesson->status === LessonStatus::SCHEDULED && $lesson->wasChanged('scheduled_started_at')) {
+                $lesson->notifyChanged(NotificationType::LESSON_RESCHEDULED, 'PT 수업 시간이 바뀌었어요 · ' . $lesson->getScheduledLabel());
+            } elseif ($lesson->status === LessonStatus::COMPLETED && $lesson->wasChanged('status')) {
+                Conversation::sendLessonNotice($lesson, MessageType::LESSON_ENDED);
             }
 
             return $lesson;

@@ -1066,4 +1066,39 @@ class WorkoutsTest extends BaseTestCase
         // 글자로 보내도 숫자로 내려간다
         $this->assertSame([$workout->id, $routineSet->id, $this->squat->id, 82.5, 7], [$workoutSet['workout_id'], $workoutSet['routine_set_id'], $workoutSet['exercise_id'], $workoutSet['weight'], $workoutSet['reps']]);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 자정을_넘긴_운동은_6시간까지_홈에_남아_끝낼_수_있다()
+    {
+        $workout = $this->createWorkout($this->routine, '2026-05-12 23:00:00');
+        $this->travelTo(Carbon::parse('2026-05-13 01:00:00'));
+        $this->leeJihoon->checkIns()->create(['center_id' => $this->gangnam->id, 'checked_in_at' => '2026-05-12 22:50:00', 'checked_in_on' => '2026-05-12']);
+
+        $this->actingAs($this->user)->json('get', '/api/workouts/today')
+            ->assertJsonPath('data.status', WorkoutStatus::IN_PROGRESS)
+            ->assertJsonPath('data.workout.id', $workout->id)
+            ->assertJsonPath('data.is_checked_in', 1);
+        $this->json('post', "/api/workouts/{$workout->id}/end")->assertStatus(200);
+        $this->assertNotNull($workout->fresh()->ended_at);
+        $this->assertSame('2026-05-13 01:00:00', (string) $this->leeJihoon->checkIns()->first()->checked_out_at);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 시작한_지_6시간이_지난_어제_운동은_진행_중으로_보지_않는다()
+    {
+        $this->createWorkout($this->routine, '2026-05-12 10:00:00');
+        $this->travelTo(Carbon::parse('2026-05-13 01:00:00'));
+
+        $this->actingAs($this->user)->json('get', '/api/workouts/today')->assertJsonPath('data.status', WorkoutStatus::BEFORE);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 자정을_넘겨_이어서_끝낸_운동은_오늘_끝낸_운동에_든다()
+    {
+        $this->travelTo(Carbon::parse('2026-05-13 01:00:00'));
+        $workout = Workout::factory()->create(['center_user_id' => $this->leeJihoon->id, 'started_at' => '2026-05-12 23:00:00', 'ended_at' => '2026-05-13 01:00:00']);
+
+        $this->assertSame($workout->id, Workout::findTodayLastEnded($this->leeJihoon)?->id);
+        $this->assertSame([$workout->id], Workout::getTodayEnded($this->leeJihoon)->modelKeys());
+    }
 }
