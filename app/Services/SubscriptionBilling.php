@@ -11,6 +11,7 @@ use App\Exceptions\TossPaymentException;
 use App\Jobs\CloseEndedCenter;
 use App\Jobs\DeleteTossBillingKey;
 use App\Jobs\ReassignCenterTrainers;
+use App\Models\Center;
 use App\Models\CenterContract;
 use App\Models\CenterSubscription;
 use App\Models\Notice;
@@ -206,6 +207,10 @@ class SubscriptionBilling
     {
         return DB::transaction(function () use ($subscription, $terms, $adminId) {
             $subscription = $this->lock($subscription->id);
+
+            // 지점을 확인한 뒤 잠금을 기다리는 사이 삭제됐으면, 삭제한 지점에 계약을 남기지 않고 없는 지점으로 답한다
+            Center::query()->sharedLock()->findOrFail($subscription->center_id);
+
             $rejectedMessage = $subscription->getContractRejectedMessage();
 
             if ($rejectedMessage !== null) {
@@ -245,7 +250,8 @@ class SubscriptionBilling
         return DB::transaction(function () use ($subscription, $contractId, $ownerId) {
             $subscription = $this->lock($subscription->id);
 
-            if ((int) $subscription->center()->value('owner_id') !== $ownerId) {
+            // 그사이 삭제한 지점은 내 지점이 아니다
+            if ((int) Center::query()->whereKey($subscription->center_id)->sharedLock()->value('owner_id') !== $ownerId) {
                 return CenterSubscription::NOT_MY_CENTER_MESSAGE;
             }
 
