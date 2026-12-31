@@ -237,8 +237,11 @@ class ConversationReportsTest extends BaseTestCase
 
         // 이의제기가 들어오면 다시 처리 전이 되고, 답은 처음 안내를 남긴 채 따로 적는다
         $report->refresh()->update(['appealed_at' => now()->format('Y-m-d H:i:s'), 'appeal_reason' => '다시 확인해 주세요.', 'handled_at' => null]);
-        $handle()->assertStatus(403)->assertJsonPath('message', ConversationReport::APPEAL_ANSWER_REQUIRED_MESSAGE);
-        $handle(['result_message' => '다시 확인했습니다.'])->assertStatus(200);
+        // 이의제기를 보지 못한 화면에서는 처리할 수 없다
+        $handle(['result_message' => '다시 확인했습니다.'])->assertStatus(403)->assertJsonPath('message', ConversationReport::UNSEEN_APPEAL_MESSAGE);
+        $seen = ['appealed_report_ids' => [$report->id]];
+        $handle($seen)->assertStatus(403)->assertJsonPath('message', ConversationReport::APPEAL_ANSWER_REQUIRED_MESSAGE);
+        $handle([...$seen, 'result_message' => '다시 확인했습니다.'])->assertStatus(200);
 
         $this->assertEquals(['확인하고 조치했습니다.', '다시 확인했습니다.'], [$report->fresh()->result_message, $report->fresh()->appeal_result_message]);
         $this->assertNotNull($report->fresh()->handled_at);

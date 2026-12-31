@@ -59,6 +59,9 @@ class ConversationRequest extends BaseFormRequest
         return [
             'last_report_id' => ['required', 'integer'],
             'result_message' => ['nullable', 'string', 'max:' . ConversationReport::RESULT_MAX_LENGTH],
+            // 화면에서 본 이의제기 (신고 번호)
+            'appealed_report_ids' => ['nullable', 'array'],
+            'appealed_report_ids.*' => ['integer'],
         ];
     }
 

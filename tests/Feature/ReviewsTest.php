@@ -154,6 +154,11 @@ class ReviewsTest extends BaseTestCase
     {
         $review = Review::factory()->create(['trainer_id' => $this->kimMinsu->id, 'center_id' => $this->gangnam->id, 'center_user_id' => $this->leeJihoon->id, 'is_private' => 1]);
 
+        // 목록 토글로 켜도 관리자 비공개가 된다
+        $this->actingAs($this->admin, 'admin')->json('patch', '/api/admin/update', ['model_url' => "/api/admin/reviews/{$review->id}", 'is_private' => 1])->assertStatus(200);
+        $this->assertSame(1, (int) $review->refresh()->hidden_by_admin);
+        $review->forceFill(['hidden_by_admin' => 0])->saveQuietly();
+
         $this->actingAs($this->admin, 'admin')->json('patch', "/api/admin/reviews/{$review->id}", ['hidden_by_admin' => 1])
             ->assertStatus(200)->assertJsonPath('data.hidden_by_admin', 1)->assertJsonPath('data.content', $review->content);
 
