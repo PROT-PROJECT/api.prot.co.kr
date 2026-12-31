@@ -99,14 +99,22 @@ class CenterController extends ApiController
 
     /** 지금 센터 체크인 QR 코드 다시 발급. 붙여 둔 QR 이 밖으로 퍼졌을 때 예전 QR 로는 체크인되지 않게 한다 (사용자 지시 11-30)
      */
-    // 트레이너 초대 기간을 오늘부터 다시 센다 (초대 문구를 복사할 때)
+    // 트레이너 초대 만료 시각 (예전 화면이 복사할 때 부른다). 기간은 늘리지 않는다
     public function renewTrainerInvite()
     {
         $center = $this->getCurrentCenterOrFail();
 
-        $center->update(['trainer_invite_expires_at' => now()->addDays(Center::TRAINER_INVITE_DAYS)]);
+        // 예전 화면이 초대 문구를 복사할 때 부른다. 기간은 늘리지 않고 지금 만료 시각만 알려 준다
+        return $this->success(['expires_at' => $center->getTrainerInviteExpiresAt()?->format('Y-m-d H:i:s')]);
+    }
 
-        return $this->success(['expires_at' => $center->trainer_invite_expires_at->format('Y-m-d H:i:s')]);
+    public function issueTrainerInviteCode()
+    {
+        $center = $this->getCurrentCenterOrFail();
+
+        $center->issueTrainerInviteCode();
+
+        return $this->success(['code' => $center->trainer_invite_code, 'expires_at' => $center->trainer_invite_expires_at->format('Y-m-d H:i:s')]);
     }
 
     public function reissueCheckInCode()

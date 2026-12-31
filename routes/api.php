@@ -404,6 +404,7 @@ Route::middleware(['owner', 'usable-center'])->prefix("/owner")->group(function 
     Route::patch("/center", [\App\Http\Controllers\Api\Owner\CenterController::class, "update"]);
     Route::patch("/center/check-in-code", [\App\Http\Controllers\Api\Owner\CenterController::class, "reissueCheckInCode"]);
     Route::post("/center/trainer-invite", [\App\Http\Controllers\Api\Owner\CenterController::class, "renewTrainerInvite"]);
+    Route::post("/center/trainer-invite-code", [\App\Http\Controllers\Api\Owner\CenterController::class, "issueTrainerInviteCode"]);
     Route::get("/center/app-stats", [\App\Http\Controllers\Api\Owner\CenterAppStatController::class, "show"]);
     Route::patch("/center/toss-key", [\App\Http\Controllers\Api\Owner\TossKeyController::class, "update"]);
     Route::delete("/center/toss-key", [\App\Http\Controllers\Api\Owner\TossKeyController::class, "destroy"]);

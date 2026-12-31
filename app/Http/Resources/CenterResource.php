@@ -38,6 +38,8 @@ class CenterResource extends JsonResource
             'logo_img' => $this->logoImg()->useMedia(),
             'photo_imgs' => $this->photoImgs()->useMedia(),
             'code' => $this->when($isOwnerOrAdmin, $this->code),
+            'trainer_invite_code' => $this->when($isOwnerOrAdmin, $this->trainer_invite_code),
+            'trainer_invite_expires_at' => $this->when($isOwnerOrAdmin, fn () => $this->trainer_invite_expires_at?->format('Y-m-d H:i:s')),
             'business_number' => $this->when($isOwnerOrAdmin, $this->business_number),
             'beacon_uuid' => $this->when($isBeaconShown, $this->beacon_uuid),
             'beacon_major' => $this->when($isBeaconShown, $this->beacon_major),

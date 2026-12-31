@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Support\Carbon;
 use App\Enums\CenterHourType;
 use App\Enums\PtCancelPolicy;
 use App\Traits\CreatesWithUniqueCode;
@@ -45,15 +46,45 @@ class Center extends BaseModel implements HasMedia
 
     const BOOKING_CANCEL_HOURS_OPTIONS = [1, 2, 3, 6, 12, 24, 48];
 
-    // 트레이너 초대(헬스장 코드로 소속 요청)를 받는 기간(일). 대표가 초대 문구를 복사할 때마다 다시 시작한다
+    // 트레이너 초대 코드의 유효 기간(일). 발급할 때 시작하고, 복사하거나 다시 공유해도 늘지 않는다
     const TRAINER_INVITE_DAYS = 7;
 
-    const TRAINER_INVITE_EXPIRED_MESSAGE = '초대 코드가 만료됐어요. 센터 관리자에게 새 코드를 요청해 주세요.';
+    const TRAINER_INVITE_EXPIRED_MESSAGE = '초대 코드가 만료됐어요. 헬스장 대표에게 새 코드를 요청해 주세요.';
+
+    /** 초대 코드의 만료 시각. 발급한 적이 없는 센터는 만든 날부터 센다 */
+    public function getTrainerInviteExpiresAt(): ?Carbon
+    {
+        return $this->trainer_invite_expires_at ?? $this->created_at?->copy()->addDays(self::TRAINER_INVITE_DAYS);
+    }
+
+    // 트레이너가 넣은 초대 코드의 센터. 초대 코드를 발급하기 전의 센터는 헬스장 코드로 받는다
+    public static function findByTrainerInviteCode(string $code): ?self
+    {
+        return static::query()->where('trainer_invite_code', $code)->first()
+            ?? static::query()->whereNull('trainer_invite_code')->where('code', $code)->first();
+    }
+
+    // 새 코드를 발급해 더는 받지 않는 코드인지 (만료 안내를 보낸다)
+    public static function isReplacedTrainerInviteCode(string $code): bool
+    {
+        return static::query()->where('trainer_invite_previous_code', $code)
+            ->orWhere(fn ($query) => $query->whereNotNull('trainer_invite_code')->where('code', $code))
+            ->exists();
+    }
+
+    /** 새 초대 코드를 발급한다. 이전 코드는 바로 만료된다 */
+    public function issueTrainerInviteCode(): void
+    {
+        $this->update([
+            'trainer_invite_previous_code' => $this->trainer_invite_code,
+            'trainer_invite_code' => static::generateCode(),
+            'trainer_invite_expires_at' => now()->addDays(self::TRAINER_INVITE_DAYS),
+        ]);
+    }
 
     public function isTrainerInviteExpired(): bool
     {
-        // 값이 없으면 센터를 만든 날부터 센다 (새 센터)
-        $expiresAt = $this->trainer_invite_expires_at ?? $this->created_at?->copy()->addDays(self::TRAINER_INVITE_DAYS);
+        $expiresAt = $this->getTrainerInviteExpiresAt();
 
         return $expiresAt !== null && $expiresAt->isPast();
     }
@@ -143,7 +174,8 @@ class Center extends BaseModel implements HasMedia
 
     public static function generateCode(): string
     {
-        return StringUtils::uniqueCode(fn (string $code) => static::withTrashed()->where('code', $code)->exists());
+        // 헬스장 코드와 초대 코드는 서로 겹치지 않는다 (트레이너가 넣은 값이 한 센터만 가리키게)
+        return StringUtils::uniqueCode(fn (string $code) => static::withTrashed()->where(fn ($query) => $query->where('code', $code)->orWhere('trainer_invite_code', $code))->exists());
     }
 
     public static function generateCheckInCode(): string

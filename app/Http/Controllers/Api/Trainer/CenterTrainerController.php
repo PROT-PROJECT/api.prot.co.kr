@@ -41,10 +41,11 @@ class CenterTrainerController extends ApiController
     {
         $isAgreed = $request->boolean('agrees.third_party');
 
-        $center = Center::query()->where('code', StringUtils::normalizeCode($request->code))->first();
+        $code = StringUtils::normalizeCode($request->code);
+        $center = Center::findByTrainerInviteCode($code);
 
         if (!$center) {
-            return $this->failed('헬스장 코드를 다시 확인해주세요.');
+            return $this->failed(Center::isReplacedTrainerInviteCode($code) ? Center::TRAINER_INVITE_EXPIRED_MESSAGE : '헬스장 코드를 다시 확인해주세요.');
         }
 
         if ($request->filled('center_id') && $center->id !== (int) $request->center_id) {
