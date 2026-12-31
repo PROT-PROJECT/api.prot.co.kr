@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\CenterTrainerStatus;
 use App\Enums\LessonStatus;
 use App\Enums\NotificationType;
 use App\Enums\PtBookingStatus;
@@ -384,7 +385,7 @@ class MembershipPause extends BaseModel
         // 담당 트레이너에게도 알린다. 신청 없이 직접 등록한 수업은 여기서 처음 알게 된다
         // 기간 없는 PT 는 items 에 없어 취소한 수업의 트레이너를 더한다
         Notifier::send(
-            $this->getTrainers($items)->concat($lessons->pluck('trainer'))->filter()->unique('id'),
+            $this->getTrainers($items)->concat($lessons->pluck('trainer'))->concat($this->getAssignedTrainers())->filter()->unique('id'),
             NotificationType::MEMBER_PAUSED,
             '회원 휴회',
             "{$centerUser->name} 회원 휴회 {$this->started_on} ~ {$this->ended_on}" . ($lessons->count() > 0 ? ", 수업 {$lessons->count()}건 취소" : ''),
@@ -495,7 +496,17 @@ class MembershipPause extends BaseModel
     {
         return $this->getTrainers($items)
             ->concat(Trainer::query()->whereIn('id', collect($this->cancellations)->pluck('trainer_id')->filter())->get())
+            ->concat($this->getAssignedTrainers())
             ->unique('id');
+    }
+
+    // 지금 이 회원을 담당하는, 이 센터에서 일하는 트레이너 모두 (PT 를 멈출 것이 없어도 휴회를 알린다)
+    public function getAssignedTrainers(): Collection
+    {
+        $ids = TrainerUser::query()->whereOngoing()->where('center_user_id', $this->center_user_id)->pluck('trainer_id')
+            ->intersect(CenterTrainer::query()->where('center_id', $this->centerUser->center_id)->where('status', '!=', CenterTrainerStatus::RESIGNED)->pluck('trainer_id'));
+
+        return Trainer::query()->whereIn('id', $ids)->get();
     }
 
     // 예정 기간을 다 쓰고 끝난 휴회. 조기 해제는 release 가 알린다

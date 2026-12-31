@@ -1035,9 +1035,9 @@ class NotificationsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 알림_종류_44개는_모두_분류와_설정_항목과_목록_저장이_정해져_있다()
+    public function 알림_종류_48개는_모두_분류와_설정_항목과_목록_저장이_정해져_있다()
     {
-        $this->assertCount(44, NotificationType::getValues());
+        $this->assertCount(48, NotificationType::getValues());
 
         foreach (NotificationType::getValues() as $type) {
             $category = NotificationType::getCategory($type);
@@ -1350,7 +1350,7 @@ class NotificationsTest extends BaseTestCase
     public function 대표_알림은_모두_누르면_열_주소가_있다()
     {
         $types = array_filter(NotificationType::getValues(), fn (string $type) => str_starts_with($type, 'OWNER_'));
-        $this->assertCount(9, $types);
+        $this->assertCount(11, $types);
 
         foreach ($types as $type) {
             $this->assertStringStartsWith('/owner/', (string) NotificationType::getUrl($type, '', null, null, null), $type);

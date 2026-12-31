@@ -26,6 +26,25 @@ class TrainerUser extends BaseModel
     ];
 
     /*
+     * 담당이 이어지는 연결. 이 트레이너와 PT 이용권이 있었는데 모두 끝났고 남은 예정 수업, 대기 신청도 없으면 담당이 끝난 것이다
+     * (이용권 없이 담당 회원으로만 등록한 연결은 이어지는 것으로 본다). 코칭 메모 열람과 휴회 알림이 같이 쓴다
+     */
+    public function scopeWhereOngoing(Builder $query): void
+    {
+        $same = fn (QueryBuilder $sub, string $table) => $sub->selectRaw('1')->from($table)
+            ->whereColumn("{$table}.trainer_id", 'trainer_users.trainer_id')
+            ->whereColumn("{$table}.center_user_id", 'trainer_users.center_user_id');
+
+        $query->where(fn (Builder $ongoing) => $ongoing
+            ->whereNotExists(fn (QueryBuilder $sub) => $same($sub, 'pt_tickets')->whereNull('pt_tickets.deleted_at'))
+            ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'pt_tickets')->whereNull('pt_tickets.deleted_at')->whereNull('refunded_at')
+                ->where('expired_on', '>=', today()->toDateString())
+                ->whereRaw("(select count(*) from lessons where lessons.pt_ticket_id = pt_tickets.id and (lessons.status != 'CANCELED' or lessons.is_late_canceled = 1)) < pt_tickets.lesson_count"))
+            ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'lessons')->whereIn('lessons.status', [LessonStatus::SCHEDULED, LessonStatus::IN_PROGRESS]))
+            ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'pt_bookings')->where('pt_bookings.status', 'PENDING')));
+    }
+
+    /*
      * 트레이너 기준 UserStatus. EXPIRED, EXPIRING 은 대표 기준(CenterUser)과 같고 DORMANT 대신 NEW 를 본다
      *   NEW: 이어진 날이 오늘 - 7일 이후이고 그 트레이너와 이 회원의 COMPLETED 수업이 없다
      */
