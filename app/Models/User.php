@@ -150,7 +150,7 @@ class User extends Authenticatable implements HasMedia, JWTSubject
     public function eraseGrowth(): void
     {
         $this->xpHistories()->delete();
-        $this->forceFill(['xp' => 0, 'attendance_count' => 0, 'representative_title' => null])->saveQuietly();
+        $this->forceFill(['xp' => 0, 'attendance_count' => 0, 'representative_title' => null, 'kept_title' => null])->saveQuietly();
     }
 
     public function centerUsers()
