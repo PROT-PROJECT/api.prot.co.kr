@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Requests\AdminRequest;
 use App\Http\Resources\AdminResource;
+use App\Models\AdminActivityLog;
 use App\Utils\LoginThrottle;
 
 // 관리자 본인의 로그인과 내 정보. 대표 로그인(Owner\AuthController::signIn)과 같은 LoginThrottle 로 실패를 세고 admin 가드에 로그인한다
@@ -18,6 +19,8 @@ class AdminController extends ApiController
         if ($loginResult->isFailed()) {
             return $this->failed($loginResult->getMessage());
         }
+
+        AdminActivityLog::recordSignIn(auth('admin')->id());
 
         return $this->success([
             "token" => $loginResult->getData(),
