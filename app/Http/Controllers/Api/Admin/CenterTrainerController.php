@@ -74,19 +74,32 @@ class CenterTrainerController extends ApiController
     // 지운 행마다 트레이너의 지금 센터를 다시 정한다. 여러 요청이 계정 행을 같은 순서로 잡게 트레이너 순으로 지운다
     public function destroy(CenterTrainerRequest $request)
     {
-        DB::transaction(function () use ($request) {
-            CenterTrainer::query()
+        $rejectedMessage = DB::transaction(function () use ($request) {
+            $centerTrainers = CenterTrainer::query()
                 ->whereIn('id', $request->ids)
                 ->orderBy('trainer_id')
                 ->orderBy('id')
-                ->get()
-                ->each(function (CenterTrainer $centerTrainer) {
-                    $trainer = $this->lockTrainer($centerTrainer);
+                ->get();
+            $trainers = $centerTrainers->unique('trainer_id')->mapWithKeys(fn (CenterTrainer $centerTrainer) => [$centerTrainer->trainer_id => $this->lockTrainer($centerTrainer)]);
 
-                    $centerTrainer->delete();
-                    CenterTrainer::reassignCurrentCenter($trainer);
-                });
+            // 퇴사 기록을 지우면 트레이너가 가입 코드로 다시 소속될 수 있어 남긴다. 퇴사 처리와 겹치지 않게 계정 행을 잡은 뒤 잠금 읽기로 본다
+            $hasResigned = CenterTrainer::query()->whereKey($centerTrainers->modelKeys())->where('status', CenterTrainerStatus::RESIGNED)->lockForUpdate()->first() !== null;
+
+            if ($hasResigned) {
+                return '퇴사 처리한 소속은 삭제할 수 없습니다. 다시 근무하게 하려면 상태를 바꿔주세요.';
+            }
+
+            $centerTrainers->each(function (CenterTrainer $centerTrainer) use ($trainers) {
+                $centerTrainer->delete();
+                CenterTrainer::reassignCurrentCenter($trainers[$centerTrainer->trainer_id]);
+            });
+
+            return null;
         });
+
+        if ($rejectedMessage) {
+            return $this->failed($rejectedMessage);
+        }
 
         return $this->success();
     }

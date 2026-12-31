@@ -10,6 +10,7 @@ use App\Models\CenterUser;
 use App\Models\Routine;
 use App\Models\RoutineSet;
 use App\Models\Workout;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /*
@@ -121,7 +122,9 @@ class WorkoutController extends ApiController
                 'has_types' => (int) ($workout->types !== null),
                 'started_at' => $workout->started_at,
             ]),
-            'is_checked_in' => (int) $centerUser->hasCheckedInToday(),
+            // 자정을 넘겨 운동 중이면 시작한 날의 출석으로 본다. 앱이 같은 방문을 새 출석으로 또 남기지 않게 한다
+            'is_checked_in' => (int) ($centerUser->hasCheckedInToday() || ($todayInProgressWorkout !== null
+                && $centerUser->checkIns()->where('checked_in_on', Carbon::parse($todayInProgressWorkout->started_at)->toDateString())->exists())),
         ]);
     }
 

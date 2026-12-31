@@ -986,4 +986,27 @@ class PtBookingPaymentsTest extends BaseTestCase
             ->assertJsonPath('data.card_approval_number', null)
             ->assertJsonPath('data.bank_name', null);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 결제_취소가_실패하면_결제에_남기고_다시_성공하면_비운다()
+    {
+        $ptBooking = $this->createPaidBooking();
+        $cancelStatus = 400;
+        Http::fake(['api.tosspayments.com/v1/payments/*/cancel' => function () use (&$cancelStatus) {
+            return Http::response($cancelStatus === 200 ? ['status' => 'CANCELED'] : ['code' => 'PROVIDER_ERROR', 'message' => '잠시 뒤 다시 해주세요.'], $cancelStatus);
+        }]);
+
+        $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/pt-bookings/{$ptBooking->id}/reject")->assertStatus(403);
+        $payment = Payment::query()->sole();
+        $this->assertSame([PaymentStatus::PAID, '잠시 뒤 다시 해주세요.'], [$payment->status, $payment->refund_failure]);
+        $this->assertNotNull($payment->refund_failed_at);
+        $this->actingAs($this->user)->json('get', "/api/pt-bookings/{$ptBooking->id}")
+            ->assertJsonPath('data.payment', ['status' => PaymentStatus::PAID, 'amount' => 60000, 'refund_amount' => null]);
+
+        $cancelStatus = 200;
+        $this->actingAs($this->user)->json('patch', "/api/pt-bookings/{$ptBooking->id}/cancel")
+            ->assertStatus(200)
+            ->assertJsonPath('data.payment', ['status' => PaymentStatus::REFUNDED, 'amount' => 60000, 'refund_amount' => 60000]);
+        $this->assertNull($payment->refresh()->refund_failed_at);
+    }
 }
