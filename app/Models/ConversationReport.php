@@ -24,6 +24,8 @@ class ConversationReport extends BaseModel
 
     const APPEAL_ANSWER_REQUIRED_MESSAGE = '이의제기가 있는 신고는 안내 내용을 적어 주세요.';
 
+    const UNSEEN_APPEAL_MESSAGE = '그사이 이의제기가 들어왔습니다. 새로고침한 뒤 확인해 주세요.';
+
     const RESULT_MAX_LENGTH = 1000;
 
     // 결과를 알린 뒤 이의제기를 받는 날 수
@@ -34,9 +36,9 @@ class ConversationReport extends BaseModel
     const RESULT_NOTIFICATION_MESSAGE = '신고하신 내용의 처리 결과를 확인해 주세요.';
 
     // 처리 전인 신고를 $lastId 까지 처리하고, 안내 내용이 있으면 신고한 사람에게 알린다. 거절하면 그 이유를 돌려준다
-    public static function handleUpTo(Conversation $conversation, int $lastId, ?string $message): ?string
+    public static function handleUpTo(Conversation $conversation, int $lastId, ?string $message, array $seenAppealIds = []): ?string
     {
-        return DB::transaction(function () use ($conversation, $lastId, $message) {
+        return DB::transaction(function () use ($conversation, $lastId, $message, $seenAppealIds) {
             // 그사이 담당자가 바뀌었을 수 있어 대화 행을 먼저 잠그고 다시 본다
             if (Conversation::query()->whereKey($conversation->id)->lockForUpdate()->value('assigned_admin_id') !== auth()->id()) {
                 return Admin::NOT_ASSIGNED_HANDLE_MESSAGE;
@@ -46,6 +48,11 @@ class ConversationReport extends BaseModel
 
             if ($reports->isEmpty()) {
                 return self::NOTHING_TO_HANDLE_MESSAGE;
+            }
+
+            // 화면을 연 뒤에 들어온 이의제기는 읽지 않은 채 종결하지 않는다
+            if ($reports->contains(fn (self $report) => $report->appealed_at !== null && !in_array($report->id, $seenAppealIds))) {
+                return self::UNSEEN_APPEAL_MESSAGE;
             }
 
             if ($message === null && $reports->contains(fn (self $report) => $report->appealed_at !== null)) {
