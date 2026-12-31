@@ -10,6 +10,7 @@ use App\Models\CenterUser;
 use App\Models\CheckIn;
 use App\Models\LocationUsage;
 use App\Models\Trainer;
+use App\Models\User;
 use Carbon\Carbon;
 use Database\Seeders\TestSeeder;
 use Illuminate\Console\Scheduling\Event;
@@ -93,6 +94,52 @@ class LocationUsagesTest extends BaseTestCase
         $this->assertNull($checkIn->fresh()->beacon_minor);
         $this->assertNull($checkIn->fresh()->beacon_rssi);
         $this->assertSame('2027-01-04 09:00:00', (string) $checkIn->fresh()->checked_in_at);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 철회는_본인_기록만_지우고_다른_계정의_기록은_남긴다()
+    {
+        $this->user->update(['location_agreed_at' => '2027-01-01 10:00:00']);
+        $other = User::factory()->create(['location_agreed_at' => '2027-01-01 10:00:00']);
+        $myCheckIns = [
+            $this->beaconCheckIn(['user_id' => $this->user->id]),
+            // 지점 제공 동의를 철회해 연결이 끊긴 명부의 출석
+            $this->beaconCheckIn(['user_id' => null, 'withdrawn_user_id' => $this->user->id, 'center_id' => Center::factory()->create()->id]),
+        ];
+        $otherCheckIn = $this->beaconCheckIn(['user_id' => $other->id]);
+        // 번호가 같은 트레이너의 기록과 다른 회원의 기록
+        foreach ([['user', $this->user->id], ['user', $other->id], ['trainer', $this->user->id]] as [$type, $id]) {
+            LocationUsage::query()->forceCreate(['account_type' => $type, 'account_id' => $id, 'type' => LocationUsageType::NEARBY_CENTERS]);
+        }
+
+        $this->actingAs($this->user)->json('delete', '/api/users/me/location-agreement')->assertStatus(200);
+
+        $this->assertEquals(
+            [['user', $other->id], ['trainer', $this->user->id]],
+            LocationUsage::query()->orderBy('id')->get()->map(fn (LocationUsage $usage) => [$usage->account_type, $usage->account_id])->all(),
+        );
+        foreach ($myCheckIns as $checkIn) {
+            $this->assertNull($checkIn->fresh()->beacon_minor);
+        }
+        $this->assertEquals(1, $otherCheckIn->fresh()->beacon_minor);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 동의가_없으면_잠근_뒤에도_이용_사실과_비콘_값을_남기지_않는다()
+    {
+        $centerUser = CenterUser::factory()->create(['center_id' => $this->center->id, 'user_id' => $this->user->id]);
+
+        $this->actingAs($this->user);
+        $this->assertFalse(LocationUsage::record(LocationUsageType::NEARBY_CENTERS, TestSeeder::GANGNAM_STATION_LATITUDE));
+        $this->assertNull($centerUser->checkIn(CheckInMethod::BEACON, 1, -60));
+        $this->assertSame(0, LocationUsage::query()->count() + CheckIn::query()->count());
+    }
+
+    private function beaconCheckIn(array $centerUser): CheckIn
+    {
+        $centerUser = CenterUser::factory()->create(['center_id' => $this->center->id, ...$centerUser]);
+
+        return CheckIn::query()->create(['center_id' => $centerUser->center_id, 'center_user_id' => $centerUser->id, 'method' => CheckInMethod::BEACON, 'beacon_minor' => 1, 'beacon_rssi' => -60, 'checked_in_at' => '2027-01-04 09:00:00', 'checked_in_on' => '2027-01-04']);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

@@ -85,7 +85,10 @@ class CheckInController extends ApiController
         );
 
         if (!$checkIn) {
-            return $this->failed(CheckIn::ALREADY_CHECKED_IN_MESSAGE);
+            // 체크인을 만드는 사이 동의를 철회했으면 그 안내를 한다
+            $isWithdrawn = $isBeaconCheckIn && auth()->user()->refresh()->location_agreed_at === null;
+
+            return $this->failed($isWithdrawn ? CheckIn::LOCATION_AGREEMENT_REQUIRED_MESSAGE : CheckIn::ALREADY_CHECKED_IN_MESSAGE);
         }
 
         return $this->success(CheckInResource::make($checkIn));
