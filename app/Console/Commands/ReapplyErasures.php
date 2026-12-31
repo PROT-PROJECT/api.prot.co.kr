@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Owner;
 use App\Models\Trainer;
 use App\Models\User;
 use App\Services\ErasureLedger;
@@ -23,9 +24,9 @@ class ReapplyErasures extends Command
         if ($this->option('record')) {
             $failedCount = 0;
 
-            foreach ([User::class, Trainer::class] as $accountClass) {
+            foreach ([User::class, Trainer::class, Owner::class] as $accountClass) {
                 $accountClass::onlyTrashed()->whereNotNull('personal_info_erased_at')
-                    ->eachById(function (User|Trainer $account) use (&$failedCount) {
+                    ->eachById(function (User|Trainer|Owner $account) use (&$failedCount) {
                         $failedCount += ErasureLedger::record($account, (string) $account->personal_info_erased_at) ? 0 : 1;
                     });
             }
