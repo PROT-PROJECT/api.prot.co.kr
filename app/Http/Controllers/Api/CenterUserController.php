@@ -45,6 +45,10 @@ class CenterUserController extends ApiController
                 ->first();
 
             if (!$centerUser) {
+                if (!$center->canRegisterMembers()) {
+                    throw new HttpResponseException($this->failed(Center::MEMBER_PROCESSING_AGREEMENT_MESSAGE));
+                }
+
                 if (!$request->boolean('agrees.third_party')) {
                     throw new HttpResponseException($this->failed(self::THIRD_PARTY_AGREEMENT_REQUIRED_MESSAGE));
                 }

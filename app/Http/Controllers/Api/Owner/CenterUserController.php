@@ -111,8 +111,14 @@ class CenterUserController extends ApiController
 
             CenterUser::lockSameContact($center->id, $request->contact);
 
-            if (!Center::query()->whereKey($center->id)->lockForUpdate()->first()) {
+            $locked = Center::query()->whereKey($center->id)->lockForUpdate()->first();
+
+            if (!$locked) {
                 return Center::NOT_SELECTED_MESSAGE;
+            }
+
+            if (!$locked->canRegisterMembers()) {
+                return Center::PROCESSING_AGREEMENT_MESSAGE;
             }
 
             if (CenterUser::findSameContactLocked($center->id, $request->contact)->isNotEmpty()) {
