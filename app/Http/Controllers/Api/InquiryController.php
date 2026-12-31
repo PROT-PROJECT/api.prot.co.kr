@@ -27,7 +27,7 @@ class InquiryController extends ApiController
     public function centers(InquiryRequest $request)
     {
         $user = auth()->user();
-        [$latitude, $longitude] = $request->getLocation();
+        [$latitude, $longitude] = LocationUsage::isRefused() ? [null, null] : $request->getLocation();
         LocationUsage::record(LocationUsageType::CENTER_DISTANCES, $latitude);
         $linkedQuery = fn (Builder $centerUserQuery) => $centerUserQuery->where('user_id', $user->id);
         // 화면이 보낸 센터, 보내지 않았으면 저장된 지금 센터 (00 공통 규칙 지금 센터)

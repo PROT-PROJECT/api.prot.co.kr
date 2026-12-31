@@ -148,6 +148,7 @@ Route::middleware(['user', 'record-app-usage'])->group(function () {
     Route::delete("/users", [\App\Http\Controllers\Api\UserController::class, "destroy"]);
     Route::patch("/users/me", [\App\Http\Controllers\Api\UserController::class, "update"]);
     Route::post("/users/me/location-agreement", [\App\Http\Controllers\Api\UserController::class, "agreeLocation"]);
+    Route::delete("/users/me/location-agreement", [\App\Http\Controllers\Api\UserController::class, "withdrawLocation"]);
     Route::get("/mypage", [\App\Http\Controllers\Api\MypageController::class, "show"]);
     Route::get("/growth", [\App\Http\Controllers\Api\GrowthController::class, "show"]);
     Route::patch("/growth/representative-title", [\App\Http\Controllers\Api\GrowthController::class, "updateRepresentativeTitle"]);
@@ -256,6 +257,7 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
     Route::get("/trainers/me", [\App\Http\Controllers\Api\Trainer\TrainerController::class, "show"]);
     Route::get("/consent-records", [\App\Http\Controllers\Api\ConsentRecordController::class, "index"]);
     Route::post("/trainers/me/location-agreement", [\App\Http\Controllers\Api\Trainer\TrainerController::class, "agreeLocation"]);
+    Route::delete("/trainers/me/location-agreement", [\App\Http\Controllers\Api\Trainer\TrainerController::class, "withdrawLocation"]);
     Route::delete("/trainers", [\App\Http\Controllers\Api\Trainer\TrainerController::class, "destroy"]);
 
     Route::get("/home", [\App\Http\Controllers\Api\Trainer\HomeController::class, "index"]);

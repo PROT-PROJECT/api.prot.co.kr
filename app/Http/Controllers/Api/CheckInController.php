@@ -55,6 +55,11 @@ class CheckInController extends ApiController
             return $this->failed('지금 헬스장의 체크인 QR 코드가 아닙니다.');
         }
 
+        // 비콘 감지는 위치 이용이라 동의하지 않았거나 철회한 회원의 감지 값은 받지 않는다. QR 출석은 그대로 된다
+        if ($method === CheckInMethod::BEACON && auth()->user()->location_agreed_at === null) {
+            return $this->failed(CheckIn::LOCATION_AGREEMENT_REQUIRED_MESSAGE);
+        }
+
         $beaconRejectedMessage = $method === CheckInMethod::BEACON
             ? $centerUser->center->getBeaconRejectedMessage($request->beacon_uuid, $request->filled('beacon_major') ? (int) $request->beacon_major : null)
             : null;

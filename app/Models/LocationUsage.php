@@ -36,6 +36,14 @@ class LocationUsage extends BaseModel
         $locationUsage->save();
     }
 
+    // 위치 동의를 하지 않았거나 철회한 회원, 트레이너가 보낸 기기 위치는 쓰지 않는다. 로그인하지 않은 요청은 계정이 없어 해당하지 않는다
+    public static function isRefused(): bool
+    {
+        $account = AuthUtils::getAccount();
+
+        return ($account instanceof User || $account instanceof Trainer) && $account->location_agreed_at === null;
+    }
+
     // model:prune 이 매일 지운다 (Kernel 스케줄)
     public function prunable(): Builder
     {

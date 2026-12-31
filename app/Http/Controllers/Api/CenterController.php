@@ -18,6 +18,10 @@ class CenterController extends ApiController
     {
         [$latitude, $longitude] = $request->getLocation();
 
+        if ($request->boolean('is_device_location') && LocationUsage::isRefused()) {
+            [$latitude, $longitude] = [null, null];
+        }
+
         // 길찾기 지도는 고른 센터의 좌표로 주변 센터를 찾는다. 사람의 위치일 때만 이용 사실을 남긴다
         if ($request->boolean('is_device_location')) {
             LocationUsage::record(LocationUsageType::NEARBY_CENTERS, $latitude);
