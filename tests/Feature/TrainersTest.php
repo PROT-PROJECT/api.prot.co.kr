@@ -308,10 +308,10 @@ class TrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_선택한_헬스장이_없으면_트레이너_목록을_조회할_수_없다()
     {
-        // 지금 센터 명부 행이 없으면 등록한 트레이너를 볼 수 없다. 전체 탐색은 지금 센터만 있으면 된다
+        // 지금 센터 명부 행이 없으면 등록한 트레이너도 전체 목록도 볼 수 없다
         $this->leeJihoon->delete();
         $this->getTrainers(['is_mine' => 1])->assertStatus(403)->assertJsonPath('message', '선택한 헬스장이 없습니다.');
-        $this->getTrainers()->assertStatus(200);
+        $this->getTrainers()->assertStatus(403)->assertJsonPath('message', '선택한 헬스장이 없습니다.');
 
         $this->user->update(['center_id' => null]);
         $this->getTrainers()->assertStatus(403)->assertJsonPath('message', '선택한 헬스장이 없습니다.');
@@ -423,10 +423,11 @@ class TrainersTest extends BaseTestCase
         $this->link($this->noSumin);
         $this->getTrainer($this->noSumin)->assertStatus(200)->assertJsonPath('data.name', '노수민');
 
-        // 명부 행이 없어도 지금 센터 활동중 트레이너는 본다 (트레이너 목록과 같은 기준). 이어진 휴직 트레이너는 명부 행으로 찾아서 보이지 않는다
+        // 명부 행이 없으면 지금 센터 트레이너도 볼 수 없다 (트레이너 목록과 같은 기준)
         $this->leeJihoon->delete();
-        $this->getTrainer($this->kimMinsu)->assertStatus(200);
-        $this->getTrainer($this->noSumin)->assertStatus(403)->assertJsonPath('message', '이 헬스장의 트레이너가 아닙니다.');
+        foreach ([$this->kimMinsu, $this->noSumin] as $trainer) {
+            $this->getTrainer($trainer)->assertStatus(403)->assertJsonPath('message', '선택한 헬스장이 없습니다.');
+        }
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -531,5 +532,23 @@ class TrainersTest extends BaseTestCase
         $this->actingAs($this->user)->json('get', '/api/trainer/profile')
             ->assertStatus(401)
             ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 명부에서_지워진_회원은_그_헬스장의_트레이너_목록과_프로필과_리뷰를_볼_수_없다()
+    {
+        $uris = ['/api/trainers', "/api/trainers/{$this->kimMinsu->id}", "/api/trainers/{$this->kimMinsu->id}/reviews"];
+
+        foreach ($uris as $uri) {
+            $this->actingAs($this->user)->json('get', $uri)->assertStatus(200);
+        }
+
+        $this->leeJihoon->delete();
+
+        foreach ($uris as $uri) {
+            $this->actingAs($this->user)->json('get', $uri)
+                ->assertStatus(403)
+                ->assertJsonPath('message', Center::NOT_SELECTED_MESSAGE);
+        }
     }
 }
