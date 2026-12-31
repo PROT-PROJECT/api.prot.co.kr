@@ -11,6 +11,7 @@ use RuntimeException;
 
 /*
  * 문자 발송. 네이버 클라우드 SENS SMS API v2 로 보낸다 (정해야할것 00-11). 휴대폰 인증번호와 대표 웹 일괄 연동 요청(앱 설치 안내)이 쓴다.
+ * SENS 가 끝나서 업체를 바꿀 때는 .env 에 SMS_PROVIDER=solapi 와 SOLAPI_API_KEY, SOLAPI_API_SECRET, SOLAPI_FROM 을 넣는다 (기본은 sens).
  * 인증키, 서비스 아이디, 발신번호는 .env 의 NCP_ACCESS_KEY, NCP_SECRET_KEY, NCP_SENS_SERVICE_ID, NCP_SENS_FROM 이다. 발신번호는 SENS 콘솔에 등록한 번호만 쓸 수 있다.
  * 운영서버는 모든 번호에 보낸다. 로컬과 개발서버는 설정이 있어도 보내지 않고 기록만 남긴다 (개발서버 시드 번호는 실제 번호가 아니다, 사용자 지시 12-10).
  *   시험 번호(SMS_TEST_CONTACTS)만은 로컬과 개발서버에서도 보낸다 (사용자 지시 12-29).
@@ -21,6 +22,8 @@ use RuntimeException;
 class Sms
 {
     const BASE_URL = 'https://sens.apigw.ntruss.com';
+
+    const SOLAPI_URL = 'https://api.solapi.com';
 
     const TIMEOUT_SECONDS = 5;
 
@@ -51,6 +54,12 @@ class Sms
         }
 
         if (!$recipients) {
+            return;
+        }
+
+        if (config('services.sms_provider') === 'solapi') {
+            $this->sendBySolapi(array_values($recipients), self::removeUnsupportedCharacters($message));
+
             return;
         }
 
@@ -100,6 +109,46 @@ class Sms
                     throw new SmsException(self::FAILED_MESSAGE);
                 }
             });
+    }
+
+    // 솔라피 POST /messages/v4/send-many/fast. 인증은 "날짜+임의 글자"를 API Secret 으로 HmacSHA256 한 값이다. SMS, LMS 는 솔라피가 글 길이로 정한다
+    private function sendBySolapi(array $contacts, string $content): void
+    {
+        $apiKey = config('services.solapi.api_key');
+        $apiSecret = config('services.solapi.api_secret');
+        $from = config('services.solapi.from');
+
+        if (!$apiKey || !$apiSecret || !$from) {
+            throw new RuntimeException('문자 발송 설정(SOLAPI_API_KEY, SOLAPI_API_SECRET, SOLAPI_FROM)이 없습니다.');
+        }
+
+        foreach (array_chunk($contacts, self::MAX_RECIPIENTS_PER_REQUEST) as $chunkedContacts) {
+            $date = now()->toIso8601String();
+            $salt = bin2hex(random_bytes(16));
+            $signature = hash_hmac('sha256', $date . $salt, $apiSecret);
+
+            try {
+                $response = Http::timeout(self::TIMEOUT_SECONDS)
+                    ->withHeaders(['Authorization' => "HMAC-SHA256 apiKey={$apiKey}, date={$date}, salt={$salt}, signature={$signature}"])
+                    ->asJson()
+                    ->post(self::SOLAPI_URL . '/messages/v4/send-many/fast', [
+                        'messages' => array_map(fn (string $contact) => ['to' => $contact, 'from' => $from, 'text' => $content], $chunkedContacts),
+                    ]);
+            } catch (ConnectionException $exception) {
+                Log::warning('솔라피 문자 발송 연결 실패: ' . $exception->getMessage());
+
+                throw new SmsException(self::FAILED_MESSAGE);
+            }
+
+            // 일부 번호만 실패한 것은 성공으로 본다 (전부 접수하지 못했을 때만 실패)
+            $isAllFailed = $response->json('failedMessageList') && $response->json('groupInfo.count.total') === $response->json('groupInfo.count.registeredFailed');
+
+            if (!$response->successful() || $isAllFailed) {
+                Log::warning('솔라피 문자 발송 실패', ['status' => $response->status(), 'body' => $response->body()]);
+
+                throw new SmsException(self::FAILED_MESSAGE);
+            }
+        }
     }
 
     // 요청 서명. "메서드 주소(쿼리 포함)\n타임스탬프\n액세스 키" 를 시크릿 키로 HmacSHA256 한 뒤 Base64 로 바꾼다 (Ncloud API 시그니처 생성)
