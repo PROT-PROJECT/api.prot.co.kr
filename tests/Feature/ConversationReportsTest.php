@@ -166,6 +166,26 @@ class ConversationReportsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 담당자가_상세를_처음_연_시각을_최초_확인_시각으로_남긴다()
+    {
+        $report = ConversationReport::factory()->for($this->conversation)->create(['user_id' => $this->user->id]);
+        $url = "/api/admin/conversations/{$this->conversation->id}";
+
+        $this->actingAs($this->admin, 'admin');
+        // 담당자가 아닐 때 본 것은 남기지 않는다
+        $this->json('get', $url)->assertStatus(200)->assertJsonPath('data.reports.0.first_checked_at', null);
+        $this->assertNull($report->fresh()->first_checked_at);
+
+        $this->json('patch', "{$url}/assignee", ['admin_id' => $this->admin->id])->assertStatus(200);
+        $this->json('get', $url)->assertStatus(200);
+        $checkedAt = $report->fresh()->first_checked_at;
+        $this->assertNotNull($checkedAt);
+
+        $this->travel(1)->days();
+        $this->json('get', $url)->assertStatus(200)->assertJsonPath('data.reports.0.first_checked_at', $checkedAt);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 처리_전_긴급_신고가_있는_대화를_정렬과_상관없이_먼저_보여_준다()
     {
         $urgent = $this->conversation;
