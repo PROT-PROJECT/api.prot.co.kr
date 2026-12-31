@@ -139,7 +139,16 @@ class MembershipPause extends BaseModel
         // 지난 날짜부터면 그동안 이용한 기록이 없어야 한다 (소급 등록, 며칠 뒤에 하는 승인)
         $usedDates = $startedOn < today()->toDateString() ? self::getUsedDates($centerUser, $startedOn, $endedOn) : [];
 
-        return $usedDates ? '이용 기록이 있어 보류했어요: ' . implode(', ', $usedDates) : null;
+        if ($usedDates) {
+            return '이용 기록이 있어 보류했어요: ' . implode(', ', $usedDates);
+        }
+
+        // 탈퇴한 회원의 출석은 분리 보관돼 날짜별로 확인할 수 없다. 마지막 방문일 이전부터 소급하면 이용 여부를 알 수 없어 보류한다
+        $lastVisitedOn = $centerUser->last_visited_on ? Carbon::parse($centerUser->last_visited_on)->toDateString() : null;
+
+        return $startedOn < today()->toDateString() && $lastVisitedOn && $startedOn <= $lastVisitedOn
+            ? '탈퇴한 회원은 출석 기록을 분리 보관해 그 기간의 이용 여부를 확인할 수 없어 보류했어요.'
+            : null;
     }
 
     // 이용권별 남은 휴회 한도. null 은 제한 없음

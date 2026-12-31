@@ -175,6 +175,23 @@ class MembershipPausesTest extends BaseTestCase
         $this->assertSame(0, MembershipPause::query()->count());
     }
 
+    public function test_retroactive_registration_is_held_when_the_withdrawn_members_visits_are_separated(): void
+    {
+        $form = ['center_user_id' => $this->centerUser->id, 'started_on' => today()->subDays(5)->toDateString(), 'ended_on' => today()->subDays(3)->toDateString(), 'retro_reason' => '입원'];
+        // 출석이 분리 보관돼 날짜별로 알 수 없지만 마지막 방문일은 그 기간 안(4일 전)이다
+        CheckIn::factory()->at(today()->subDays(4)->setTime(9, 0))->create(['center_id' => $this->centerUser->center_id, 'center_user_id' => $this->centerUser->id, 'created_at' => today()->subDays(4)->setTime(9, 0)]);
+        \App\Models\CheckInRetention::separate([$this->centerUser->id]);
+        $this->assertSame(0, CheckIn::query()->where('center_user_id', $this->centerUser->id)->count());
+
+        $this->actingAs($this->owner)->json('post', '/api/owner/membership-pauses', $form)->assertForbidden();
+        $preview = $this->actingAs($this->owner)->json('get', '/api/owner/membership-pauses/preview', ['center_user_id' => $this->centerUser->id, 'started_on' => $form['started_on'], 'ended_on' => $form['ended_on']])->assertOk();
+        $this->assertStringContainsString('분리 보관', (string) $preview->json('data.rejected_message'));
+        $this->assertSame(0, MembershipPause::query()->count());
+
+        // 마지막 방문일 다음 날부터 소급하는 건은 이용 기록이 없다고 볼 수 있어 등록된다
+        $this->actingAs($this->owner)->json('post', '/api/owner/membership-pauses', [...$form, 'started_on' => today()->subDays(3)->toDateString(), 'ended_on' => today()->subDays(2)->toDateString()])->assertOk();
+    }
+
     public function test_fully_booked_pt_ticket_is_extended_too(): void
     {
         $this->ptTicket->update(['lesson_count' => 1]);

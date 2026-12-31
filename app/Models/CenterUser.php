@@ -139,11 +139,15 @@ class CenterUser extends BaseModel
         $exists ? $query->where($condition) : $query->whereNot($condition);
     }
 
+    // 마지막 방문일: 출석이 있으면 그날, 없으면 가입일. 탈퇴 회원의 출석을 분리 보관한 뒤에는 명부에 남긴 last_visited_on 도 함께 본다
     public function scopeWhereLastVisitedOnOrBefore(Builder $query, string $date): void
     {
         $query->whereDoesntHave('checkIns', fn (Builder $checkInQuery) => $checkInQuery->where('checked_in_on', '>', $date))
+            ->where(fn (Builder $retainedQuery) => $retainedQuery->whereNull($retainedQuery->qualifyColumn('last_visited_on'))
+                ->orWhere($retainedQuery->qualifyColumn('last_visited_on'), '<=', $date))
             ->where(fn (Builder $visitedQuery) => $visitedQuery
                 ->has('checkIns')
+                ->orWhereNotNull($visitedQuery->qualifyColumn('last_visited_on'))
                 ->orWhere($visitedQuery->qualifyColumn('joined_on'), '<=', $date));
     }
 
@@ -152,8 +156,10 @@ class CenterUser extends BaseModel
         $lastCheckedInOn = array_key_exists('last_checked_in_on', $this->attributes)
             ? $this->last_checked_in_on
             : $this->checkIns()->max('checked_in_on');
+        $retainedOn = $this->last_visited_on ? Carbon::parse($this->last_visited_on)->toDateString() : null;
+        $visitedOn = collect([$lastCheckedInOn ? Carbon::parse($lastCheckedInOn)->toDateString() : null, $retainedOn])->filter()->max();
 
-        return Carbon::parse($lastCheckedInOn ?? $this->joined_on);
+        return Carbon::parse($visitedOn ?? $this->joined_on);
     }
 
     public function hasAlive(): bool
