@@ -135,6 +135,13 @@ class CenterUsersTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 이미_연결한_센터를_다시_고르면_알려_준다()
+    {
+        $this->selectCenter($this->gangnam)->assertStatus(200)->assertJsonPath('data.already_linked', false);
+        $this->selectCenter($this->gangnam)->assertStatus(200)->assertJsonPath('data.already_linked', true);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 처음_연결하는_센터는_개인정보_제공에_동의해야_고를_수_있다()
     {
         $unlinked = CenterUser::factory()->unlinked()->create(['center_id' => $this->gangnam->id, 'contact' => self::CONTACT]);

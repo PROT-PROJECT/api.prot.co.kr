@@ -81,6 +81,22 @@ class CenterTrainersTest extends BaseTestCase
         $this->assertSame($this->yeoksam->id, $this->trainer->consentRecords()->where('document', 'CENTER_THIRD_PARTY')->sole()->center_id);
     }
 
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 초대_기간_7일이_지나면_코드로_더할_수_없고_대표가_다시_시작하면_더할_수_있다()
+    {
+        $this->travel(Center::TRAINER_INVITE_DAYS)->days();
+        $this->travel(1)->minutes();
+
+        $this->addCenter(['code' => 'YS728'])->assertStatus(403)->assertJsonPath('message', Center::TRAINER_INVITE_EXPIRED_MESSAGE);
+
+        $owner = Owner::query()->findOrFail($this->yeoksam->owner_id);
+        $owner->update(['center_id' => $this->yeoksam->id]);
+        $this->actingAs($owner, 'owner')->json('post', '/api/owner/center/trainer-invite')->assertStatus(200);
+
+        $this->actingAs($this->trainer, 'trainer')->addCenter(['code' => 'YS728'])->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function test_deleting_a_center_withdraws_the_third_party_consent(): void
     {
         $this->addCenter(['code' => 'YS728'])->assertStatus(200);

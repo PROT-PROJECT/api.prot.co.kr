@@ -228,6 +228,7 @@ class OwnerAuthTest extends BaseTestCase
         $this->assertFalse(User::withTrashed()->where('contact', self::CONTACT)->exists());
         $this->assertFalse(Admin::query()->where('email', 'owner@naver.com')->exists());
         $this->assertNotNull($owner->terms_agreed_at);
+        $this->assertSame(['OWNER_TERMS'], $owner->consentRecords()->pluck('document')->all());
 
         $center = Center::query()->where('owner_id', $owner->id)->firstOrFail();
         $this->assertEquals('스트롱핏 강남점', $center->name);
@@ -287,6 +288,23 @@ class OwnerAuthTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 같은_사업자번호와_주소의_센터는_다시_가입할_수_없다()
+    {
+        $this->fakeBusinessStatus('01');
+        [$owner] = $this->createOwner();
+        $registered = Center::query()->where('owner_id', $owner->id)->firstOrFail();
+        $this->verifyContact('01098765432', Owner::class);
+
+        $this->signUp(['contact' => '01098765432', 'email' => 'second@naver.com', 'business_number' => $registered->business_number, 'address' => ' '.$registered->address])
+            ->assertStatus(403)
+            ->assertJsonPath('message', Center::ALREADY_REGISTERED_MESSAGE);
+
+        // 탈퇴한 대표의 센터는 세지 않는다
+        $owner->delete();
+        $this->assertFalse(Center::isAlreadyRegistered($registered->business_number, $registered->address));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 대표_가입은_계속사업자만_할_수_있다()
     {
         // 1단계 확인을 믿지 않고 가입 요청에서 다시 확인한다
@@ -330,7 +348,7 @@ class OwnerAuthTest extends BaseTestCase
         foreach ([$user, $trainer] as $index => $account) {
             $this->verifyContact($account->contact, Owner::class);
 
-            $this->signUp(['contact' => $account->contact, 'email' => "owner{$index}@naver.com"])
+            $this->signUp(['contact' => $account->contact, 'email' => "owner{$index}@naver.com", 'address' => "서울 강남구 {$index}"])
                 ->assertStatus(200)
                 ->assertJsonPath('data.owner.contact', $account->contact);
         }
@@ -437,7 +455,7 @@ class OwnerAuthTest extends BaseTestCase
 
         foreach (['010-2345-6789' => null, '010-3456-7890' => ''] as $contact => $email) {
             $this->verifyContact(str_replace('-', '', $contact), Owner::class);
-            $this->signUp(['contact' => $contact, 'email' => $email])->assertStatus(200);
+            $this->signUp(['contact' => $contact, 'email' => $email, 'address' => "서울 {$contact}"])->assertStatus(200);
             $this->logout();
         }
 

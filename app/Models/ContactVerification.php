@@ -30,6 +30,9 @@ class ContactVerification extends BaseModel
     // 쓰지 않은 인증 기록을 보관하는 날 수. 쓴 기록은 바로 지우고(consume), 인증번호만 받고 가입이나 로그인을 마치지 않은 번호와 IP 가 계속 남지 않게 한다 (앱 개인정보처리방침의 보유 기간)
     const KEEP_DAYS = 1;
 
+    // 인증 확인값을 담는 요청 헤더
+    const TOKEN_HEADER = 'X-Verification-Token';
+
     // 인증을 마치지 않았거나 소비할 인증이 없을 때 후속 단계가 돌려주는 문구
     const REQUIRED_MESSAGE = '휴대폰 인증을 완료해 주세요.';
 
@@ -92,6 +95,9 @@ class ContactVerification extends BaseModel
         return static::query()
             ->where('contact', $contact)
             ->where('account_type', self::getAccountType($accountClass))
-            ->where('verified_at', '>=', now()->subMinutes(self::VERIFIED_TTL_MINUTES));
+            ->where('verified_at', '>=', now()->subMinutes(self::VERIFIED_TTL_MINUTES))
+            ->where(fn (Builder $query) => $query
+                ->whereNull('token_hash')
+                ->orWhere('token_hash', hash('sha256', (string) request()->header(self::TOKEN_HEADER))));
     }
 }

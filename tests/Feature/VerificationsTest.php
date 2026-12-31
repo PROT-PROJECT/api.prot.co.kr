@@ -52,6 +52,7 @@ class VerificationsTest extends BaseTestCase
         $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])
             ->assertStatus(200);
 
+        $this->forgetTokens();
         $this->assertTrue(ContactVerification::consume(User::class, '01012345678'));
 
         // 소비하면 행이 지워져 같은 인증을 재사용할 수 없다
@@ -143,6 +144,7 @@ class VerificationsTest extends BaseTestCase
         $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])
             ->assertStatus(200);
 
+        $this->forgetTokens();
         $this->assertTrue(ContactVerification::consume(User::class, '010-1234-5678'));
     }
 
@@ -218,11 +220,13 @@ class VerificationsTest extends BaseTestCase
         // 트레이너앱 발송이 회원앱에서 확인한 인증을 풀지 않는다
         $this->json('post', '/api/trainer/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
         $this->assertEquals(2, ContactVerification::query()->where('contact', '01012345678')->count());
+        $this->forgetTokens();
         $this->assertTrue(ContactVerification::isVerified(User::class, '01012345678'));
         $this->assertFalse(ContactVerification::isVerified(Trainer::class, '01012345678'));
 
         $this->json('post', '/api/trainer/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])->assertStatus(200);
 
+        $this->forgetTokens();
         $this->assertTrue(ContactVerification::consume(Trainer::class, '01012345678'));
         $this->assertFalse(ContactVerification::consume(Trainer::class, '01012345678'));
 
@@ -263,6 +267,7 @@ class VerificationsTest extends BaseTestCase
         // 대표 웹 발송이 회원앱, 트레이너앱에서 확인한 인증을 풀지 않는다
         $this->json('post', '/api/owner/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
         $this->assertEquals(3, ContactVerification::query()->where('contact', '01012345678')->count());
+        $this->forgetTokens();
         $this->assertEquals([true, true, false], [
             ContactVerification::isVerified(User::class, '01012345678'),
             ContactVerification::isVerified(Trainer::class, '01012345678'),
@@ -272,6 +277,7 @@ class VerificationsTest extends BaseTestCase
         // 대표 웹 확인 API 는 대표 웹에서 보낸 인증번호만 찾는다
         $this->json('post', '/api/owner/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])->assertStatus(200);
 
+        $this->forgetTokens();
         $this->assertTrue(ContactVerification::consume(Owner::class, '01012345678'));
         $this->assertFalse(ContactVerification::consume(Owner::class, '01012345678'));
 
@@ -349,11 +355,13 @@ class VerificationsTest extends BaseTestCase
         $this->assertEquals([], $this->sms->sentMessages);
 
         $this->json('post', '/api/contact-verifications/verify', ['contact' => '01000000001', 'code' => '135790'])->assertStatus(200);
+        $this->forgetTokens();
         $this->assertTrue(ContactVerification::consume(User::class, '01000000001'));
 
         // 트레이너앱도 같은 번호면 같은 인증번호를 쓴다
         $this->json('post', '/api/trainer/contact-verifications', ['contact' => '01000000001'])->assertStatus(200);
         $this->json('post', '/api/trainer/contact-verifications/verify', ['contact' => '01000000001', 'code' => '135790'])->assertStatus(200);
+        $this->forgetTokens();
         $this->assertTrue(ContactVerification::consume(Trainer::class, '01000000001'));
     }
 
@@ -511,5 +519,52 @@ class VerificationsTest extends BaseTestCase
         $this->json('post', '/api/trainer/contact-verifications/verify', ['contact' => '01012345678', 'code' => '000000'])
             ->assertStatus(403)
             ->assertJsonPath('message', '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 인증은_확인값을_받은_요청만_쓸_수_있다()
+    {
+        $send = fn () => $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+        $send();
+        $token = $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])
+            ->assertStatus(200)->json('data.verification_token');
+
+        $this->json('post', '/api/sign-in', ['contact' => '01012345678'])
+            ->assertStatus(403)->assertJsonPath('message', ContactVerification::REQUIRED_MESSAGE);
+        $this->json('post', '/api/sign-in', ['contact' => '01012345678'], [ContactVerification::TOKEN_HEADER => 'wrong'])
+            ->assertStatus(403);
+        $this->json('post', '/api/sign-in', ['contact' => '01012345678'], [ContactVerification::TOKEN_HEADER => $token])
+            ->assertStatus(200)->assertJsonPath('data.result', 'not_registered');
+
+        // 다시 보내면 앞 확인값은 버려진다
+        $send();
+        $this->assertNull(ContactVerification::query()->where('contact', '01012345678')->value('token_hash'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 확인할_때_받은_값을_보낸_요청만_인증을_한_번_쓸_수_있다()
+    {
+        $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
+        $token = $this->json('post', '/api/contact-verifications/verify', ['contact' => '01012345678', 'code' => '123456'])
+            ->assertStatus(200)->json('data.verification_token');
+
+        request()->headers->set(ContactVerification::TOKEN_HEADER, 'other');
+        $this->assertFalse(ContactVerification::consume(User::class, '01012345678'));
+
+        request()->headers->set(ContactVerification::TOKEN_HEADER, $token);
+        $this->assertFalse(ContactVerification::consume(User::class, '01000000000'));
+        $this->assertFalse(ContactVerification::consume(Trainer::class, '01012345678'));
+
+        $this->travel(31)->minutes();
+        $this->assertFalse(ContactVerification::consume(User::class, '01012345678'));
+        $this->travelBack();
+
+        $this->assertTrue(ContactVerification::consume(User::class, '01012345678'));
+        $this->assertFalse(ContactVerification::consume(User::class, '01012345678'));
+    }
+
+    private function forgetTokens(): void
+    {
+        ContactVerification::query()->update(['token_hash' => null]);
     }
 }

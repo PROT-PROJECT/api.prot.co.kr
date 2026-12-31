@@ -55,6 +55,10 @@ class CenterTrainerController extends ApiController
             return $this->failed(Center::UNUSABLE_MESSAGE);
         }
 
+        if ($center->isTrainerInviteExpired()) {
+            return $this->failed(Center::TRAINER_INVITE_EXPIRED_MESSAGE);
+        }
+
         $result = DB::transaction(function () use ($center, $isAgreed) {
             // 같은 트레이너의 동시 요청이 줄을 서게 계정 행을 잡는다. 뒤 요청은 앞 요청이 만든 소속을 보고 막힌다
             $trainer = Trainer::query()->lockForUpdate()->findOrFail(auth()->id());

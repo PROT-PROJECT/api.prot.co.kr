@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use App\Services\SubscriptionBilling;
 use App\Enums\SubscriptionStatus;
 use App\Models\Admin;
 use App\Models\CenterContract;
@@ -169,6 +171,22 @@ class CenterContractTest extends BaseTestCase
         $this->save($subscription)->assertStatus(200);
         $this->actingAs($this->admin)->json('patch', "/api/admin/centers/{$subscription->center_id}/subscription/cancel")->assertStatus(200);
         $this->assertSame([SubscriptionStatus::ENDED, false], [$subscription->fresh()->status, $subscription->fresh()->hasContract()]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 확인한_뒤_삭제된_지점에는_계약을_등록하거나_동의하지_않는다()
+    {
+        $subscription = $this->createSubscription();
+        $this->save($subscription)->assertStatus(200);
+        $contractId = $subscription->contract()->value('id');
+        $ownerId = $subscription->center->owner_id;
+        $subscription->center->delete();
+        $billing = app(SubscriptionBilling::class);
+
+        $this->assertSame(CenterSubscription::NOT_MY_CENTER_MESSAGE, $billing->agreeContract($subscription, $contractId, $ownerId));
+
+        $this->expectException(ModelNotFoundException::class);
+        $billing->registerContract($subscription, [...self::TERMS, 'regular_supply_amount' => 80000], $this->admin->id);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

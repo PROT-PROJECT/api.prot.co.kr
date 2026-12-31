@@ -7,6 +7,7 @@ use App\Traits\HasCurrentCenter;
 use App\Traits\HashesPassword;
 use App\Traits\RevokesTokensOnPasswordChange;
 use App\Traits\JoinsByContact;
+use App\Traits\RecordsConsents;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -20,7 +21,7 @@ use Tymon\JWTAuth\Contracts\JWTSubject;
 class Owner extends Authenticatable implements JWTSubject
 {
     // CreatesWithUniqueCode 는 가입 때 이메일 unique 위반을 고르는 isUniqueViolationOf 에 쓴다
-    use HasFactory, SoftDeletes, CreatesWithUniqueCode, JoinsByContact, HasCurrentCenter, HashesPassword, RevokesTokensOnPasswordChange;
+    use HasFactory, SoftDeletes, CreatesWithUniqueCode, JoinsByContact, HasCurrentCenter, HashesPassword, RevokesTokensOnPasswordChange, RecordsConsents;
 
     protected $guarded = ["id"];
 

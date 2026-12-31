@@ -55,6 +55,15 @@ return [
         'secret_key' => env('TOSS_BILLING_SECRET_KEY'),
     ],
 
+    // 문자 발송 업체. sens(기본) 또는 solapi
+    'sms_provider' => env('SMS_PROVIDER', 'sens'),
+
+    'solapi' => [
+        'api_key' => env('SOLAPI_API_KEY'),
+        'api_secret' => env('SOLAPI_API_SECRET'),
+        'from' => env('SOLAPI_FROM'),
+    ],
+
     // 네이버 클라우드 SENS 문자 발송 (App\Services\Sms). 휴대폰 인증번호와 대표 웹 일괄 연동 요청 문자를 보낸다 (정해야할것 00-11)
     // 인증키는 SENS 권한만 준 Sub Account(prot-sens-api)의 Access Key, 서비스 아이디는 SENS 프로젝트의 SMS 서비스 아이디, 발신번호는 SENS 에 등록한 번호(하이픈 없이)다
     'sens' => [

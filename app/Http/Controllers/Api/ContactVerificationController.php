@@ -11,6 +11,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 
 /*
  * 회원앱의 휴대폰 인증 (회원 가입, 로그인, 계정 복구).
@@ -60,6 +61,7 @@ class ContactVerificationController extends ApiController
                         'attempts' => 0,
                         'expires_at' => now()->addMinutes(ContactVerification::CODE_TTL_MINUTES),
                         'verified_at' => null,
+                        'token_hash' => null,
                     ]
                 );
 
@@ -144,10 +146,13 @@ class ContactVerificationController extends ApiController
         }
 
         // 맞은 인증번호는 시도 횟수에 넣지 않는다
+        // 후속 단계에서 쓸 확인값
+        $token = Str::random(40);
+
         ContactVerification::query()
             ->whereKey($verification->getKey())
-            ->update(['verified_at' => now(), 'attempts' => $verification->attempts]);
+            ->update(['verified_at' => now(), 'attempts' => $verification->attempts, 'token_hash' => hash('sha256', $token)]);
 
-        return $this->success();
+        return $this->success(['verification_token' => $token]);
     }
 }

@@ -8,6 +8,7 @@ use App\Http\Resources\CenterResource;
 use App\Http\Resources\OwnerResource;
 use App\Models\Center;
 use App\Models\CenterFacility;
+use App\Models\Owner;
 use App\Services\BusinessNumberChecker;
 use Illuminate\Support\Facades\DB;
 
@@ -39,10 +40,28 @@ class CenterController extends ApiController
         if ($rejectedMessage) {
             return $this->failed($rejectedMessage);
         }
+        if (Center::isAlreadyRegistered($data['business_number'], $data['address'])) {
+            return $this->failed(Center::ALREADY_REGISTERED_MESSAGE);
+        }
 
         $owner = auth()->user();
 
-        DB::transaction(fn () => $owner->addCenter($data));
+        // 두 탭에서 동시에 눌러도 같은 지점이 두 번 생기지 않게 대표 행을 잡고 다시 본다
+        $added = DB::transaction(function () use ($owner, $data) {
+            Owner::query()->whereKey($owner->id)->lockForUpdate()->first();
+
+            if (Center::isAlreadyRegistered($data['business_number'], $data['address'])) {
+                return false;
+            }
+
+            $owner->addCenter($data);
+
+            return true;
+        });
+
+        if (!$added) {
+            return $this->failed(Center::ALREADY_REGISTERED_MESSAGE);
+        }
 
         // 지점 고르기처럼 화면이 보낸 예전 센터 대신 새 지점을 돌려줘 대표 웹이 저장된 내 정보를 새 지점으로 바꾼다
         return $this->success(OwnerResource::make($owner->ignoreRequestedCenter()->load('center')));
@@ -80,6 +99,16 @@ class CenterController extends ApiController
 
     /** 지금 센터 체크인 QR 코드 다시 발급. 붙여 둔 QR 이 밖으로 퍼졌을 때 예전 QR 로는 체크인되지 않게 한다 (사용자 지시 11-30)
      */
+    // 트레이너 초대 기간을 오늘부터 다시 센다 (초대 문구를 복사할 때)
+    public function renewTrainerInvite()
+    {
+        $center = $this->getCurrentCenterOrFail();
+
+        $center->update(['trainer_invite_expires_at' => now()->addDays(Center::TRAINER_INVITE_DAYS)]);
+
+        return $this->success(['expires_at' => $center->trainer_invite_expires_at->format('Y-m-d H:i:s')]);
+    }
+
     public function reissueCheckInCode()
     {
         $center = $this->getCurrentCenterOrFail();

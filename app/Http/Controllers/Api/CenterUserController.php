@@ -35,7 +35,8 @@ class CenterUserController extends ApiController
             return $this->failed(Center::UNUSABLE_MESSAGE);
         }
 
-        $centerUser = DB::transaction(function () use ($request, $center) {
+        $alreadyLinked = false;
+        $centerUser = DB::transaction(function () use ($request, $center, &$alreadyLinked) {
             // 같은 회원의 두 요청이 줄을 서게 계정 행을 잡는다. 뒤 요청은 앞 요청이 이은 행을 찾는다
             $user = User::query()->lockForUpdate()->findOrFail(auth()->id());
 
@@ -43,6 +44,8 @@ class CenterUserController extends ApiController
                 ->where('center_id', $center->id)
                 ->where('user_id', $user->id)
                 ->first();
+
+            $alreadyLinked = $centerUser !== null;
 
             if (!$centerUser) {
                 if (!$center->canRegisterMembers()) {
@@ -63,6 +66,7 @@ class CenterUserController extends ApiController
         });
 
         return $this->success([
+            'already_linked' => $alreadyLinked,
             'center_user' => CenterUserResource::make($centerUser),
             // 화면이 보낸 예전 센터 대신 고른 센터를 돌려줘 앱이 저장된 내 정보를 고른 센터로 바꾼다
             'user' => UserResource::make(auth()->user()->ignoreRequestedCenter()->refresh()->load('center')),

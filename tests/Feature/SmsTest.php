@@ -163,4 +163,25 @@ class SmsTest extends BaseTestCase
             Http::assertNothingSent();
         }
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 업체를_솔라피로_바꾸면_솔라피_주소로_서명한_요청을_보낸다()
+    {
+        config(['services.sms_provider' => 'solapi', 'services.solapi' => ['api_key' => 'test-key', 'api_secret' => 'test-secret', 'from' => '0212345678']]);
+        Http::fake(['https://api.solapi.com/messages/v4/send-many/fast' => Http::sequence()
+            ->push(['failedMessageList' => [], 'groupInfo' => ['count' => ['total' => 1, 'registeredFailed' => 0]]])
+            ->push(['failedMessageList' => [['statusCode' => '1062']], 'groupInfo' => ['count' => ['total' => 1, 'registeredFailed' => 1]]])]);
+
+        app(Sms::class)->send(['01012345678'], '[PROT] 안내');
+
+        Http::assertSent(function (Request $request) {
+            preg_match('/^HMAC-SHA256 apiKey=test-key, date=(\S+), salt=(\w+), signature=(\w+)$/', $request->header('Authorization')[0], $parts);
+
+            return $parts && hash_hmac('sha256', $parts[1] . $parts[2], 'test-secret') === $parts[3]
+                && $request['messages'] === [['to' => '01012345678', 'from' => '0212345678', 'text' => '[PROT] 안내']];
+        });
+
+        $this->expectException(SmsException::class);
+        app(Sms::class)->send(['01012345678'], '[PROT] 안내');
+    }
 }
