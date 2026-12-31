@@ -119,11 +119,12 @@ class ReviewController extends ApiController
             return $this->failed(Review::NOT_MY_REVIEW_MESSAGE);
         }
 
-        // 두 기기에서 동시에 신고해도 unique(review_id, trainer_id) 위반 500 대신 '이미 신고한 리뷰입니다.' 가 되게 리뷰 행을 잠그고 확인한다 (회원 신고와 같다)
+        // 두 기기에서 동시에 신고해도 두 건이 생기지 않고 '이미 신고한 리뷰입니다.' 가 되게 리뷰 행을 잠그고 확인한다 (회원 신고와 같다)
         $result = DB::transaction(function () use ($review) {
             Review::query()->lockForUpdate()->findOrFail($review->id);
 
-            if ($review->reports()->where('trainer_id', auth()->id())->exists()) {
+            // 처리를 마친 신고가 있어도 다시 신고할 수 있다
+            if ($review->reports()->where('trainer_id', auth()->id())->whereNull('handled_at')->exists()) {
                 return ReviewReport::ALREADY_REPORTED_MESSAGE;
             }
 

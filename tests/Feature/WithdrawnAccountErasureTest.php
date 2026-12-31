@@ -250,7 +250,8 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->eraseWithdrawn();
 
         $this->assertModelMissing($review);
-        $this->assertEquals(0, ReviewReport::query()->count());
+        // 신고 기록은 지운 후기와 끊고 남긴다
+        $this->assertEquals([null], ReviewReport::query()->pluck('review_id')->all());
         $lesson->refresh();
         $this->assertEquals([LessonSatisfaction::LIKE, '2026-05-01 12:00:00', [SatisfactionKeyword::KIND, SatisfactionKeyword::POSTURE_CARE]], [
             $lesson->satisfaction, $lesson->satisfaction_responded_at, $lesson->getKeywordValues(),

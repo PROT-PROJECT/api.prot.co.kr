@@ -395,7 +395,7 @@ class LessonSatisfactionsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 회원이_후기를_비워_보내면_남긴_후기와_신고_기록을_지운다()
+    public function 회원이_후기를_비워_보내면_남긴_후기를_지우고_신고_기록은_남긴다()
     {
         $lesson = $this->createLikedLesson([SatisfactionKeyword::KIND]);
         $review = Review::factory()->for($lesson)->create();
@@ -406,7 +406,7 @@ class LessonSatisfactionsTest extends BaseTestCase
         $this->saveSatisfaction($lesson, ['satisfaction' => LessonSatisfaction::LIKE, 'review' => null])->assertStatus(200)->assertJsonPath('data.review', null);
 
         $this->assertModelMissing($review);
-        $this->assertEquals([[$otherReview->id], [$otherReview->id]], [Review::query()->pluck('id')->all(), ReviewReport::query()->pluck('review_id')->all()]);
+        $this->assertEquals([[$otherReview->id], [null, $otherReview->id]], [Review::query()->pluck('id')->all(), ReviewReport::query()->orderBy('id')->pluck('review_id')->all()]);
         $this->assertEquals([LessonSatisfaction::LIKE, [SatisfactionKeyword::KIND]], [$lesson->fresh()->satisfaction, $lesson->getKeywordValues()]);
         $this->assertEquals(0, Notification::query()->count());
 

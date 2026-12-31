@@ -55,7 +55,8 @@ class ReviewController extends ApiController
         $result = DB::transaction(function () use ($review) {
             Review::query()->lockForUpdate()->findOrFail($review->id);
 
-            if ($review->reports()->where('user_id', auth()->id())->exists()) {
+            // 처리를 마친 신고가 있어도 다시 신고할 수 있다
+            if ($review->reports()->where('user_id', auth()->id())->whereNull('handled_at')->exists()) {
                 return ReviewReport::ALREADY_REPORTED_MESSAGE;
             }
 
