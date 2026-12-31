@@ -90,11 +90,22 @@ class ReviewController extends ApiController
             return $this->failed(Review::NOT_MY_REVIEW_MESSAGE);
         }
 
-        if ($review->hidden_by_admin && !$request->boolean('is_private')) {
+        // 그사이 관리자가 비공개했을 수 있어 행을 잠그고 다시 본다
+        $isRejected = DB::transaction(function () use ($request, $review) {
+            $locked = Review::query()->lockForUpdate()->findOrFail($review->id);
+
+            if ($locked->hidden_by_admin && !$request->boolean('is_private')) {
+                return true;
+            }
+
+            $review->update(['is_private' => (int) $request->boolean('is_private')]);
+
+            return false;
+        });
+
+        if ($isRejected) {
             return $this->failed(Review::HIDDEN_BY_ADMIN_MESSAGE);
         }
-
-        $review->update(['is_private' => (int) $request->boolean('is_private')]);
 
         return $this->success(ReviewResource::make($review->load(['lesson', 'centerUser'])));
     }
