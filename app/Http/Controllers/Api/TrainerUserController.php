@@ -26,11 +26,12 @@ class TrainerUserController extends ApiController
             ->where('trainer_code', StringUtils::normalizeCode($request->trainer_code))
             ->first();
 
-        if (!$trainer) {
+        // 다른 센터 트레이너의 코드는 없는 코드와 같게 거절한다
+        if (!$trainer || !CenterTrainer::query()->where('center_id', $centerUser->center_id)->where('trainer_id', $trainer->id)->exists()) {
             return $this->failed('트레이너 코드를 다시 확인해주세요.');
         }
 
-        // 휴직, 퇴사, 다른 센터 트레이너는 등록하지 않는다 (11 다른 묶음에 더할 것 8)
+        // 휴직, 퇴사, 정지한 트레이너는 등록하지 않는다 (11 다른 묶음에 더할 것 8)
         if (!CenterTrainer::isBookable($centerUser->center_id, $trainer)) {
             return $this->failed('이 헬스장에서 활동 중인 트레이너가 아닙니다.');
         }

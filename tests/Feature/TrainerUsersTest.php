@@ -135,6 +135,17 @@ class TrainerUsersTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 코드를_연달아_넣어_보면_잠시_막는다()
+    {
+        foreach (range(1, 20) as $try) {
+            $this->storeTrainerUser('AB234')->assertStatus(403)->assertJsonPath('message', '트레이너 코드를 다시 확인해주세요.');
+        }
+
+        $this->storeTrainerUser('MS941')->assertStatus(403)->assertJsonPath('message', '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.');
+        $this->assertEquals(0, TrainerUser::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_숫자로_보낸_트레이너_코드로_등록할_수_없다()
     {
         // MySQL 은 숫자로 시작하지 않는 코드를 0 과 같다고 봐서 숫자 0 이 남의 트레이너를 잡는다
@@ -152,9 +163,12 @@ class TrainerUsersTest extends BaseTestCase
         $noSumin = $this->createTrainer('노수민', [$this->gangnam->id => CenterTrainerStatus::ON_LEAVE]);
         $joHyunwoo = $this->createTrainer('조현우', [$this->gangnam->id => CenterTrainerStatus::RESIGNED]);
 
-        foreach ([$jungDoyun, $noSumin, $joHyunwoo] as $trainer) {
+        foreach ([$noSumin, $joHyunwoo] as $trainer) {
             $this->storeTrainerUser($trainer->trainer_code)->assertStatus(403)->assertJsonPath('message', '이 헬스장에서 활동 중인 트레이너가 아닙니다.');
         }
+
+        // 다른 센터 트레이너의 코드는 없는 코드와 같은 답이다
+        $this->storeTrainerUser($jungDoyun->trainer_code)->assertStatus(403)->assertJsonPath('message', '트레이너 코드를 다시 확인해주세요.');
 
         $this->assertEquals(0, TrainerUser::query()->count());
     }

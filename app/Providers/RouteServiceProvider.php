@@ -33,6 +33,11 @@ class RouteServiceProvider extends ServiceProvider
 
     public const ADMIN_PASSWORD_RESET_REQUESTS_PER_MINUTE = 10;
 
+    // 가입 코드 확인·등록: 계정마다, 접속 주소마다 1분 한도
+    public const JOIN_CODE_REQUESTS_PER_MINUTE = 20;
+
+    public const JOIN_CODE_IP_REQUESTS_PER_MINUTE = 60;
+
     // 채팅 메시지 도배 방지. 계정마다 MESSAGE_WINDOW_SECONDS 초에 MESSAGES_PER_WINDOW 개까지 보낸다
     public const MESSAGES_PER_WINDOW = 10;
 
@@ -98,6 +103,13 @@ class RouteServiceProvider extends ServiceProvider
 
         RateLimiter::for('admin-password-reset', function (Request $request) {
             return $this->limitByIp($request, self::ADMIN_PASSWORD_RESET_REQUESTS_PER_MINUTE);
+        });
+
+        RateLimiter::for('join-code', function (Request $request) {
+            return [
+                $this->limitByIp($request, self::JOIN_CODE_REQUESTS_PER_MINUTE)->by('account:' . $this->getAccountKey($request)),
+                $this->limitByIp($request, self::JOIN_CODE_IP_REQUESTS_PER_MINUTE),
+            ];
         });
 
         // 화면이 안내 문구를 띄우도록 IP 한도와 같이 403 과 message 로 거절한다
