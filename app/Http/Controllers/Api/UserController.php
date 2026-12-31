@@ -54,6 +54,15 @@ class UserController extends ApiController
         return $this->success(UserResource::make(auth()->user()->refresh()->load('center')));
     }
 
+    /** 위치기반서비스 이용약관 동의 철회. 동의하지 않은 상태면 그대로 성공이다
+     */
+    public function withdrawLocation()
+    {
+        auth()->user()->withdrawLocationTerms();
+
+        return $this->success(UserResource::make(auth()->user()->refresh()->load('center')));
+    }
+
     /** 회원 탈퇴 (회원탈퇴 모달의 해지하기). 사유를 남기고 soft delete 한다. 명부 행, 신청, 이용권, 결제, 기록은 그대로 두어 7일 안 계정 복구가 그대로 이어진다 (16 상태 흐름)
      */
     public function destroy(UserRequest $request)
