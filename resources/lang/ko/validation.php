@@ -174,6 +174,7 @@ return [
         'agrees.terms' => '서비스 이용약관',
         'agrees.privacy' => '개인정보 처리방침',
         'agrees.marketing' => '마케팅 정보 수신',
+        'agrees.location' => '위치기반서비스 이용약관',
         'agrees.profile' => '프로필 공개 및 개인정보 제공',
         'agrees.third_party' => '헬스장 개인정보 제공',
         'role' => '역할',
