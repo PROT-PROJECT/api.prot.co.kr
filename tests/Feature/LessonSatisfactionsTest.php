@@ -178,6 +178,15 @@ class LessonSatisfactionsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 명부에서_지워진_회원에게는_트레이너_프로필_보기를_두지_않는다()
+    {
+        $lesson = $this->createCompletedLesson();
+        $lesson->centerUser->delete();
+
+        $this->assertEquals(0, $this->respond($lesson, LessonSatisfaction::LIKE)->assertStatus(200)->json('data.is_trainer_viewable'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 지금_센터에서_볼_수_없는_트레이너면_트레이너_프로필_보기를_두지_않는다()
     {
         $lesson = $this->createCompletedLesson([], null, $this->parkJungho);

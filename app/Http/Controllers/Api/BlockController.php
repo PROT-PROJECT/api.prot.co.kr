@@ -37,7 +37,7 @@ class BlockController extends ApiController
         $trainer = Trainer::query()->find($request->trainer_id);
 
         // 지금 볼 수 있다는 것은 지금 센터 명부에 있는 동안이다
-        $isViewable = $trainer && $this->findCurrentCenterUser() !== null && $this->canViewTrainer($trainer);
+        $isViewable = $trainer && $this->canViewTrainer($trainer);
 
         // 볼 수 없고 이력도 없는 트레이너는 없는 트레이너와 같이 답한다
         if (!$trainer || (!$isViewable && !$this->hasHistoryWith($trainer))) {
