@@ -46,6 +46,19 @@ return [
             'visibility' => 'public',
         ],
 
+        // 개인정보를 지운 계정 목록(ErasureLedger). DB 와 서버 디스크를 되돌려도 남게 하려면 사진과 다른 비공개 버킷을 ERASURE_BUCKET 에 넣는다
+        'erasures' => env('ERASURE_BUCKET')
+            ? [
+                'driver' => 's3',
+                'key' => env('AWS_ACCESS_KEY_ID'),
+                'secret' => env('AWS_SECRET_ACCESS_KEY'),
+                'region' => env('AWS_DEFAULT_REGION'),
+                'bucket' => env('ERASURE_BUCKET'),
+                'visibility' => 'private',
+                'throw' => true,
+            ]
+            : ['driver' => 'local', 'root' => storage_path('app/erasures'), 'throw' => true],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),

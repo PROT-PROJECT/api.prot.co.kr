@@ -14,6 +14,8 @@ class Review extends BaseModel
 
     const NOT_MY_REVIEW_MESSAGE = '내가 받은 리뷰만 관리할 수 있습니다.';
 
+    const HIDDEN_BY_ADMIN_MESSAGE = '관리자가 비공개한 후기는 다시 공개할 수 없습니다.';
+
     const NOT_MY_WRITTEN_REVIEW_MESSAGE = '내가 쓴 리뷰만 지울 수 있습니다.';
 
     const MY_REVIEW_REPORT_MESSAGE = '내가 쓴 리뷰는 신고할 수 없습니다.';
@@ -24,6 +26,16 @@ class Review extends BaseModel
 
     protected $casts = [
     ];
+
+    // 관리자가 공개 여부를 바꾸면(리뷰 수정, 목록 토글) 관리자 비공개 표시도 같이 바꾼다
+    protected static function booted(): void
+    {
+        static::updating(function (Review $review) {
+            if ($review->isDirty('is_private') && request()->is('api/admin/*')) {
+                $review->hidden_by_admin = (int) $review->is_private;
+            }
+        });
+    }
 
     public function scopePublic(Builder $query): void
     {

@@ -230,6 +230,11 @@ class AdminUtilController extends ApiController
             return $this->failed(self::REFUSED_MESSAGES[$model::class] ?? self::NOT_TOGGLE_MESSAGE);
         }
 
+        // 토글로 '나만 보기'를 켠 것은 관리자 비공개다. 이미 켜져 있던 후기에도 표시를 남긴다
+        if ($model instanceof Review && $data->has('is_private')) {
+            $model->hidden_by_admin = (int) (bool) $data['is_private'];
+        }
+
         $model->update($data->all());
 
         return $this->success();

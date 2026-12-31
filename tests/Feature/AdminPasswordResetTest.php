@@ -40,6 +40,8 @@ class AdminPasswordResetTest extends BaseTestCase
 
         $this->reset($code === '000000' ? '111111' : '000000')->assertJsonPath('message', '인증번호가 맞지 않거나 만료됐습니다.');
         $this->reset($code)->assertStatus(200);
+        $this->assertDatabaseHas('admin_activity_logs', ['action' => 'PASSWORD_CHANGED', 'admin_id' => $admin->id]);
+        $this->assertDatabaseCount('admin_activity_logs', 1);
 
         $this->assertTrue(Hash::check('Newpass12!', $admin->refresh()->password));
         auth('admin')->logout(false);

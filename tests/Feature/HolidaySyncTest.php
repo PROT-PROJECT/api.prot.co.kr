@@ -13,6 +13,10 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use RuntimeException;
+use App\Enums\NotificationType;
+use App\Models\Consultation;
+use App\Models\Notification;
+use Carbon\Carbon;
 use Tests\BaseTestCase;
 
 /*
@@ -209,5 +213,20 @@ class HolidaySyncTest extends BaseTestCase
 
         $this->assertNotNull($event);
         $this->assertSame('30 4 * * *', $event->expression);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 새로_공휴일이_된_날의_상담_신청은_그대로_두고_대표에게_알린다()
+    {
+        $consultation = Consultation::factory()->visitingAt(Carbon::parse('2026-12-25 10:00:00'))->create();
+        Consultation::factory()->visitingAt(Carbon::parse('2026-12-24 10:00:00'))->create();
+        $this->fakeHolidays([2026 => [$this->item(20261225, '기독탄신일')]]);
+
+        $this->artisan('holidays:sync')->assertSuccessful();
+        $this->artisan('holidays:sync')->assertSuccessful();
+
+        $notification = Notification::query()->sole();
+        $this->assertEquals([NotificationType::OWNER_CONSULTATION_REQUESTED, $consultation->id], [$notification->type, $notification->subject_id]);
+        $this->assertEquals($consultation->status, $consultation->fresh()->status);
     }
 }

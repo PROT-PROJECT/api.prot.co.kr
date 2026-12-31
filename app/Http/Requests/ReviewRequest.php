@@ -31,6 +31,11 @@ class ReviewRequest extends BaseFormRequest
     public function update()
     {
         if ($this->isAdmin) {
+            // 이미 나만 보기인 후기를 관리자 비공개로 확정할 때는 내용을 보내지 않는다
+            if ($this->boolean('hidden_by_admin')) {
+                return ['hidden_by_admin' => ['boolean']];
+            }
+
             return [
                 'content' => ['required', 'string', 'max:' . Review::MAX_LENGTH],
                 'reply' => ['nullable', 'string', 'max:' . Review::MAX_LENGTH],

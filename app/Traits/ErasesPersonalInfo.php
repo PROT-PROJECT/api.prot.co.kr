@@ -6,6 +6,7 @@ use App\Enums\MessageType;
 use App\Models\ClientError;
 use App\Models\ContactVerification;
 use App\Models\Message;
+use App\Services\ErasureLedger;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -48,6 +49,9 @@ trait ErasesPersonalInfo
      */
     public function erasePersonalInfo(): void
     {
+        // 백업을 복원하면 지운 값이 되살아나서, 지운 계정의 종류와 번호만 DB 밖에 남긴다 (accounts:reapply-erasures)
+        ErasureLedger::record($this);
+
         // 연락처를 지우기 전에 그 번호의 인증 기록부터 지운다. 같은 번호로 새로 가입하는 중인 인증은 남긴다
         ContactVerification::query()
             ->where('contact', $this->contact)

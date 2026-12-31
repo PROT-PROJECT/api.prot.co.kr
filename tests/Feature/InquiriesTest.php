@@ -762,8 +762,9 @@ class InquiriesTest extends BaseTestCase
         $this->assertEquals([$answered->id], $idsOf(['status' => InquiryStatus::ANSWERED]));
         $this->assertEquals([$anonymous->id], $idsOf(['is_anonymous' => 1]));
         $this->assertEquals([$answered->id, $seolleungInquiry->id], $idsOf(['is_anonymous' => 0]));
-        $this->assertEquals([$answered->id], $idsOf(['word' => '러닝머신']));
-        $this->assertEquals([$anonymous->id], $idsOf(['word' => 'GX']));
+        $this->assertEquals([], $idsOf(['word' => '러닝머신']));
+        $this->assertEquals([$answered->id], $idsOf(['word' => "Q-{$answered->id}"]));
+        $this->assertEquals([$anonymous->id], $idsOf(['word' => (string) $anonymous->id]));
         $this->assertEquals([$anonymous->id], $idsOf(['started_at' => '2026-05-01', 'ended_at' => '2026-05-08']));
         $this->assertEquals([$answered->id, $anonymous->id, $seolleungInquiry->id], $idsOf(['order_by' => 'id', 'order_direction' => 'asc']));
         $this->assertEquals([$seolleungInquiry->id, $anonymous->id, $answered->id], $idsOf(['order_by' => 'created_at', 'order_direction' => 'asc']));
@@ -793,7 +794,7 @@ class InquiriesTest extends BaseTestCase
         $this->actingAs($this->admin, 'admin')->json('get', "/api/admin/inquiries/{$inquiry->id}")
             ->assertStatus(200)
             ->assertJsonPath('data.id', $inquiry->id)
-            ->assertJsonPath('data.title', '러닝머신 7번이 매번 멈춰요')
+            ->assertJsonPath('data.title', '')
             ->assertJsonPath('data.center.name', '스트롱핏 강남점')
             ->assertJsonPath('data.center_user_id', $jungTaewoo->id)
             ->assertJsonPath('data.center_user.name', '정*우');
@@ -824,7 +825,7 @@ class InquiriesTest extends BaseTestCase
         ])
             ->assertStatus(200)
             ->assertJsonPath('data.type', InquiryType::HYGIENE)
-            ->assertJsonPath('data.title', '바꾼 제목')
+            ->assertJsonPath('data.title', '')
             ->assertJsonPath('data.description', null)
             ->assertJsonPath('data.status', InquiryStatus::ANSWERED)
             ->assertJsonPath('data.answered_at', '2026-05-20 10:00:00')

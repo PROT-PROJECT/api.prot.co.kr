@@ -55,6 +55,12 @@ class ReviewController extends ApiController
     {
         $data = $request->validated();
 
+        if ($request->boolean('hidden_by_admin')) {
+            $review->update(['is_private' => 1, 'hidden_by_admin' => 1]);
+
+            return $this->success(ReviewResource::make($review->load(['trainer', 'centerUser', 'lesson'])->loadCount('reports')));
+        }
+
         DB::transaction(function () use ($data, $review) {
             $review->update([
                 'content' => $data['content'],
