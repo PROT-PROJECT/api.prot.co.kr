@@ -51,6 +51,22 @@ class LessonAttendanceController extends ApiController
         });
     }
 
+    /** 취소 마감이 지난 뒤 회원이 미리 연락한 수업을 기한 후 취소로 남긴다. 노쇼가 아니고 1회가 차감된다
+     */
+    public function lateCancel(Lesson $lesson)
+    {
+        return $this->change($lesson, function (Lesson $lesson) {
+            if ($lesson->status !== LessonStatus::SCHEDULED || Carbon::parse($lesson->scheduled_started_at)->gt(now())) {
+                return '기한 후 취소로 처리할 수 있는 수업이 아닙니다.';
+            }
+
+            $lesson->update(['status' => LessonStatus::CANCELED, 'is_late_canceled' => 1, 'is_no_show' => 0]);
+            Notifier::send([$lesson->centerUser->user], NotificationType::LESSON_CANCELED, $lesson->trainer->name, '기한 후 취소로 처리되어 PT 1회가 차감됐어요', $lesson);
+
+            return null;
+        });
+    }
+
     /** 마감 뒤 취소, 노쇼로 차감한 1회를 되돌린다. 수업마다 한 번, 이용권을 살 때 허용한 경우에만
      */
     public function restore(LessonRestoreRequest $request, Lesson $lesson)
@@ -66,6 +82,11 @@ class LessonAttendanceController extends ApiController
                 return '이 이용권은 회차를 복구할 수 없습니다.';
             }
 
+            // 확정한 정산 금액과 어긋나지 않게 마감에 들어간 수업은 트레이너가 되돌리지 않는다
+            if ($lesson->isSettled()) {
+                return '정산을 마감한 수업은 복구할 수 없습니다.';
+            }
+
             $lesson->update(['is_late_canceled' => 0, 'restored_at' => now()->format('Y-m-d H:i:s'), 'restore_reason' => $request->reason]);
             $ptTicket->decrementRoundsAfter($lesson->round);
 
@@ -74,14 +95,14 @@ class LessonAttendanceController extends ApiController
             Notifier::sendToOwner($lesson->center, NotificationType::OWNER_LESSON_RESTORED, "{$lesson->trainer->name} 트레이너가 회차를 복구했어요", "{$name} 회원 · {$request->reason}");
 
             return null;
-        });
+        }, locksCenter: true);
     }
 
-    private function change(Lesson $lesson, callable $change)
+    private function change(Lesson $lesson, callable $change, bool $locksCenter = false)
     {
         $this->checkTrainerLessonOrFail($lesson);
 
-        $rejectedMessage = DB::transaction(fn () => $change(Lesson::lockForLessonNotice($lesson)));
+        $rejectedMessage = DB::transaction(fn () => $change(Lesson::lockForLessonNotice($lesson, $locksCenter)));
 
         if ($rejectedMessage !== null) {
             return $this->failed($rejectedMessage);

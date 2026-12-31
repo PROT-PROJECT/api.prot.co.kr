@@ -1035,9 +1035,9 @@ class NotificationsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 알림_종류_42개는_모두_분류와_설정_항목과_목록_저장이_정해져_있다()
+    public function 알림_종류_44개는_모두_분류와_설정_항목과_목록_저장이_정해져_있다()
     {
-        $this->assertCount(42, NotificationType::getValues());
+        $this->assertCount(44, NotificationType::getValues());
 
         foreach (NotificationType::getValues() as $type) {
             $category = NotificationType::getCategory($type);
@@ -1220,8 +1220,10 @@ class NotificationsTest extends BaseTestCase
         $this->travel(1)->minutes();
         $this->runLessonReminders();
 
-        $this->assertEquals(['오늘 19:00 PT 30분 전이에요.', '오늘 21:00 PT 30분 전이에요.'], $this->user->notifications()->oldest('id')->pluck('message')->all());
-        $this->assertEquals(['오늘 19:00 PT 30분 전이에요.', '오늘 21:00 PT 30분 전이에요.'], $this->trainer->notifications()->oldest('id')->pluck('message')->all());
+        // 사이의 한 건은 관리자 시각 변경 알림이다
+        $moved = 'PT 수업 시간이 바뀌었어요 · ' . today()->format('n월 j일') . ' 21:00';
+        $this->assertEquals(['오늘 19:00 PT 30분 전이에요.', $moved, '오늘 21:00 PT 30분 전이에요.'], $this->user->notifications()->oldest('id')->pluck('message')->all());
+        $this->assertEquals(['오늘 19:00 PT 30분 전이에요.', $moved, '오늘 21:00 PT 30분 전이에요.'], $this->trainer->notifications()->oldest('id')->pluck('message')->all());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

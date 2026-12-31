@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\LessonStatus;
+use App\Enums\NotificationType;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\PtBookingStatus;
@@ -198,10 +199,15 @@ class Payment extends BaseModel
             $ptTicket = PtTicket::withTrashed()->lockForUpdate()->findOrFail($this->pt_ticket_id);
             $ptTicket->update(['refunded_at' => $refundedAt]);
 
-            Lesson::query()
+            $lessons = Lesson::query()
+                ->with(['centerUser.user', 'trainer'])
                 ->where('pt_ticket_id', $ptTicket->id)
                 ->where('status', LessonStatus::SCHEDULED)
-                ->update(['status' => LessonStatus::CANCELED]);
+                ->lockForUpdate()
+                ->get();
+            Lesson::query()->whereKey($lessons->modelKeys())->update(['status' => LessonStatus::CANCELED]);
+            // 알림은 커밋 뒤에 나가서, 결제 취소가 실패해 롤백되면 보내지 않는다
+            $lessons->each(fn (Lesson $lesson) => $lesson->notifyChanged(NotificationType::LESSON_CANCELED, '환불로 ' . $lesson->getScheduledLabel() . ' PT 수업이 취소됐어요'));
         }
 
         if ($this->membership_id !== null) {

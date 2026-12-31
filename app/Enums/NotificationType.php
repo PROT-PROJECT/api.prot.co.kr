@@ -61,6 +61,9 @@ final class NotificationType extends Enum
     const PAUSE_RELEASED = 'PAUSE_RELEASED';
     const OWNER_PAUSE_REQUESTED = 'OWNER_PAUSE_REQUESTED';
     const LESSON_REGISTERED = 'LESSON_REGISTERED';
+    // 트레이너의 기한 후 취소, 관리자의 수업 취소와 시각 변경, 환불로 취소된 수업. 가리키는 행은 수업이다
+    const LESSON_CANCELED = 'LESSON_CANCELED';
+    const LESSON_RESCHEDULED = 'LESSON_RESCHEDULED';
 
     public static function getLabel($value)
     {
@@ -107,6 +110,8 @@ final class NotificationType extends Enum
             self::PAUSE_RELEASED => '휴회 해제',
             self::OWNER_PAUSE_REQUESTED => '휴회 신청',
             self::LESSON_REGISTERED => '수업 등록',
+            self::LESSON_CANCELED => 'PT 수업 취소',
+            self::LESSON_RESCHEDULED => 'PT 수업 변경',
         ];
         return $items[$value] ?? null;
     }
@@ -158,6 +163,7 @@ final class NotificationType extends Enum
             $type === self::LESSON_CONFIRM_REQUESTED => "{$appPath}/home",
             $type === self::LESSON_CONFIRM_DISPUTED => "{$appPath}/mypage/confirmations",
             in_array($type, [self::LESSON_NO_SHOW, self::LESSON_RESTORED, self::LESSON_REGISTERED], true) => "{$appPath}/pt",
+            in_array($type, [self::LESSON_CANCELED, self::LESSON_RESCHEDULED], true) => $isTrainerApp ? "{$appPath}/schedule" : "{$appPath}/pt",
             in_array($type, [self::PT_BOOKING_ACCEPTED, self::PT_BOOKING_REJECTED], true) => "{$appPath}/pt/requests/{$notifiableId}",
             in_array($type, [self::PT_BOOKING_REQUESTED, self::PT_BOOKING_RESCHEDULED, self::PT_BOOKING_CANCELED], true) => "{$appPath}/schedule/requests/{$notifiableId}",
             $type === self::LESSON_REMINDER && !$isTrainerApp => "{$appPath}/pt",
@@ -250,6 +256,8 @@ final class NotificationType extends Enum
             self::PT_BOOKING_RESCHEDULED,
             self::PT_BOOKING_CANCELED,
             self::LESSON_CONFIRM_DISPUTED,
+            self::LESSON_CANCELED,
+            self::LESSON_RESCHEDULED,
         ], true);
     }
 
@@ -341,6 +349,8 @@ final class NotificationType extends Enum
             self::MEMBER_PAUSED => $rule(null, null),
             self::PAUSE_RELEASED => $rule(null, null),
             self::OWNER_PAUSE_REQUESTED => $rule(null, null),
+            self::LESSON_CANCELED => $rule(NotificationCategory::PT, null),
+            self::LESSON_RESCHEDULED => $rule(NotificationCategory::PT, null),
         ];
     }
 }

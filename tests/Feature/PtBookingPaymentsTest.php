@@ -434,6 +434,19 @@ class PtBookingPaymentsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 환불로_취소된_예정_수업은_회원과_트레이너에게_알린다()
+    {
+        $ptBooking = $this->createPaidBooking();
+        $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/pt-bookings/{$ptBooking->id}/accept")->assertStatus(200);
+        $payment = Payment::query()->sole();
+        $this->fakeTossCanceled();
+
+        $this->actingAs($this->owner)->json('patch', "/api/owner/payments/{$payment->id}/refund", ['refund_amount' => 30000])->assertStatus(200);
+
+        $this->assertSame(2, Notification::query()->where('type', 'LESSON_CANCELED')->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 토스_취소가_실패하면_대표_환불이_남지_않는다()
     {
         $ptBooking = $this->createPaidBooking();
