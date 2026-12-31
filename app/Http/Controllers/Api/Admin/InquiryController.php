@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\DB;
  */
 class InquiryController extends ApiController
 {
+    const DELETE_NOT_ALLOWED_MESSAGE = '배정된 담당자나 최고 관리자만 문의를 삭제할 수 있습니다.';
+
     public function index(InquiryRequest $request)
     {
         // 답변 상태, 유형, 익명 여부 조건은 Inquiry::filterBy 다. 기간은 접수 시각(created_at)이다
@@ -99,10 +101,20 @@ class InquiryController extends ApiController
     // 다른 모델이 참조하지 않아 행을 지운다. 첨부 사진은 모델 삭제 이벤트가 지워서 행마다 지운다 (답변 알림은 목록에 남고 가리키는 행만 없어진다)
     public function destroy(InquiryRequest $request)
     {
-        DB::transaction(function () use ($request) {
-            Inquiry::query()->whereIn('id', $request->ids)->get()->each(fn (Inquiry $inquiry) => $inquiry->delete());
+        $isDeleted = DB::transaction(function () use ($request) {
+            // 담당자 배정과 줄을 서게 행을 잡고 확인한다. 하나라도 삭제할 수 없으면 모두 남긴다
+            $inquiries = Inquiry::query()->whereIn('id', $request->ids)->lockForUpdate()->get();
+            $admin = auth()->user();
+
+            if (!$admin->isSuper() && $inquiries->contains(fn (Inquiry $inquiry) => $inquiry->assigned_admin_id !== $admin->id)) {
+                return false;
+            }
+
+            $inquiries->each(fn (Inquiry $inquiry) => $inquiry->delete());
+
+            return true;
         });
 
-        return $this->success();
+        return $isDeleted ? $this->success() : $this->failed(self::DELETE_NOT_ALLOWED_MESSAGE);
     }
 }

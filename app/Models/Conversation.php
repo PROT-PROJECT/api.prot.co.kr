@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\AdminAccessTarget;
+use App\Enums\CenterTrainerStatus;
 use App\Enums\ConversationReportStatus;
 use App\Enums\ConversationType;
 use App\Enums\MessageType;
@@ -23,6 +24,7 @@ class Conversation extends BaseModel
     const NOT_PARTICIPANT_MESSAGE = '참여하지 않은 대화입니다.';
 
     const CANNOT_SEND_MESSAGE = '대화할 수 없는 상대입니다.';
+    const RESIGNED_TRAINER_MESSAGE = '퇴사한 트레이너에게는 메시지를 보낼 수 없습니다.';
 
     const NOT_CENTER_TRAINER_MESSAGE = '지금 헬스장의 트레이너가 아닙니다.';
 
@@ -169,6 +171,15 @@ class Conversation extends BaseModel
 
         if (!$this->canSend()) {
             return self::CANNOT_SEND_MESSAGE;
+        }
+
+        // 퇴사한 트레이너와의 대화는 대표가 지난 내용만 본다
+        if ($sender instanceof Owner && $this->trainer_id !== null && CenterTrainer::query()
+            ->where('center_id', $this->center_id)
+            ->where('trainer_id', $this->trainer_id)
+            ->where('status', CenterTrainerStatus::RESIGNED)
+            ->exists()) {
+            return self::RESIGNED_TRAINER_MESSAGE;
         }
 
         return $this->sendMessage($sender, $data);
