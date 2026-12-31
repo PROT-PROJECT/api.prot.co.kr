@@ -8,6 +8,7 @@ use App\Http\Resources\CenterResource;
 use App\Http\Resources\OwnerResource;
 use App\Models\Center;
 use App\Models\CenterFacility;
+use App\Models\Owner;
 use App\Services\BusinessNumberChecker;
 use Illuminate\Support\Facades\DB;
 
@@ -45,7 +46,22 @@ class CenterController extends ApiController
 
         $owner = auth()->user();
 
-        DB::transaction(fn () => $owner->addCenter($data));
+        // 두 탭에서 동시에 눌러도 같은 지점이 두 번 생기지 않게 대표 행을 잡고 다시 본다
+        $added = DB::transaction(function () use ($owner, $data) {
+            Owner::query()->whereKey($owner->id)->lockForUpdate()->first();
+
+            if (Center::isAlreadyRegistered($data['business_number'], $data['address'])) {
+                return false;
+            }
+
+            $owner->addCenter($data);
+
+            return true;
+        });
+
+        if (!$added) {
+            return $this->failed(Center::ALREADY_REGISTERED_MESSAGE);
+        }
 
         // 지점 고르기처럼 화면이 보낸 예전 센터 대신 새 지점을 돌려줘 대표 웹이 저장된 내 정보를 새 지점으로 바꾼다
         return $this->success(OwnerResource::make($owner->ignoreRequestedCenter()->load('center')));
