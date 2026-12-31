@@ -226,12 +226,15 @@ class WithdrawnAccountErasureTest extends BaseTestCase
     {
         $ptTicket = PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id]);
         $review = Review::factory()->for(Lesson::factory()->for($ptTicket)->completed()->create())->create();
+        $checkIn = CheckIn::factory()->create(['center_user_id' => $this->leeJihoon->id]);
         $this->leeJihoon->forceFill(['user_id' => null, 'withdrawn_user_id' => $this->user->id])->save();
         $this->withdraw($this->user, 8);
 
         $this->eraseWithdrawn();
 
         $this->assertModelMissing($review);
+        $this->assertModelMissing($checkIn);
+        $this->assertTrue(CheckInRetention::query()->where('name', $this->leeJihoon->name)->exists());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
