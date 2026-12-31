@@ -133,7 +133,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
             'checked_in_on' => now()->subDays(20)->toDateString(),
         ]);
         $this->user->xpHistories()->create(['reason' => XpReason::CHECK_IN, 'xp' => 10, 'check_in_id' => $checkIn->id, 'earned_on' => $checkIn->checked_in_on]);
-        $this->user->forceFill(['xp' => 10, 'attendance_count' => 1, 'representative_title' => MemberTitle::STARTER])->save();
+        $this->user->forceFill(['xp' => 10, 'attendance_count' => 1, 'representative_title' => MemberTitle::STARTER, 'kept_title' => MemberTitle::STARTER])->save();
 
         return $checkIn;
     }
@@ -152,11 +152,13 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->withdraw($this->user, 6);
         $this->eraseWithdrawn();
         $this->assertGrowth([10, 1, MemberTitle::STARTER], 1);
+        $this->assertNotNull($this->findUser()->kept_title);
 
         $this->travel(2)->days();
         $this->eraseWithdrawn();
 
         $this->assertGrowth([0, 0, null], 0);
+        $this->assertNull($this->findUser()->kept_title);
         $this->assertModelMissing($checkIn);
         $this->assertEquals(1, CheckInRetention::query()->count());
 

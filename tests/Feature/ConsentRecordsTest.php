@@ -83,11 +83,13 @@ class ConsentRecordsTest extends BaseTestCase
         ], $this->getRecords($user));
 
         // 고르지 않았거나 예전 화면처럼 값을 보내지 않으면 동의로 남기지 않는다
-        foreach (['01087654321' => ['location' => 0], '01011112222' => []] as $contact => $agrees) {
+        foreach (['01087654321' => ['location' => 0], '01011112222' => [], '01022223333' => ['location' => '0'], '01033334444' => ['location' => '']] as $contact => $agrees) {
             $contact = (string) $contact;
             $this->verifyContact($contact);
             $this->json('post', '/api/sign-up', [...$form, 'contact' => $contact, 'agrees' => ['age' => 1, 'terms' => 1, 'privacy' => 1, ...$agrees]])->assertStatus(200);
-            $this->assertNull(User::query()->where('contact', $contact)->firstOrFail()->location_agreed_at);
+            $declined = User::query()->where('contact', $contact)->firstOrFail();
+            $this->assertNull($declined->location_agreed_at);
+            $this->assertSame([ConsentDocument::USER_TERMS], array_column($this->getRecords($declined), 0));
         }
     }
 

@@ -367,6 +367,20 @@ class UsersTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 칭호_기준을_바꾸기_전에_경험치로_얻은_가장_높은_칭호를_남긴다()
+    {
+        $migration = require database_path('migrations/2027_02_02_200000_add_kept_title_to_users.php');
+        $migration->down();
+        $expected = [9 => null, 10 => 'STARTER', 29 => 'STARTER', 30 => 'HELLINI', 69 => 'HELLINI', 70 => 'NOVICE', 199 => 'NOVICE', 200 => 'INTERMEDIATE',
+            499 => 'INTERMEDIATE', 500 => 'ADVANCED', 999 => 'ADVANCED', 1000 => 'MASTER', 1999 => 'MASTER', 2000 => 'HELLCHANG'];
+        $ids = array_map(fn (int $xp) => User::factory()->create(['xp' => $xp])->id, array_combine(array_keys($expected), array_keys($expected)));
+
+        $migration->up();
+
+        $this->assertSame($expected, array_map(fn (int $id) => User::query()->findOrFail($id)->kept_title, $ids));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 없는_대상을_부르면_내부_이름_없이_404_를_준다()
     {
         $this->actingAs(User::factory()->create())
