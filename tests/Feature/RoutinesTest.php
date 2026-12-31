@@ -89,8 +89,6 @@ class RoutinesTest extends BaseTestCase
             TrainerUser::factory()->create(['trainer_id' => $this->kimMinsu->id, 'center_user_id' => $centerUser->id]);
         }
         TrainerUser::factory()->byCode()->create(['trainer_id' => $this->parkJungho->id, 'center_user_id' => $this->leeJihoon->id]);
-        // 다른 트레이너를 코드로 등록한 회원이라, 김민수의 담당이 이어지려면 이용권이 있어야 한다
-        PtTicket::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->kimMinsu->id]);
 
         $exercises = [
             'squat' => ['바벨 백 스쿼트', '스쿼트 랙 1·2'],
@@ -1477,7 +1475,7 @@ class RoutinesTest extends BaseTestCase
         $this->travelTo(Carbon::parse('2026-12-08 18:30:00'));
         $routine = $this->createRoutine($this->kimMinsu, $this->leeJihoon, ['title' => '화요일 하체 데이', ...$this->alarmForm()]);
         // 담당이 바뀐 뒤: 연결 행은 남고 이용권은 다른 트레이너에게 있다
-        PtTicket::query()->where('center_user_id', $this->leeJihoon->id)->update(['trainer_id' => $this->parkJungho->id]);
+        PtTicket::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->parkJungho->id]);
 
         $this->storeRoutine($this->routineForm())->assertStatus(403)->assertJsonPath('message', '담당이 끝난 회원의 일지는 저장할 수 없습니다.');
         $this->updateRoutine($routine, $this->updateFormOf($routine, ['title' => '바꾼 이름']))
@@ -1498,6 +1496,8 @@ class RoutinesTest extends BaseTestCase
         $routine = $this->createRoutine($this->kimMinsu, $this->parkJiyoung, ['title' => '화요일 하체 데이', ...$this->alarmForm()]);
         $ticket = PtTicket::factory()->create(['center_user_id' => $this->parkJiyoung->id, 'trainer_id' => $this->kimMinsu->id, 'lesson_count' => 1]);
         Lesson::factory()->completed()->create(['pt_ticket_id' => $ticket->id]);
+        // 다른 트레이너를 코드로 등록만 해 둔 것은 담당을 넘긴 것이 아니다
+        TrainerUser::factory()->byCode()->create(['trainer_id' => $this->parkJungho->id, 'center_user_id' => $this->parkJiyoung->id]);
 
         $this->storeRoutine($this->routineForm(['center_user_id' => $this->parkJiyoung->id, 'title' => '마지막 수업 뒤 일지']))->assertStatus(200);
         $ticket->update(['expired_on' => '2026-12-07']);
