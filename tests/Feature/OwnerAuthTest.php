@@ -228,6 +228,7 @@ class OwnerAuthTest extends BaseTestCase
         $this->assertFalse(User::withTrashed()->where('contact', self::CONTACT)->exists());
         $this->assertFalse(Admin::query()->where('email', 'owner@naver.com')->exists());
         $this->assertNotNull($owner->terms_agreed_at);
+        $this->assertSame(['OWNER_TERMS'], $owner->consentRecords()->pluck('document')->all());
 
         $center = Center::query()->where('owner_id', $owner->id)->firstOrFail();
         $this->assertEquals('스트롱핏 강남점', $center->name);

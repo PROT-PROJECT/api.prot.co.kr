@@ -13,6 +13,7 @@ final class ConsentDocument extends Enum
     const CENTER_THIRD_PARTY = 'CENTER_THIRD_PARTY';
     const LOCATION_TERMS = 'LOCATION_TERMS';
     const PT_CANCEL_RULE = 'PT_CANCEL_RULE';
+    const OWNER_TERMS = 'OWNER_TERMS';
 
     public static function getLabel($value)
     {
@@ -26,6 +27,7 @@ final class ConsentDocument extends Enum
             self::CENTER_THIRD_PARTY => '센터 개인정보 제3자 제공',
             self::LOCATION_TERMS => '위치기반서비스 이용약관',
             self::PT_CANCEL_RULE => 'PT 이용권 취소 규정 변경',
+            self::OWNER_TERMS => '파트너 서비스 이용약관',
         ];
         return $items[$value] ?? null;
     }

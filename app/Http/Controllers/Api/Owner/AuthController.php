@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Owner;
 
+use App\Enums\ConsentDocument;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\Owner\AuthRequest;
 use App\Models\Center;
@@ -165,6 +166,7 @@ class AuthController extends ApiController
             'terms_agreed_at' => now()->toDateTimeString(),
         ]);
 
+        $owner->recordConsent(ConsentDocument::OWNER_TERMS);
         $owner->addCenter($data);
 
         return $owner;
