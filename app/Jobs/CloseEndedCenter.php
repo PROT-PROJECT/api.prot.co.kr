@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\PtBookingStatus;
 use App\Models\Center;
 use App\Models\CenterTrainer;
+use App\Models\Payment;
 use App\Models\PtBooking;
 use App\Services\TossPayments;
 use Carbon\Carbon;
@@ -80,6 +81,7 @@ class CloseEndedCenter implements ShouldQueue
                 DB::transaction(fn () => $ptBooking->reject());
             } catch (Throwable $exception) {
                 report($exception);
+                Payment::recordRefundFailure($ptBooking, $exception);
             }
 
             $lastBookingId = $ptBooking->id;

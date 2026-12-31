@@ -14,6 +14,8 @@ use App\Models\CenterTrainer;
 use App\Models\Owner;
 use App\Services\SubscriptionBilling;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -122,6 +124,37 @@ class CenterController extends ApiController
         $billing->cancelContract($center->subscription);
 
         return $this->success();
+    }
+
+    // 합의가 필요한데 아직 표시하지 않은 지점 (대시보드)
+    public function pendingProcessingAgreements()
+    {
+        return $this->success(Center::query()
+            ->where('processing_agreement_required', true)
+            ->whereNull('processing_agreed_at')
+            ->orderBy('id')
+            ->get(['id', 'name']));
+    }
+
+    public function processingAgreement(Center $center)
+    {
+        return $this->respondProcessingAgreement($center);
+    }
+
+    public function saveProcessingAgreement(Request $request, Center $center)
+    {
+        $request->validate(['agreed' => ['required', 'boolean']]);
+        $center->update(['processing_agreed_at' => $request->boolean('agreed') ? ($center->processing_agreed_at ?? now()->toDateTimeString()) : null]);
+
+        return $this->respondProcessingAgreement($center);
+    }
+
+    private function respondProcessingAgreement(Center $center)
+    {
+        return $this->success([
+            'processing_agreement_required' => (bool) $center->processing_agreement_required,
+            'processing_agreed_at' => $center->processing_agreed_at === null ? null : Carbon::parse($center->processing_agreed_at)->toDateTimeString(),
+        ]);
     }
 
     private function respondContract(CenterSubscription $subscription)

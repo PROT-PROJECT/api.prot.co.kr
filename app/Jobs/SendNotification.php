@@ -101,6 +101,26 @@ class SendNotification implements ShouldQueue
         return $at->hour >= self::QUIET_STARTED_HOUR || $at->hour < self::QUIET_ENDED_HOUR;
     }
 
+    // 지금 이 계정에 지점 광고 푸시를 보내도 되는지. 큐에 넣은 뒤에 바뀔 수 있어 SendPush 가 보낼 때마다 다시 본다
+    public static function canSendMarketing(string $accountType, int $accountId, int $centerId): bool
+    {
+        if (self::isQuietTime(now())) {
+            return false;
+        }
+
+        $accountClass = Relation::getMorphedModel($accountType);
+
+        return $accountClass::query()
+            ->whereKey($accountId)
+            ->whereNotificationEnabled(NotificationSettingType::PUSH)
+            ->whereNotificationEnabled(NotificationType::getSettingType(NotificationType::EVENT_PUBLISHED))
+            ->whereHas('consentRecords', fn (Builder $consentQuery) => $consentQuery
+                ->where('document', ConsentDocument::MARKETING)
+                ->where('center_id', $centerId)
+                ->whereNull('withdrawn_at'))
+            ->exists();
+    }
+
     // 받는 사람마다 알림을 한 번에 남기고, 푸시를 열면 그 알림을 읽음으로 바꾸게 받는 계정 id => 알림 id 를 돌려준다
     private function saveNotifications(Collection $accounts): SupportCollection
     {
@@ -134,13 +154,15 @@ class SendNotification implements ShouldQueue
     // 푸시 알림 허용을 끈 사람과 마케팅 수신에 동의하지 않은 사람(마케팅 알림일 때)은 목록에만 남는다. 기기마다 잡이 따로라 한 기기의 실패가 다른 기기 푸시를 막지 않는다
     private function dispatchPushes(Collection $accounts, SupportCollection $notificationIds): void
     {
+        $marketingCenterId = NotificationType::isMarketing($this->type) ? Notice::withTrashed()->findOrFail($this->notifiableId)->center_id : null;
+
         $pushAccountIds = $this->accountQuery()
             ->whereIn('id', $accounts->modelKeys())
             ->whereNotificationEnabled(NotificationSettingType::PUSH)
             // 지점 광고는 그 지점 광고에 동의한 사람에게만 보낸다
-            ->when(NotificationType::isMarketing($this->type), fn (Builder $query) => $query->whereHas('consentRecords', fn (Builder $consentQuery) => $consentQuery
+            ->when($marketingCenterId !== null, fn (Builder $query) => $query->whereHas('consentRecords', fn (Builder $consentQuery) => $consentQuery
                 ->where('document', ConsentDocument::MARKETING)
-                ->where('center_id', Notice::withTrashed()->findOrFail($this->notifiableId)->center_id)
+                ->where('center_id', $marketingCenterId)
                 ->whereNull('withdrawn_at')))
             ->pluck('id');
 
@@ -164,6 +186,7 @@ class SendNotification implements ShouldQueue
                 $notificationIds->get($pushToken->account_id),
                 // 그 화면을 열기 전에 트레이너앱이 고를 지금 센터. 그 센터를 쓸 수 있는지는 받는 사람마다 다르다 (getCenterId)
                 NotificationType::getCenterId($this->type, $appPath, $url, $notifiable, $accounts->find($pushToken->account_id)),
+                $marketingCenterId,
             ));
     }
 

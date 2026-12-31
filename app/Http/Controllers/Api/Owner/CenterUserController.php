@@ -111,8 +111,14 @@ class CenterUserController extends ApiController
 
             CenterUser::lockSameContact($center->id, $request->contact);
 
-            if (!Center::query()->whereKey($center->id)->lockForUpdate()->first()) {
+            $locked = Center::query()->whereKey($center->id)->lockForUpdate()->first();
+
+            if (!$locked) {
                 return Center::NOT_SELECTED_MESSAGE;
+            }
+
+            if (!$locked->canRegisterMembers()) {
+                return Center::PROCESSING_AGREEMENT_MESSAGE;
             }
 
             if (CenterUser::findSameContactLocked($center->id, $request->contact)->isNotEmpty()) {
@@ -344,6 +350,11 @@ class CenterUserController extends ApiController
 
         if ($centerUsers->count() !== $ids->count()) {
             return $this->failed('자기 센터 회원만 고를 수 있습니다.');
+        }
+
+        // 합의 대기 지점은 회원이 문자를 받아도 연결할 수 없으니 보내지 않는다 (24시간 제한도 기록하지 않는다)
+        if (!$center->canRegisterMembers()) {
+            return $this->failed(Center::PROCESSING_AGREEMENT_MESSAGE);
         }
 
         $linkRequestedCenterUsers = $centerUsers

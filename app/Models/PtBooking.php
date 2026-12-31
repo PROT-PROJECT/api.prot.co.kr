@@ -56,7 +56,27 @@ class PtBooking extends BaseModel
 
     protected $casts = [
         'purposes' => 'array',
+        'product_snapshot' => 'array',
     ];
+
+    /*
+     * 상품을 고른 신청의 신청 때 상품 값 (수락할 때 만들 이용권, 기간 확인). 결제한 신청은 결제 주문, 결제 없는 신청은 신청에 남긴 값이고,
+     * 남긴 값이 없는 예전 신청은 지금 상품이다. 돌려주는 모델은 저장하지 않는다
+     */
+    public function getProductAtRequest(): PtProduct
+    {
+        $order = PtBookingOrder::query()->where('pt_booking_id', $this->id)->first();
+
+        if ($order) {
+            return $order->toPtProductSnapshot();
+        }
+
+        $product = PtProduct::withTrashed()->findOrFail($this->pt_product_id);
+
+        return $this->product_snapshot === null
+            ? $product
+            : $product->forceFill([...$this->product_snapshot, 'name' => $this->product_name, 'lesson_minutes' => $this->lesson_minutes]);
+    }
 
     public function getRound(): int
     {
@@ -301,6 +321,12 @@ class PtBooking extends BaseModel
     public function ptTicket()
     {
         return $this->belongsTo(PtTicket::class)->withTrashed();
+    }
+
+    // 신청 때 앱에서 한 결제. 결제 없는 신청은 null 이다
+    public function payment()
+    {
+        return $this->hasOne(Payment::class);
     }
 
     public function lesson()

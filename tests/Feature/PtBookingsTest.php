@@ -2334,4 +2334,15 @@ class PtBookingsTest extends BaseTestCase
         $this->assertFalse(PtBooking::isApprovalDeadlinePassed('2026-05-13 10:31:00'));
     }
 
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 결제_없는_신청은_신청_뒤_상품을_고쳐도_신청_때_값으로_이용권을_만든다()
+    {
+        $this->storeBooking(['pt_product_id' => $this->trial->id])->assertStatus(200);
+        $this->trial->update(['name' => '바뀐 체험', 'lesson_count' => 5, 'price' => 1000, 'valid_months' => 12]);
+
+        $this->accept(PtBooking::query()->latest('id')->first())->assertStatus(200);
+
+        $ptTicket = PtTicket::query()->latest('id')->first();
+        $this->assertSame(['PT 무료 체험', 1, 0, '2026-06-12'], [$ptTicket->name, (int) $ptTicket->lesson_count, (int) $ptTicket->price, $ptTicket->expired_on]);
+    }
 }

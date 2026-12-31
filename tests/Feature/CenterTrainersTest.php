@@ -96,6 +96,19 @@ class CenterTrainersTest extends BaseTestCase
         $this->actingAs($this->trainer, 'trainer')->addCenter(['code' => 'YS728'])->assertStatus(200);
     }
 
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function test_deleting_a_center_withdraws_the_third_party_consent(): void
+    {
+        $this->addCenter(['code' => 'YS728'])->assertStatus(200);
+        $centerTrainer = CenterTrainer::query()->where('trainer_id', $this->trainer->id)->where('center_id', $this->yeoksam->id)->sole();
+
+        $this->deleteCenterTrainer($centerTrainer)->assertStatus(200);
+        $this->assertNotNull($this->trainer->consentRecords()->where('document', 'CENTER_THIRD_PARTY')->sole()->withdrawn_at);
+
+        $this->addCenter(['code' => 'YS728'])->assertStatus(200);
+        $this->assertSame(1, $this->trainer->consentRecords()->where('document', 'CENTER_THIRD_PARTY')->whereNull('withdrawn_at')->count());
+    }
+
     private function addCenter(array $data)
     {
         return $this->json('post', '/api/trainer/center-trainers', ['agrees' => ['third_party' => true], ...$data]);
@@ -1138,5 +1151,17 @@ class CenterTrainersTest extends BaseTestCase
         $row = collect($this->getOwnerTrainers()->assertStatus(200)->json('data'))->firstWhere('id', $this->gangnamCenterTrainer->id);
 
         $this->assertEquals([230000, 3], [$row['single_pt_amount'], $row['single_pt_count']]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자는_퇴사_처리한_소속을_삭제할_수_없다()
+    {
+        $resigned = $this->addCenterTrainer(Trainer::factory()->create(), $this->gangnam, CenterTrainerStatus::RESIGNED, 10);
+
+        $this->actingAs($this->admin, 'admin')->json('delete', '/api/admin/center-trainers', ['ids' => [$this->seolleungCenterTrainer->id, $resigned->id]])
+            ->assertStatus(403);
+
+        $this->assertDatabaseHas('center_trainers', ['id' => $resigned->id]);
+        $this->assertDatabaseHas('center_trainers', ['id' => $this->seolleungCenterTrainer->id]);
     }
 }

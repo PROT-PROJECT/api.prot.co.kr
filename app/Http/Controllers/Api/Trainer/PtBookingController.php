@@ -16,8 +16,6 @@ use App\Models\Lesson;
 use App\Models\MembershipPause;
 use App\Models\Payment;
 use App\Models\PtBooking;
-use App\Models\PtBookingOrder;
-use App\Models\PtProduct;
 use App\Models\PtTicket;
 use App\Models\Trainer;
 use App\Services\Notifier;
@@ -146,8 +144,8 @@ class PtBookingController extends ApiController
 
                 // 신청 뒤 상품을 숨기거나 지워도 신청 때 고른 상품으로 이용권을 만든다 (10 다른 묶음 모델에 더할 것 5)
                 // 신청 때 토스페이먼츠로 결제한 신청은 결제 주문 때의 상품 값(이름, 횟수, 1회 시간, 가격, 유효 개월)으로 만든다. 결제한 뒤 상품을 고쳐도 결제한 값의 이용권이 생긴다 (사용자 지시 11-30)
-                $order = PtBookingOrder::query()->where('pt_booking_id', $ptBooking->id)->first();
-                $ptProduct = $order ? $order->toPtProductSnapshot() : PtProduct::withTrashed()->findOrFail($ptBooking->pt_product_id);
+                // 결제 없는 신청도 신청 때 남긴 상품 값으로 만든다
+                $ptProduct = $ptBooking->getProductAtRequest();
 
                 if ($ptProduct->type === PtProductType::TRIAL && $centerUser->hasTrialTicket()) {
                     return PtBooking::TRIAL_ONCE_MESSAGE;
@@ -207,6 +205,8 @@ class PtBookingController extends ApiController
         try {
             $result = DB::transaction(fn () => $ptBooking->reject());
         } catch (TossPaymentException $exception) {
+            Payment::recordRefundFailure($ptBooking, $exception);
+
             return $this->failed($exception->getMessage());
         }
 

@@ -104,7 +104,7 @@ class MembershipPauseController extends ApiController
             $pause->update(['status' => MembershipPause::REJECTED, 'reject_reason' => $request->reason, 'decided_at' => now()]);
             Notifier::send([$pause->centerUser->user], NotificationType::PAUSE_DECIDED, '휴회가 거절됐어요', $request->reason);
             $items = MembershipPause::getExtensions($pause->centerUser, $pause->started_on, $pause->ended_on);
-            Notifier::send($pause->getTrainers($items), NotificationType::MEMBER_PAUSED, '휴회 거절', "{$pause->centerUser->name} 회원의 휴회 신청이 거절됐어요");
+            Notifier::send($pause->getTrainers($items)->concat($pause->getAssignedTrainers())->unique('id'), NotificationType::MEMBER_PAUSED, '휴회 거절', "{$pause->centerUser->name} 회원의 휴회 신청이 거절됐어요");
 
             return null;
         });

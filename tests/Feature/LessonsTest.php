@@ -7,6 +7,7 @@ use App\Enums\ConversationType;
 use App\Enums\LessonStatus;
 use App\Enums\MessageType;
 use App\Enums\NotificationType;
+use App\Enums\PtBookingStatus;
 use App\Models\CenterTrainer;
 use App\Models\CenterUser;
 use App\Models\Conversation;
@@ -23,6 +24,7 @@ use App\Models\Trainer;
 use App\Utils\Constants;
 use App\Utils\StringUtils;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Http;
 use Tests\BaseTestCase;
@@ -1452,5 +1454,39 @@ class LessonsTest extends BaseTestCase
         $rows = collect($this->getTrainerLessons(['date' => '2026-05-12'])->json('data'))->keyBy('id');
         $this->assertEquals($started->journal->id, $rows[$started->id]['journal']['id']);
         $this->assertNull($rows[$notStarted->id]['journal']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자의_시각_변경과_취소는_승인된_신청을_옮기고_회원과_트레이너에게_알린다()
+    {
+        $lesson = $this->createLesson(['scheduled_started_at' => today()->addDays(2)->setTime(9, 0)->format('Y-m-d H:i:s'), 'scheduled_ended_at' => today()->addDays(2)->setTime(10, 0)->format('Y-m-d H:i:s')]);
+        $ptBooking = PtBooking::factory()->create([
+            'center_user_id' => $lesson->center_user_id,
+            'trainer_id' => $lesson->trainer_id,
+            'pt_ticket_id' => $lesson->pt_ticket_id,
+            'status' => PtBookingStatus::ACCEPTED,
+            'scheduled_started_at' => $lesson->scheduled_started_at,
+            'scheduled_ended_at' => $lesson->scheduled_ended_at,
+        ]);
+        $lesson->update(['pt_booking_id' => $ptBooking->id]);
+        $moved = ['scheduled_started_at' => today()->addDays(3)->setTime(9, 0)->format('Y-m-d H:i:s'), 'scheduled_ended_at' => today()->addDays(3)->setTime(10, 0)->format('Y-m-d H:i:s')];
+
+        $this->updateAdminLessonStatus($lesson, LessonStatus::SCHEDULED, $moved)->assertStatus(200);
+        $this->assertDatabaseHas('pt_bookings', ['id' => $ptBooking->id, 'rescheduled_at' => null, ...$moved]);
+        $this->assertSame(2, DB::table('notifications')->where('type', 'LESSON_RESCHEDULED')->count());
+
+        $this->updateAdminLessonStatus($lesson, LessonStatus::CANCELED, $moved)->assertStatus(200);
+        $this->assertSame(2, DB::table('notifications')->where('type', 'LESSON_CANCELED')->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자가_완료로_바꾼_수업은_수업_종료_카드를_한_번_보낸다()
+    {
+        $lesson = $this->createLesson(['scheduled_started_at' => today()->subDay()->setTime(9, 0)->format('Y-m-d H:i:s'), 'scheduled_ended_at' => today()->subDay()->setTime(10, 0)->format('Y-m-d H:i:s')]);
+
+        $this->updateAdminLessonStatus($lesson, LessonStatus::COMPLETED)->assertStatus(200);
+        $this->updateAdminLessonStatus($lesson, LessonStatus::COMPLETED)->assertStatus(200);
+
+        $this->assertSame(1, DB::table('messages')->where('lesson_id', $lesson->id)->where('type', 'LESSON_ENDED')->count());
     }
 }

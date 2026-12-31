@@ -48,6 +48,10 @@ class CenterUserController extends ApiController
             $alreadyLinked = $centerUser !== null;
 
             if (!$centerUser) {
+                if (!$center->canRegisterMembers()) {
+                    throw new HttpResponseException($this->failed(Center::MEMBER_PROCESSING_AGREEMENT_MESSAGE));
+                }
+
                 if (!$request->boolean('agrees.third_party')) {
                     throw new HttpResponseException($this->failed(self::THIRD_PARTY_AGREEMENT_REQUIRED_MESSAGE));
                 }
@@ -83,8 +87,15 @@ class CenterUserController extends ApiController
     {
         CenterUser::lockSameContact($center->id, $user->contact);
 
-        if (!Center::query()->whereKey($center->id)->lockForUpdate()->first()) {
+        $lockedCenter = Center::query()->whereKey($center->id)->lockForUpdate()->first();
+
+        if (!$lockedCenter) {
             throw new HttpResponseException($this->failed(self::NOT_FOUND_CENTER_MESSAGE));
+        }
+
+        // 잠금을 기다리는 사이 합의 표시가 취소됐으면 연결하지 않는다
+        if (!$lockedCenter->canRegisterMembers()) {
+            throw new HttpResponseException($this->failed(Center::MEMBER_PROCESSING_AGREEMENT_MESSAGE));
         }
 
         $sameContactRows = CenterUser::findSameContactLocked($center->id, $user->contact);

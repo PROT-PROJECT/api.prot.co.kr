@@ -6,6 +6,8 @@ use App\Enums\ConversationReportReason;
 use App\Enums\ConversationReportStatus;
 use App\Models\Conversation;
 use App\Models\ConversationReport;
+use App\Enums\NotificationType;
+use App\Models\Notification;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesConversations;
 
@@ -166,6 +168,26 @@ class ConversationReportsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 담당자가_상세를_처음_연_시각을_최초_확인_시각으로_남긴다()
+    {
+        $report = ConversationReport::factory()->for($this->conversation)->create(['user_id' => $this->user->id]);
+        $url = "/api/admin/conversations/{$this->conversation->id}";
+
+        $this->actingAs($this->admin, 'admin');
+        // 담당자가 아닐 때 본 것은 남기지 않는다
+        $this->json('get', $url)->assertStatus(200)->assertJsonPath('data.reports.0.first_checked_at', null);
+        $this->assertNull($report->fresh()->first_checked_at);
+
+        $this->json('patch', "{$url}/assignee", ['admin_id' => $this->admin->id])->assertStatus(200);
+        $this->json('get', $url)->assertStatus(200);
+        $checkedAt = $report->fresh()->first_checked_at;
+        $this->assertNotNull($checkedAt);
+
+        $this->travel(1)->days();
+        $this->json('get', $url)->assertStatus(200)->assertJsonPath('data.reports.0.first_checked_at', $checkedAt);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 처리_전_긴급_신고가_있는_대화를_정렬과_상관없이_먼저_보여_준다()
     {
         $urgent = $this->conversation;
@@ -190,5 +212,31 @@ class ConversationReportsTest extends BaseTestCase
         $this->json('get', "/api/conversations/{$this->conversation->id}")->assertStatus(200)
             ->assertJsonMissingPath('data.reports')->assertJsonMissingPath('data.report_count')->assertJsonMissingPath('data.pending_report_count');
         $this->json('patch', "/api/admin/conversations/{$this->conversation->id}/reports/handle")->assertStatus(401);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 조치_결과를_적어_처리하면_신고한_사람에게_알리고_이의제기_건은_답을_적어야_한다()
+    {
+        $report = ConversationReport::factory()->for($this->conversation)->create(['user_id' => $this->user->id]);
+        ConversationReport::factory()->for($this->conversation)->create(['user_id' => $this->user->id]);
+        $url = "/api/admin/conversations/{$this->conversation->id}";
+        $this->actingAs($this->admin, 'admin');
+        $this->json('patch', "{$url}/assignee", ['admin_id' => $this->admin->id])->assertStatus(200);
+        $handle = fn (array $data = []) => $this->json('patch', "{$url}/reports/handle", ['last_report_id' => ConversationReport::query()->max('id'), ...$data]);
+
+        $handle(['result_message' => str_repeat('가', ConversationReport::RESULT_MAX_LENGTH + 1)])->assertStatus(422);
+        $handle(['result_message' => '확인하고 조치했습니다.'])->assertStatus(200);
+
+        $this->assertEquals('확인하고 조치했습니다.', $report->fresh()->result_message);
+        $this->assertNotNull($report->fresh()->result_notified_at);
+        $this->assertEquals([[NotificationType::REPORT_RESULT, $this->user->id]], Notification::query()->get()->map(fn (Notification $notification) => [$notification->type, $notification->account_id])->all());
+
+        // 이의제기가 들어오면 다시 처리 전이 되고, 답은 처음 안내를 남긴 채 따로 적는다
+        $report->refresh()->update(['appealed_at' => now()->format('Y-m-d H:i:s'), 'appeal_reason' => '다시 확인해 주세요.', 'handled_at' => null]);
+        $handle()->assertStatus(403)->assertJsonPath('message', ConversationReport::APPEAL_ANSWER_REQUIRED_MESSAGE);
+        $handle(['result_message' => '다시 확인했습니다.'])->assertStatus(200);
+
+        $this->assertEquals(['확인하고 조치했습니다.', '다시 확인했습니다.'], [$report->fresh()->result_message, $report->fresh()->appeal_result_message]);
+        $this->assertNotNull($report->fresh()->handled_at);
     }
 }

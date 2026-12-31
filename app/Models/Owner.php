@@ -71,6 +71,7 @@ class Owner extends Authenticatable implements JWTSubject
             'address' => $data['address'],
             'latitude' => $data['latitude'] ?? null,
             'longitude' => $data['longitude'] ?? null,
+            'processing_agreement_required' => true,
         ]);
 
         $this->update(['center_id' => $center->id]);

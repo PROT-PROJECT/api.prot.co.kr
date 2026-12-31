@@ -137,6 +137,9 @@ class User extends Authenticatable implements HasMedia, JWTSubject
             $requestClass::query()->whereIn('center_user_id', $centerUserIds)->whereNotNull('description')->update(['description' => null]);
         }
 
+        // 예약 변경·취소 요청에 회원이 적은 사유 (회차 복구 사유는 트레이너가 적은 글이다)
+        DB::table('lesson_requests')->whereIn('center_user_id', $centerUserIds)->where('type', '!=', 'RESTORE')->update(['reason' => null]);
+
         $this->blocks()->delete();
         TrainerBlock::query()->where('user_id', $this->id)->delete();
     }

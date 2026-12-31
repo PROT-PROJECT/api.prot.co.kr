@@ -99,7 +99,7 @@ class PtBookingController extends ApiController
         $centerUser = $this->getCurrentCenterUserOrFail();
 
         $ptBookings = PtBooking::query()
-            ->with(['trainer.trainerProfile', 'lesson', 'centerSubscription', 'centerUser', 'ptTicket', 'bookableCenterTrainers'])
+            ->with(['trainer.trainerProfile', 'lesson', 'centerSubscription', 'centerUser', 'ptTicket', 'bookableCenterTrainers', 'payment'])
             ->where('center_user_id', $centerUser->id)
             ->latest()
             ->latest('id')
@@ -518,6 +518,8 @@ class PtBookingController extends ApiController
             'pt_ticket_id' => $choice instanceof PtTicket ? $choice->id : null,
             'product_name' => $choice->name,
             'lesson_minutes' => $choice->lesson_minutes,
+            // 결제 없는 상품 신청만 남긴다 (결제한 신청은 결제 주문에 있다)
+            'product_snapshot' => $choice instanceof PtProduct && $order === null ? $choice->only(['type', 'lesson_count', 'price', 'valid_months', 'valid_days', 'pause_rule']) : null,
             'scheduled_started_at' => $scheduledStartedAt,
             'scheduled_ended_at' => $scheduledEndedAt,
             'purposes' => $input['purposes'] ?? null,
@@ -653,6 +655,8 @@ class PtBookingController extends ApiController
         try {
             $result = DB::transaction(fn () => $this->cancelInTransaction($ptBooking));
         } catch (TossPaymentException $exception) {
+            Payment::recordRefundFailure($ptBooking, $exception);
+
             return $this->failed($exception->getMessage());
         }
 
@@ -741,7 +745,7 @@ class PtBookingController extends ApiController
     // 아직 이용권이 없는 상품 신청에서 고를 수 있는 마지막 날. 결제한 신청은 주문 때의 기간 값을 쓴다
     private function getProductLastDay(PtBooking $ptBooking): string
     {
-        $product = PtBookingOrder::query()->where('pt_booking_id', $ptBooking->id)->first() ?? PtProduct::withTrashed()->findOrFail($ptBooking->pt_product_id);
+        $product = $ptBooking->getProductAtRequest();
 
         return MembershipPause::getExpiryIfIssuedToday($ptBooking->center_user_id, $product->valid_days, (int) $product->valid_months);
     }

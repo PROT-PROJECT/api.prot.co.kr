@@ -34,24 +34,24 @@ class Workout extends BaseModel
         $query->whereWithinDays('started_at', $date->toDateString(), $date->toDateString());
     }
 
-    // 같은 날 같은 루틴을 다시 시작하면 이어서 할 진행 중 운동 (그날 시작했고 끝나지 않았다)
-    public function scopeInProgressOn(Builder $query, Carbon $date): void
-    {
-        $query->whereNull($query->qualifyColumn('ended_at'))->startedOn($date);
-    }
-
-    // 그 명부 행이 오늘 시작해 끝내지 않은 운동을 마지막에 시작한 것부터 (루틴 시작의 이어서 할 운동, 홈 운동 카드의 진행 중 운동)
+    /*
+     * 그 명부 행의 진행 중 운동을 마지막에 시작한 것부터 (루틴 시작의 이어서 할 운동, 홈 운동 카드의 진행 중 운동).
+     * 오늘 시작했거나, 자정을 넘겨도 끝낼 수 있게 시작한 지 출석 자동 퇴장 시간(CheckIn::AUTO_CHECK_OUT_HOURS)이 지나지 않은 운동이다
+     */
     public function scopeLatestInProgressToday(Builder $query, CenterUser $centerUser): void
     {
+        $since = now()->subHours(CheckIn::AUTO_CHECK_OUT_HOURS)->format('Y-m-d H:i:s');
+
         $query->where($query->qualifyColumn('center_user_id'), $centerUser->id)
-            ->inProgressOn(today())
+            ->whereNull($query->qualifyColumn('ended_at'))
+            ->where(fn (Builder $recentQuery) => $recentQuery->startedOn(today())->orWhere($recentQuery->qualifyColumn('started_at'), '>', $since))
             ->latest('started_at')
             ->latest('id');
     }
 
     /*
-     * 회원 홈 운동 카드의 진행 중 운동. 그 명부 행이 오늘 시작해 끝내지 않은 운동이고, 여러 개면 마지막에 시작한 운동이다.
-     * 어제 시작해 끝내지 않은 운동은 루틴 시작이 이어 주지 않고 새 운동을 만들므로 보지 않는다
+     * 회원 홈 운동 카드의 진행 중 운동 (scopeLatestInProgressToday). 여러 개면 마지막에 시작한 운동이다.
+     * 그보다 오래 끝내지 않은 운동은 루틴 시작이 이어 주지 않고 새 운동을 만들므로 보지 않는다
      */
     public static function findTodayInProgress(CenterUser $centerUser): ?self
     {

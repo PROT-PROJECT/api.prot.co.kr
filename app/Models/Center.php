@@ -90,6 +90,14 @@ class Center extends BaseModel implements HasMedia
     }
 
     const NOT_SELECTED_MESSAGE = '선택한 헬스장이 없습니다.';
+    const PROCESSING_AGREEMENT_MESSAGE = '개인정보 처리위탁 합의가 끝나기 전이라 회원을 등록할 수 없어요. 프로티 고객센터에 문의해 주세요.';
+    const MEMBER_PROCESSING_AGREEMENT_MESSAGE = '아직 회원 등록을 받지 않는 헬스장이에요. 헬스장에 문의해 주세요.';
+
+    // 새 지점은 관리자가 처리위탁 합의 완료로 표시하기 전까지 회원을 등록하지 않는다
+    public function canRegisterMembers(): bool
+    {
+        return !$this->processing_agreement_required || $this->processing_agreed_at !== null;
+    }
 
     const UNUSABLE_MESSAGE = '지금 이용할 수 없는 헬스장입니다.';
 

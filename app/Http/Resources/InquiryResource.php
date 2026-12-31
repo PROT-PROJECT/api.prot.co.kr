@@ -18,7 +18,8 @@ class InquiryResource extends JsonResource
         // 대표 경로는 익명 문의의 회원을 내려주지 않는다. 명부 행 id 가 남으면 대표 웹 회원 관리에서 누구인지 찾을 수 있다 (정해야할것 14-B). 회원 본인과 관리자는 본다
         $isUserHidden = $request->is('api/owner/*') && $this->is_anonymous;
 
-        // 관리자에게는 원문 열람(배정된 담당자, 사유 기록) 응답에만 내용과 답변을 싣는다. 첨부 사진은 별도 승인이 필요해 장수만 싣는다
+        // 관리자에게는 원문 열람(배정된 담당자, 사유 기록) 응답에만 제목, 내용, 답변을 싣는다. 첨부 사진은 별도 승인이 필요해 장수만 싣는다.
+        // 가린 제목은 null 이 아니라 빈 글자다 (배포돼 있는 관리자 화면이 글자 함수를 쓴다)
         $isAdmin = $request->is('api/admin/*');
         $isContentHidden = $isAdmin && !$request->is('api/admin/*/*/original');
         $photos = $this->photoImgs()->useMedia();
@@ -28,7 +29,7 @@ class InquiryResource extends JsonResource
             'center_id' => $this->center_id,
             'center_user_id' => $isUserHidden ? null : $this->center_user_id,
             'type' => $this->type,
-            'title' => $this->title,
+            'title' => $isContentHidden ? '' : $this->title,
             'description' => $isContentHidden ? null : $this->description,
             'is_anonymous' => $this->is_anonymous,
             'answer' => $isContentHidden ? null : $this->answer,

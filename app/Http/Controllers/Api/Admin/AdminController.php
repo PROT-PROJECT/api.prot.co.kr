@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\AdminRequest;
 use App\Http\Resources\AdminResource;
 use App\Models\Admin;
+use App\Models\AdminActivityLog;
 use App\Utils\Constants;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +36,12 @@ class AdminController extends ApiController
             return $this->failed(Admin::DUPLICATE_EMAIL_MESSAGE);
         }
 
-        $admin = Admin::query()->create($request->validated());
+        $admin = DB::transaction(function () use ($request) {
+            $admin = Admin::query()->create($request->validated());
+            AdminActivityLog::record(AdminActivityLog::ADMIN_CREATED, auth()->id(), $admin->id, null, $admin->role);
+
+            return $admin;
+        });
 
         return $this->success(AdminResource::make($admin));
     }
@@ -64,11 +70,21 @@ class AdminController extends ApiController
                 return Admin::NOT_FOUND_MESSAGE;
             }
 
+            $oldRole = $lockedAdmin->role;
+
             $lockedAdmin->update([
                 'name' => $request->name,
                 ...($request->filled('role') ? ['role' => $request->role] : []),
                 ...($request->filled('password') ? ['password' => $request->password, 'password_changed_at' => now()] : []),
             ]);
+
+            if ($lockedAdmin->role !== $oldRole) {
+                AdminActivityLog::record(AdminActivityLog::ROLE_CHANGED, auth()->id(), $lockedAdmin->id, $oldRole, $lockedAdmin->role);
+            }
+
+            if ($request->filled('password')) {
+                AdminActivityLog::record(AdminActivityLog::PASSWORD_CHANGED, auth()->id(), $lockedAdmin->id);
+            }
 
             if (!$lockedAdmin->canTakeCase()) {
                 Admin::releaseOpenCases([$lockedAdmin->id]);
@@ -99,6 +115,7 @@ class AdminController extends ApiController
 
             Admin::releaseOpenCases($lockedAdmins->modelKeys());
             $lockedAdmins->each->delete();
+            $lockedAdmins->each(fn (Admin $admin) => AdminActivityLog::record(AdminActivityLog::ADMIN_DELETED, auth()->id(), $admin->id, $admin->role));
 
             return null;
         });

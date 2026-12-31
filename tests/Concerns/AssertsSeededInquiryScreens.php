@@ -82,7 +82,11 @@ trait AssertsSeededInquiryScreens
      */
     protected function assertLeeJihoonInquiryCenters(): void
     {
-        $rows = collect($this->actingAs($this->getInquiryUser('이지훈'))->json('get', '/api/inquiries/centers', [
+        // 화면은 위치서비스에 동의한 회원만 위치를 보낸다. 동의하지 않은 계정이 보낸 위치는 서버가 쓰지 않는다
+        $user = $this->getInquiryUser('이지훈');
+        $user->update(['location_agreed_at' => now()]);
+
+        $rows = collect($this->actingAs($user)->json('get', '/api/inquiries/centers', [
             'latitude' => TestSeeder::GANGNAM_STATION_LATITUDE,
             'longitude' => TestSeeder::GANGNAM_STATION_LONGITUDE,
         ])->assertStatus(200)->json('data'));

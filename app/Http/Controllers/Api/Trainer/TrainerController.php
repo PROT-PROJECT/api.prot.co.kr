@@ -26,6 +26,15 @@ class TrainerController extends ApiController
         return $this->success(TrainerResource::make(auth()->user()->refresh()->load('center')));
     }
 
+    /** 위치기반서비스 이용약관 동의 철회. 회원(UserController::withdrawLocation)과 같다
+     */
+    public function withdrawLocation()
+    {
+        auth()->user()->withdrawLocationTerms();
+
+        return $this->success(TrainerResource::make(auth()->user()->refresh()->load('center')));
+    }
+
     /** 트레이너 탈퇴 (마이 트레이너 탈퇴 모달의 해지하기, 정해야할것 16-6). 관리자 탈퇴 처리(DELETE /api/admin/trainers)와 같이 soft delete 만 한다.
      * 탈퇴 사유는 골라도 되고 안 골라도 된다. 7일 안에는 계정을 복구할 수 있다 (AuthController::restore). 소속, 담당 이용권, 예정 수업, 상품, 가능시간은 그대로 남는다 (16-10).
      * 기기 토큰은 deleted 이벤트가 지운다 (ReceivesNotifications). 탈퇴 뒤 7일 안에는 같은 번호로 다시 가입할 수 없다 (JoinsByContact)

@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Exceptions\TossPaymentException;
 use App\Enums\LessonStatus;
+use App\Enums\NotificationType;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\PtBookingStatus;
@@ -10,6 +12,7 @@ use App\Services\TossPayments;
 use App\Traits\FiltersByDays;
 use App\Utils\MathUtils;
 use Carbon\Carbon;
+use Throwable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 
@@ -169,6 +172,22 @@ class Payment extends BaseModel
         $payment->refundWithToss((int) $payment->amount, $cancelReason);
     }
 
+    /*
+     * 신청의 결제 취소가 실패해 롤백한 뒤에 부른다. 결제는 PAID 로 남고 마지막 실패만 남긴다.
+     * 결제 취소 말고 다른 이유로 실패한 것은 남기지 않는다
+     */
+    public static function recordRefundFailure(PtBooking $ptBooking, Throwable $exception): void
+    {
+        if (!$exception instanceof TossPaymentException) {
+            return;
+        }
+
+        static::query()
+            ->where('pt_booking_id', $ptBooking->id)
+            ->where('status', PaymentStatus::PAID)
+            ->update(['refund_failed_at' => now()->format('Y-m-d H:i:s'), 'refund_failure' => mb_substr($exception->getMessage(), 0, 500)]);
+    }
+
     public function scopePaidWithin(Builder $query, ?string $startedOn, ?string $endedOn): void
     {
         $query->whereWithinDays('paid_at', $startedOn, $endedOn);
@@ -192,16 +211,23 @@ class Payment extends BaseModel
             'status' => PaymentStatus::REFUNDED,
             'refunded_at' => $refundedAt,
             'refund_amount' => $refundAmount,
+            'refund_failed_at' => null,
+            'refund_failure' => null,
         ]);
 
         if ($this->pt_ticket_id !== null) {
             $ptTicket = PtTicket::withTrashed()->lockForUpdate()->findOrFail($this->pt_ticket_id);
             $ptTicket->update(['refunded_at' => $refundedAt]);
 
-            Lesson::query()
+            $lessons = Lesson::query()
+                ->with(['centerUser.user', 'trainer'])
                 ->where('pt_ticket_id', $ptTicket->id)
                 ->where('status', LessonStatus::SCHEDULED)
-                ->update(['status' => LessonStatus::CANCELED]);
+                ->lockForUpdate()
+                ->get();
+            Lesson::query()->whereKey($lessons->modelKeys())->update(['status' => LessonStatus::CANCELED]);
+            // 알림은 커밋 뒤에 나가서, 결제 취소가 실패해 롤백되면 보내지 않는다
+            $lessons->each(fn (Lesson $lesson) => $lesson->notifyChanged(NotificationType::LESSON_CANCELED, '환불로 ' . $lesson->getScheduledLabel() . ' PT 수업이 취소됐어요'));
         }
 
         if ($this->membership_id !== null) {

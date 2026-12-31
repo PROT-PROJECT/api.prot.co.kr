@@ -11,12 +11,17 @@ class TrainerUserResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        // 담당이 끝난 회원의 메모는 트레이너에게만 감춘다. 대표는 본다
+        $isOngoing = !$request->is('api/trainer/*') || TrainerUser::query()->whereKey($this->id)->whereOngoing()->exists();
+
         return [
             'id' => $this->id,
             'trainer_id' => $this->trainer_id,
             'center_user_id' => $this->center_user_id,
             'source' => $this->source,
-            'coaching_memo' => $this->coaching_memo,
+            // 지우지 않아 담당이 다시 이어지면 트레이너에게도 보인다
+            'coaching_memo' => $isOngoing ? $this->coaching_memo : null,
+            'is_memo_locked' => $isOngoing ? 0 : 1,
             'memo_updated_at' => $this->memo_updated_at,
             'created_at' => $this->created_at,
             // 트레이너 기준 UserStatus. withUserStatusValues 로 읽은 응답에만 넣는다

@@ -574,6 +574,31 @@ class TrainerUsersTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function PT_가_끝난_회원의_코칭_메모는_보이지_않고_고칠_수_없다()
+    {
+        $this->connect($this->leeJihoon, null, 60, ['coaching_memo' => '지난 메모', 'memo_updated_at' => '2026-09-09 20:10:00']);
+        $ticket = PtTicket::factory()->for($this->leeJihoon)->create([
+            'trainer_id' => $this->kimMinsu->id,
+            'started_on' => today()->subMonths(3)->toDateString(),
+            'expired_on' => today()->subDay()->toDateString(),
+        ]);
+
+        $this->actingAs($this->kimMinsu)->json('get', "/api/trainer/users/{$this->leeJihoon->id}")
+            ->assertStatus(200)->assertJsonPath('data.coaching_memo', null)->assertJsonPath('data.is_memo_locked', 1);
+        $this->json('patch', "/api/trainer/users/{$this->leeJihoon->id}/coaching-memo", ['coaching_memo' => '새 메모'])
+            ->assertStatus(403)->assertJsonPath('message', '담당이 끝난 회원의 메모는 고칠 수 없습니다.');
+        // 대표는 담당이 끝난 회원의 메모도 본다
+        $centerTrainer = \App\Models\CenterTrainer::query()->where('center_id', $this->gangnam->id)->where('trainer_id', $this->kimMinsu->id)->firstOrFail();
+        $this->actingAs($this->gangnam->owner)->json('get', "/api/owner/center-trainers/{$centerTrainer->id}/users/{$this->leeJihoon->id}")
+            ->assertStatus(200)->assertJsonPath('data.coaching_memo', '지난 메모');
+        $this->actingAs($this->kimMinsu);
+
+        // 다시 이어지면 지우지 않은 메모가 보인다
+        $ticket->update(['expired_on' => today()->addMonth()->toDateString()]);
+        $this->json('get', "/api/trainer/users/{$this->leeJihoon->id}")->assertJsonPath('data.coaching_memo', '지난 메모');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_담당이_아닌_회원의_코칭_메모를_수정할_수_없다()
     {
         $parkJungho = $this->createTrainer('박정호', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
