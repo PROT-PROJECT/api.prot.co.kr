@@ -87,6 +87,16 @@ class PtBookingsTest extends BaseTestCase
         Lesson::factory()->count(12)->for($this->summerTicket)->completed()->create();
     }
 
+    public function test_accepting_a_day_product_after_its_period_makes_no_ticket(): void
+    {
+        $this->singlePt->update(['valid_days' => 1, 'valid_months' => 0]);
+        $ptBooking = $this->createBooking();
+        $count = PtTicket::query()->count();
+
+        $this->accept($ptBooking)->assertForbidden()->assertJsonPath('message', '이용 기간이 지난 뒤의 수업이라 수락할 수 없습니다.');
+        $this->assertSame($count, PtTicket::query()->count());
+    }
+
     private function createProduct(array $attributes = []): PtProduct
     {
         return PtProduct::factory()->create([
@@ -1919,7 +1929,7 @@ class PtBookingsTest extends BaseTestCase
 
         $ptTicket = PtTicket::query()->where('pt_product_id', $this->singlePt->id)->sole();
         $this->assertEquals(
-            [$this->gangnam->id, $this->leeJihoon->id, $this->kimMinsu->id, '1회 PT권', PtProductType::NORMAL, 1, 60, 60000, '2026-05-13', '2027-05-13', null],
+            [$this->gangnam->id, $this->leeJihoon->id, $this->kimMinsu->id, '1회 PT권', PtProductType::NORMAL, 1, 60, 60000, '2026-05-13', '2027-05-12', null],
             [$ptTicket->center_id, $ptTicket->center_user_id, $ptTicket->trainer_id, $ptTicket->name, $ptTicket->type, $ptTicket->lesson_count, $ptTicket->lesson_minutes, $ptTicket->price, $ptTicket->started_on, $ptTicket->expired_on, $ptTicket->refunded_at]
         );
         $this->assertDatabaseHas('pt_bookings', ['id' => $ptBooking->id, 'pt_ticket_id' => $ptTicket->id, 'status' => PtBookingStatus::ACCEPTED]);
@@ -1934,7 +1944,7 @@ class PtBookingsTest extends BaseTestCase
         $this->accept($trialBooking)->assertStatus(200);
 
         $trialTicket = PtTicket::query()->where('center_user_id', $kimMinji->id)->sole();
-        $this->assertEquals([PtProductType::TRIAL, 0, '2026-06-13'], [$trialTicket->type, $trialTicket->price, $trialTicket->expired_on]);
+        $this->assertEquals([PtProductType::TRIAL, 0, '2026-06-12'], [$trialTicket->type, $trialTicket->price, $trialTicket->expired_on]);
         $this->assertEquals(TrainerUserSource::CODE, TrainerUser::query()->where('center_user_id', $kimMinji->id)->sole()->source);
     }
 

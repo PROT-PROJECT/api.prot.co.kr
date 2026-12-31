@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\LessonStatus;
+use App\Enums\PtBookingStatus;
 use App\Models\Center;
 use App\Models\CenterUser;
 use App\Models\CheckIn;
@@ -11,7 +12,10 @@ use App\Models\Membership;
 use App\Models\MembershipPause;
 use App\Models\Notification;
 use App\Models\Owner;
+use App\Models\PtBooking;
+use App\Models\PtProduct;
 use App\Models\PtTicket;
+use Carbon\Carbon;
 use Tests\BaseTestCase;
 
 /*
@@ -56,12 +60,48 @@ class MembershipPausesTest extends BaseTestCase
         ]);
     }
 
-    public function test_stricter_limit_blocks_owner_registration(): void
+    public function test_pt_follows_the_membership_rule(): void
     {
+        // PT 의 조건(1회 10일)보다 긴 휴회도 회원권 조건(30일) 안이면 함께 멈춘다
         $this->actingAs($this->owner)->json('get', '/api/owner/membership-pauses', ['center_user_id' => $this->centerUser->id])
             ->assertJsonPath('member_name', $this->centerUser->name);
-        $this->register(11)->assertForbidden();
+        $this->actingAs($this->centerUser->user)->json('get', '/api/membership-pauses')->assertJsonCount(1, 'limits');
+        $this->register(31)->assertForbidden();
+        $this->register(11)->assertOk();
+        $this->assertSame(today()->addDays(41)->toDateString(), $this->ptTicket->fresh()->expired_on);
+    }
+
+    public function test_pt_cannot_be_paused_without_a_membership(): void
+    {
+        $this->membership->delete();
+
+        $this->register(5)->assertForbidden();
         $this->assertSame(0, MembershipPause::query()->count());
+    }
+
+    public function test_pt_without_period_keeps_its_date_and_count(): void
+    {
+        $this->ptTicket->update(['expired_on' => PtTicket::NO_END]);
+        $lesson = Lesson::factory()->create([
+            'center_id' => $this->centerUser->center_id, 'center_user_id' => $this->centerUser->id, 'pt_ticket_id' => $this->ptTicket->id,
+            'status' => LessonStatus::SCHEDULED, 'round' => 1, 'scheduled_started_at' => today()->addDays(2)->setTime(10, 0)->format('Y-m-d H:i:s'),
+            'scheduled_ended_at' => today()->addDays(2)->setTime(11, 0)->format('Y-m-d H:i:s'),
+        ]);
+
+        $this->register(5)->assertOk()->assertJsonCount(1, 'data.tickets');
+
+        $this->assertSame(PtTicket::NO_END, $this->ptTicket->fresh()->expired_on);
+        $this->assertSame(LessonStatus::CANCELED, $lesson->fresh()->status);
+        $this->assertSame(10, $this->ptTicket->fresh()->getRemainingCount());
+    }
+
+    public function test_pt_expiry_counts_the_start_date_as_day_one(): void
+    {
+        $start = Carbon::parse('2027-01-06');
+
+        $this->assertSame('2027-02-04', PtTicket::getExpiredOn($start, 30, 0));
+        $this->assertSame('2027-02-05', PtTicket::getExpiredOn($start, null, 1));
+        $this->assertSame(PtTicket::NO_END, PtTicket::getExpiredOn($start, 0, 0));
     }
 
     public function test_approval_extends_both_tickets_and_cancels_lessons_without_deduction(): void
@@ -171,7 +211,7 @@ class MembershipPausesTest extends BaseTestCase
             'scheduled_ended_at' => today()->addDays(2)->setTime(11, 0)->format('Y-m-d H:i:s'),
         ]);
 
-        $this->actingAs($this->centerUser->user)->json('get', '/api/membership-pauses')->assertOk()->assertJsonCount(2, 'limits');
+        $this->actingAs($this->centerUser->user)->json('get', '/api/membership-pauses')->assertOk()->assertJsonCount(1, 'limits');
         $this->register(10)->assertOk();
 
         $response = $this->actingAs($this->centerUser->user)->json('get', '/api/membership-pauses')->assertOk()
@@ -180,5 +220,51 @@ class MembershipPausesTest extends BaseTestCase
 
         $this->actingAs($this->centerUser->user)->json('post', "/api/membership-pauses/{$pauseId}/release")->assertOk()
             ->assertJsonPath('data.returned_days', 10)->assertJsonPath('data.released_on', today()->toDateString());
+    }
+
+    public function test_pt_issued_after_an_approved_pause_gets_the_blocked_days_and_release_returns_what_is_left(): void
+    {
+        $this->register(5)->assertOk();
+        $trainer = $this->ptTicket->trainer;
+        $booking = PtBooking::factory()->create([
+            'center_id' => $this->centerUser->center_id, 'center_user_id' => $this->centerUser->id, 'trainer_id' => $trainer->id, 'pt_ticket_id' => null,
+            'status' => PtBookingStatus::PENDING, 'scheduled_started_at' => today()->addDays(6)->format('Y-m-d') . ' 10:00:00', 'scheduled_ended_at' => today()->addDays(6)->format('Y-m-d') . ' 11:00:00',
+        ]);
+        $product = PtProduct::factory()->create(['center_id' => $this->centerUser->center_id, 'trainer_id' => $trainer->id, 'valid_days' => 30, 'valid_months' => 0]);
+
+        $ticket = PtTicket::createForBooking($booking, $product, now());
+        $this->assertSame(today()->addDays(34)->toDateString(), $ticket->fresh()->expired_on);
+
+        // 해제하면 기간 밖이 되는 수업이 있으면 아무것도 바꾸지 않는다
+        $lesson = Lesson::factory()->create([
+            'center_id' => $this->centerUser->center_id, 'center_user_id' => $this->centerUser->id, 'pt_ticket_id' => $ticket->id,
+            'status' => LessonStatus::SCHEDULED, 'round' => 1, 'scheduled_started_at' => today()->addDays(33)->format('Y-m-d') . ' 10:00:00',
+            'scheduled_ended_at' => today()->addDays(33)->format('Y-m-d') . ' 11:00:00',
+        ]);
+        $pause = MembershipPause::query()->firstOrFail();
+        $this->actingAs($this->centerUser->user)->json('post', "/api/membership-pauses/{$pause->id}/release")->assertForbidden();
+        $this->assertSame(today()->addDays(34)->toDateString(), $ticket->fresh()->expired_on);
+        $this->assertSame(today()->addDays(35)->toDateString(), $this->membership->fresh()->ended_on);
+        $this->assertNull($pause->fresh()->released_at);
+
+        $lesson->update(['status' => LessonStatus::CANCELED]);
+        $this->actingAs($this->centerUser->user)->json('post', "/api/membership-pauses/{$pause->id}/release")->assertOk();
+        $this->assertSame(today()->addDays(29)->toDateString(), $ticket->fresh()->expired_on);
+    }
+
+    public function test_a_day_product_reaches_only_as_far_as_its_period(): void
+    {
+        $this->assertSame(today()->toDateString(), MembershipPause::getExpiryIfIssuedToday($this->centerUser->id, 1, 0));
+        $this->register(1)->assertOk();
+        $this->assertSame(today()->addDay()->toDateString(), MembershipPause::getExpiryIfIssuedToday($this->centerUser->id, 1, 0));
+        $this->assertSame(PtTicket::NO_END, MembershipPause::getExpiryIfIssuedToday($this->centerUser->id, 0, 0));
+    }
+
+    public function test_pt_bought_after_the_pause_starts_does_not_block_the_approval(): void
+    {
+        $this->ptTicket->update(['started_on' => today()->addDays(2)->toDateString()]);
+
+        $this->register(5)->assertOk();
+        $this->assertSame(today()->addDays(33)->toDateString(), $this->ptTicket->fresh()->expired_on);
     }
 }

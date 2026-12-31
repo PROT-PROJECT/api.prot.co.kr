@@ -42,5 +42,9 @@ class TrainerDirectLessonTest extends BaseTestCase
         $this->actingAs($trainer)->json('get', $url)->assertJsonPath('data.tickets.0.bookable_count', 0);
         $this->actingAs($trainer)->json('delete', '/api/trainer/lessons/' . Lesson::query()->sole()->id . '/direct')->assertOk();
         $this->actingAs($trainer)->json('get', $url)->assertJsonPath('data.tickets.0.bookable_count', 1);
+
+        // 오늘 끝나는 이용권도 목록에 남는다
+        $ticket->update(['expired_on' => today()->toDateString()]);
+        $this->actingAs($trainer)->json('get', $url)->assertJsonCount(1, 'data.tickets');
     }
 }

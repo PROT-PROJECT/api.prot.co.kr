@@ -25,7 +25,7 @@ class DirectLessonController extends ApiController
 
         $tickets = PtTicket::query()
             ->usableFor($member->id, auth()->id())
-            ->where('expired_on', '>', today()->toDateString())
+            ->where('expired_on', '>=', today()->toDateString())
             // 남은 회차를 모두 예약해 둔 이용권도 보여 줘야 '회차 부족'으로 안내된다
             ->where(fn ($query) => $query
                 ->where(fn ($remainingQuery) => $remainingQuery->hasRemaining())

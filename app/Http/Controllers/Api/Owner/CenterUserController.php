@@ -16,6 +16,7 @@ use App\Models\CenterTrainer;
 use App\Models\CenterUser;
 use App\Models\Lesson;
 use App\Models\Membership;
+use App\Models\MembershipPause;
 use App\Models\MembershipProduct;
 use App\Models\Payment;
 use App\Models\PtBooking;
@@ -495,9 +496,10 @@ class CenterUserController extends ApiController
                 'lesson_minutes' => $ptProduct->lesson_minutes,
                 'price' => $ptProduct->price,
                 'started_on' => today()->toDateString(),
-                'expired_on' => today()->addMonthsNoOverflow($ptProduct->valid_months)->subDay()->toDateString(),
+                'expired_on' => PtTicket::getExpiredOn(today(), $ptProduct->valid_days, (int) $ptProduct->valid_months),
             ]);
 
+            MembershipPause::stopNewTicket($ptTicket);
             $ptPayment = Payment::createPaid($ptTicket, (string) $method, $installmentMonths);
             $this->assignTrainer($trainer, $centerUser);
         }

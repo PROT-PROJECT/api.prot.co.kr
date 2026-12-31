@@ -21,6 +21,7 @@ class PtProductResource extends JsonResource
             'lesson_minutes' => $this->lesson_minutes,
             'price' => $this->price,
             'valid_months' => $this->valid_months,
+            'valid_days' => $this->valid_days,
             'is_visible' => $this->is_visible,
             'pause_rule' => $this->pause_rule,
             'order' => $this->order,

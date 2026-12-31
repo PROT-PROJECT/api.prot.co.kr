@@ -10,7 +10,8 @@ use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
 /*
- * 휴회. 같은 헬스장의 회원권과 PT 이용권을 같은 기간에 함께 멈추고, 승인하면 각 만료일을 일수만큼 늘린다.
+ * 휴회. 회원권을 휴회하면 같은 헬스장의 기간형 PT 도 함께 멈추고, 승인하면 각 만료일을 일수만큼 늘린다.
+ * PT 만 따로 휴회할 수 없고 조건(횟수, 일수)은 회원권 것만 본다. 기간 없는 PT 는 바꾸지 않는다.
  * 같은 종류를 여러 장 가진 경우의 조합 기준은 정해지지 않아 휴회를 받지 않는다
  */
 class MembershipPause extends BaseModel
@@ -37,13 +38,16 @@ class MembershipPause extends BaseModel
 
     public static function isPausedToday(int $centerUserId): bool
     {
-        $today = today()->toDateString();
+        return static::isPausedOn($centerUserId, today()->toDateString());
+    }
 
+    public static function isPausedOn(int $centerUserId, string $date): bool
+    {
         return static::query()
             ->where('center_user_id', $centerUserId)
             ->where('status', self::APPROVED)
-            ->where('started_on', '<=', $today)
-            ->where('ended_on', '>=', $today)
+            ->where('started_on', '<=', $date)
+            ->where('ended_on', '>=', $date)
             ->exists();
     }
 
@@ -59,6 +63,7 @@ class MembershipPause extends BaseModel
                 ->where('center_user_id', $centerUser->id)
                 ->whereNull('refunded_at')
                 ->where('expired_on', '>', $dayBefore)
+                ->where('expired_on', '<', PtTicket::NO_END)
                 ->where(fn ($query) => $query
                     ->where(fn ($remainingQuery) => $remainingQuery->hasRemaining())
                     ->orWhereHas('lessons', fn ($lessonQuery) => $lessonQuery->whereIn('status', [LessonStatus::SCHEDULED, LessonStatus::IN_PROGRESS])))
@@ -73,7 +78,11 @@ class MembershipPause extends BaseModel
             return '휴회할 이용권이 없어요.';
         }
 
-        if ($tickets->whereInstanceOf(Membership::class)->count() > 1 || $tickets->whereInstanceOf(PtTicket::class)->count() > 1) {
+        if ($tickets->whereInstanceOf(Membership::class)->isEmpty()) {
+            return 'PT만 따로 휴회할 수 없어요. 이용 중인 회원권과 함께 휴회돼요.';
+        }
+
+        if ($tickets->whereInstanceOf(Membership::class)->count() > 1) {
             return '같은 종류의 이용권이 여러 장이면 아직 휴회할 수 없어요.';
         }
 
@@ -93,14 +102,19 @@ class MembershipPause extends BaseModel
         $approved = static::query()->where('center_user_id', $centerUser->id)->where('status', self::APPROVED)->get();
 
         foreach ($tickets as $ticket) {
+            if (!($ticket instanceof PtTicket) && $ticket->started_on > $startedOn) {
+                return "{$ticket->name} 이용 시작 전 날짜는 휴회할 수 없어요.";
+            }
+
+            // PT 는 회원권 휴회를 따라 멈춘다. 휴회 조건은 회원권 것만 본다
+            if ($ticket instanceof PtTicket) {
+                continue;
+            }
+
             $rule = $ticket->getPauseRule();
 
             if (($rule['is_allowed'] ?? 0) !== 1) {
                 return "{$ticket->name} 상품은 휴회할 수 없어요.";
-            }
-
-            if ($ticket->started_on > $startedOn) {
-                return "{$ticket->name} 이용 시작 전 날짜는 휴회할 수 없어요.";
             }
 
             $used = $approved->filter(fn (self $pause) => collect($pause->items)->contains(
@@ -138,6 +152,7 @@ class MembershipPause extends BaseModel
             ->get();
 
         return self::getTickets($centerUser, $startedOn)
+            ->whereInstanceOf(Membership::class)
             ->map(function ($ticket) use ($approved) {
                 $rule = $ticket->getPauseRule();
                 $used = $approved->filter(fn (self $pause) => collect($pause->items)->contains(
@@ -167,19 +182,90 @@ class MembershipPause extends BaseModel
         $days = self::getDays($startedOn, $endedOn);
 
         return self::getTickets($centerUser, $startedOn)
-            ->map(function ($ticket) use ($days) {
+            ->map(function ($ticket) use ($days, $startedOn, $endedOn) {
                 $endColumn = self::getEndColumn($ticket);
+                // 휴회 시작 뒤에 발급한 PT 는 발급일부터 겹친 날만 멈춘다
+                $isLate = $ticket instanceof PtTicket && $ticket->started_on > $startedOn;
+
+                if ($isLate && $ticket->started_on > $endedOn) {
+                    return null;
+                }
+
+                $added = $isLate ? self::getDays($ticket->started_on, $endedOn) : $days;
 
                 return [
                     'kind' => self::getKind($ticket),
                     'id' => $ticket->id,
                     'name' => $ticket->name,
                     'ended_on' => $ticket->{$endColumn},
-                    'new_ended_on' => Carbon::parse($ticket->{$endColumn})->addDays($days)->toDateString(),
+                    'new_ended_on' => Carbon::parse($ticket->{$endColumn})->addDays($added)->toDateString(),
+                    ...($isLate ? ['days' => $added] : []),
                 ];
             })
+            ->filter()
             ->values()
             ->all();
+    }
+
+    // startedOn 에 발급해 expiredOn 에 끝나는 기간형 PT 를 승인된 휴회들이 며칠씩 멈추는가. 늘어난 만료일이 다음 휴회에 닿으면 그것도 센다
+    private static function getStops(int $centerUserId, string $startedOn, string $expiredOn): array
+    {
+        if ($expiredOn === PtTicket::NO_END) {
+            return [];
+        }
+
+        $stops = [];
+        $pauses = static::query()
+            ->where('center_user_id', $centerUserId)
+            ->where('status', self::APPROVED)
+            ->where('ended_on', '>=', $startedOn)
+            ->orderBy('started_on')
+            ->get();
+
+        foreach ($pauses as $pause) {
+            if ($pause->started_on > $expiredOn) {
+                break;
+            }
+
+            $days = self::getDays(max($startedOn, $pause->started_on), $pause->ended_on);
+            $stops[] = [$pause->id, $days];
+            $expiredOn = Carbon::parse($expiredOn)->addDays($days)->toDateString();
+        }
+
+        return $stops;
+    }
+
+    // 오늘 이 상품의 이용권을 만들면 정해지는 만료일. 늦게 만들수록 뒤라서, 예약 신청은 이 날까지만 받으면 수락할 때도 기간 안이다
+    public static function getExpiryIfIssuedToday(int $centerUserId, ?int $validDays, int $validMonths): string
+    {
+        $expiredOn = PtTicket::getExpiredOn(today(), $validDays, $validMonths);
+        $days = array_sum(array_column(self::getStops($centerUserId, today()->toDateString(), $expiredOn), 1));
+
+        return $days ? Carbon::parse($expiredOn)->addDays($days)->toDateString() : $expiredOn;
+    }
+
+    // 새로 발급한 PT 이용권을 승인 휴회로 막힌 날만큼 늘리고, 조기 해제 때 돌려받게 그 휴회의 items 에 남긴다. 명부 행을 잠근 트랜잭션에서 부른다
+    public static function stopNewTicket(PtTicket $ticket): void
+    {
+        $expiredOn = $ticket->expired_on;
+
+        foreach (self::getStops($ticket->center_user_id, $ticket->started_on, $expiredOn) as [$pauseId, $days]) {
+            $pause = static::query()->lockForUpdate()->findOrFail($pauseId);
+            $newEndedOn = Carbon::parse($expiredOn)->addDays($days)->toDateString();
+            $pause->update(['items' => [...$pause->items, [
+                'kind' => 'pt_ticket',
+                'id' => $ticket->id,
+                'name' => $ticket->name,
+                'ended_on' => $expiredOn,
+                'new_ended_on' => $newEndedOn,
+                'days' => $days,
+            ]]]);
+            $expiredOn = $newEndedOn;
+        }
+
+        if ($expiredOn !== $ticket->expired_on) {
+            $ticket->update(['expired_on' => $expiredOn]);
+        }
     }
 
     // 승인하면 취소되는 수업 (아직 시작 시각 전인 예정 수업)
@@ -211,7 +297,7 @@ class MembershipPause extends BaseModel
     {
         return collect($lessons->all())
             ->concat($bookings->all())
-            ->map(fn ($row) => ['scheduled_started_at' => $row->scheduled_started_at, 'trainer_name' => $row->trainer->name])
+            ->map(fn ($row) => ['scheduled_started_at' => $row->scheduled_started_at, 'trainer_name' => $row->trainer->name, 'trainer_id' => $row->trainer_id])
             ->sortBy('scheduled_started_at')
             ->values()
             ->all();
@@ -244,8 +330,20 @@ class MembershipPause extends BaseModel
         }
 
         $items = self::getExtensions($centerUser, $this->started_on, $this->ended_on);
-        $lessons = self::getCancelingLessons($centerUser, $this->started_on, $this->ended_on);
-        $bookings = self::getPendingBookings($centerUser, $this->started_on, $this->ended_on);
+        // 그사이 시작, 취소된 수업은 건드리지 않는다
+        $lessons = Lesson::query()
+            ->with('trainer', 'ptBooking')
+            ->whereKey(self::getCancelingLessons($centerUser, $this->started_on, $this->ended_on)->modelKeys())
+            ->where('status', LessonStatus::SCHEDULED)
+            ->lockForUpdate()
+            ->get();
+        // 그사이 반려, 취소된 신청은 건드리지 않는다
+        $bookings = PtBooking::query()
+            ->with('trainer')
+            ->whereKey(self::getPendingBookings($centerUser, $this->started_on, $this->ended_on)->modelKeys())
+            ->where('status', PtBookingStatus::PENDING)
+            ->lockForUpdate()
+            ->get();
         $cancellations = self::getCancellationRows($lessons, $bookings);
 
         foreach ($items as $item) {
@@ -257,7 +355,8 @@ class MembershipPause extends BaseModel
 
         // 뒤 회차부터 취소해야 남은 회차를 당길 때 겹치지 않는다
         foreach ($lessons->sortByDesc('round') as $lesson) {
-            $lesson->refresh();
+            // 앞에서 당긴 회차를 읽는다 (잠금 읽기라 다른 처리가 바꾼 값도 본다)
+            $lesson = Lesson::query()->lockForUpdate()->findOrFail($lesson->id);
             $lesson->update(['status' => LessonStatus::CANCELED, 'is_late_canceled' => 0]);
             $lesson->ptTicket->decrementRoundsAfter($lesson->round);
         }
@@ -271,10 +370,12 @@ class MembershipPause extends BaseModel
 
         $this->update(['status' => self::APPROVED, 'items' => $items, 'cancellations' => $cancellations, 'decided_at' => now()]);
 
-        Notifier::send([$centerUser->user], NotificationType::PAUSE_DECIDED, '휴회가 승인됐어요', "{$this->started_on} ~ {$this->ended_on}" . ($canceledBookings->isNotEmpty() ? ", PT 예약 {$canceledBookings->count()}건 취소" : ''));
+        // 신청 없이 직접 등록한 수업도 센다
+        Notifier::send([$centerUser->user], NotificationType::PAUSE_DECIDED, '휴회가 승인됐어요', "{$this->started_on} ~ {$this->ended_on}" . ($cancellations ? ', PT 예약 ' . count($cancellations) . '건 취소' : ''));
         // 담당 트레이너에게도 알린다. 신청 없이 직접 등록한 수업은 여기서 처음 알게 된다
+        // 기간 없는 PT 는 items 에 없어 취소한 수업의 트레이너를 더한다
         Notifier::send(
-            $this->getTrainers($items),
+            $this->getTrainers($items)->concat($lessons->pluck('trainer'))->filter()->unique('id'),
             NotificationType::MEMBER_PAUSED,
             '회원 휴회',
             "{$centerUser->name} 회원 휴회 {$this->started_on} ~ {$this->ended_on}" . ($lessons->count() > 0 ? ", 수업 {$lessons->count()}건 취소" : ''),
@@ -324,6 +425,12 @@ class MembershipPause extends BaseModel
 
         $centerUser = CenterUser::query()->lockForUpdate()->findOrFail($this->center_user_id);
         $returnedDays = self::getDays($today, $this->ended_on);
+        $rejectedMessage = $this->getReleaseRejectedMessage($returnedDays);
+
+        if ($rejectedMessage) {
+            return $rejectedMessage;
+        }
+
         $items = [];
 
         foreach ($this->items as $item) {
@@ -332,7 +439,7 @@ class MembershipPause extends BaseModel
             $ticket = ($isMembership ? Membership::class : PtTicket::class)::query()->lockForUpdate()->find($item['id']);
 
             if ($ticket) {
-                $item['new_ended_on'] = Carbon::parse($ticket->{$endColumn})->subDays($returnedDays)->toDateString();
+                $item['new_ended_on'] = Carbon::parse($ticket->{$endColumn})->subDays(min($item['days'] ?? $returnedDays, $returnedDays))->toDateString();
                 $ticket->update([$endColumn => $item['new_ended_on']]);
             }
 
@@ -344,9 +451,42 @@ class MembershipPause extends BaseModel
         $this->notifyMember($centerUser, '휴회를 해제했어요');
         $message = "{$centerUser->name} 회원이 휴회를 해제했어요";
         Notifier::sendToOwner($centerUser->center, NotificationType::OWNER_PAUSE_REQUESTED, '휴회 해제', $message);
-        Notifier::send($this->getTrainers($items), NotificationType::PAUSE_RELEASED, '휴회 해제', $message);
+        Notifier::send($this->getToldTrainers($items), NotificationType::PAUSE_RELEASED, '휴회 해제', $message);
 
         return null;
+    }
+
+    // 해제로 줄어드는 기간에 예정 수업이나 대기 신청이 있으면 거절 문구. 휴회 중에는 앞 날짜가 막혀 있어 먼저 취소해야 한다
+    private function getReleaseRejectedMessage(int $returnedDays): ?string
+    {
+        $dates = collect($this->items)
+            ->where('kind', 'pt_ticket')
+            ->flatMap(function (array $item) use ($returnedDays) {
+                $ticket = PtTicket::query()->lockForUpdate()->find($item['id']);
+
+                if (!$ticket) {
+                    return [];
+                }
+
+                $from = Carbon::parse($ticket->expired_on)->subDays(min($item['days'] ?? $returnedDays, $returnedDays))->addDay()->toDateString();
+                $range = ["{$from} 00:00:00", "{$ticket->expired_on} 23:59:59"];
+
+                return Lesson::query()->where('pt_ticket_id', $ticket->id)->where('status', LessonStatus::SCHEDULED)->whereBetween('scheduled_started_at', $range)->pluck('scheduled_started_at')
+                    ->concat(PtBooking::query()->where('pt_ticket_id', $ticket->id)->where('status', PtBookingStatus::PENDING)->whereBetween('scheduled_started_at', $range)->pluck('scheduled_started_at'));
+            })
+            ->map(fn ($at) => substr((string) $at, 0, 10))
+            ->unique()
+            ->sort();
+
+        return $dates->isEmpty() ? null : '해제하면 이용 기간이 지난 뒤가 되는 PT 수업이 있어요 (' . $dates->implode(', ') . '). 예약을 취소한 뒤 해제해 주세요. 트레이너가 등록한 수업은 트레이너에게 취소를 요청해 주세요.';
+    }
+
+    // 휴회로 PT 가 멈추거나 수업이 취소된 트레이너 (기간 없는 PT 는 items 에 없다)
+    private function getToldTrainers(array $items): Collection
+    {
+        return $this->getTrainers($items)
+            ->concat(Trainer::query()->whereIn('id', collect($this->cancellations)->pluck('trainer_id')->filter())->get())
+            ->unique('id');
     }
 
     // 예정 기간을 다 쓰고 끝난 휴회. 조기 해제는 release 가 알린다
@@ -361,7 +501,7 @@ class MembershipPause extends BaseModel
         $this->notifyMember($centerUser, '휴회가 끝났어요');
         $message = "{$centerUser->name} 회원의 휴회가 끝났어요";
         Notifier::sendToOwner($centerUser->center, NotificationType::OWNER_PAUSE_REQUESTED, '휴회 종료', $message);
-        Notifier::send($this->getTrainers($this->items), NotificationType::PAUSE_RELEASED, '휴회 종료', $message);
+        Notifier::send($this->getToldTrainers($this->items), NotificationType::PAUSE_RELEASED, '휴회 종료', $message);
     }
 
     private function notifyMember(CenterUser $centerUser, string $title): void

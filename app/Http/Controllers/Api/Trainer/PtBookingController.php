@@ -13,6 +13,7 @@ use App\Http\Resources\PtBookingResource;
 use App\Models\Center;
 use App\Models\CenterUser;
 use App\Models\Lesson;
+use App\Models\MembershipPause;
 use App\Models\Payment;
 use App\Models\PtBooking;
 use App\Models\PtBookingOrder;
@@ -139,6 +140,10 @@ class PtBookingController extends ApiController
                     return $rejectedMessage;
                 }
             } else {
+                if (MembershipPause::isPausedOn($centerUser->id, substr($ptBooking->scheduled_started_at, 0, 10))) {
+                    return MembershipPause::PAUSED_MESSAGE;
+                }
+
                 // 신청 뒤 상품을 숨기거나 지워도 신청 때 고른 상품으로 이용권을 만든다 (10 다른 묶음 모델에 더할 것 5)
                 // 신청 때 토스페이먼츠로 결제한 신청은 결제 주문 때의 상품 값(이름, 횟수, 1회 시간, 가격, 유효 개월)으로 만든다. 결제한 뒤 상품을 고쳐도 결제한 값의 이용권이 생긴다 (사용자 지시 11-30)
                 $order = PtBookingOrder::query()->where('pt_booking_id', $ptBooking->id)->first();
@@ -146,6 +151,11 @@ class PtBookingController extends ApiController
 
                 if ($ptProduct->type === PtProductType::TRIAL && $centerUser->hasTrialTicket()) {
                     return PtBooking::TRIAL_ONCE_MESSAGE;
+                }
+
+                // 상품은 수락한 날이 1일 차다. 그 기간 밖의 수업은 이용권을 만들기 전에 거절한다
+                if (substr($ptBooking->scheduled_started_at, 0, 10) > MembershipPause::getExpiryIfIssuedToday($centerUser->id, $ptProduct->valid_days, (int) $ptProduct->valid_months)) {
+                    return '이용 기간이 지난 뒤의 수업이라 수락할 수 없습니다.';
                 }
 
                 $ptTicket = PtTicket::createForBooking($ptBooking, $ptProduct, now());

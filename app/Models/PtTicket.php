@@ -27,7 +27,7 @@ class PtTicket extends BaseModel
 
     /*
      * 상품을 고른 예약 신청을 수락해 만드는 이용권 (07 수락, 시더). 이름, 종류, 횟수, 1회 시간, 가격은 상품 값이고 시작일은 수락한 날,
-     * 만료일은 시작일 + 유효 기간 개월이다 (정해야할것 07-10. 1월 31일 + 1개월은 2월 28일).
+     * 만료일은 getExpiredOn 이 정한다 (시작일이 1일 차).
      * 담당 트레이너 연결이 없으면 PT 이용권 경로(TICKET)로 잇는다. 트레이너 본인 동작이라 담당 회원 등록 알림은 보내지 않는다 (15)
      */
     public static function createForBooking(PtBooking $ptBooking, PtProduct $ptProduct, Carbon $acceptedAt): static
@@ -48,7 +48,7 @@ class PtTicket extends BaseModel
             'cancel_policy' => $ptBooking->cancel_policy,
             'cancel_hours' => $ptBooking->cancel_hours,
             'started_on' => $startedOn->toDateString(),
-            'expired_on' => $startedOn->copy()->addMonthsNoOverflow($ptProduct->valid_months)->toDateString(),
+            'expired_on' => static::getExpiredOn($startedOn, $ptProduct->valid_days, (int) $ptProduct->valid_months),
         ]);
 
         TrainerUser::query()->firstOrCreate(
@@ -56,7 +56,24 @@ class PtTicket extends BaseModel
             ['source' => TrainerUserSource::TICKET, 'created_at' => $acceptedAt, 'updated_at' => $acceptedAt],
         );
 
+        MembershipPause::stopNewTicket($ptTicket);
+
         return $ptTicket;
+    }
+
+    // 기간 없는 PT 는 이 만료일로 저장한다. 만료 비교가 그대로 통한다
+    const NO_END = '9999-12-31';
+
+    // 시작일이 1일 차다. validDays 가 null 이면 개월 상품, 0 이면 기간 없음
+    public static function getExpiredOn(Carbon $startedOn, ?int $validDays, int $validMonths): string
+    {
+        if ($validDays === 0) {
+            return self::NO_END;
+        }
+
+        $end = $validDays === null ? $startedOn->copy()->addMonthsNoOverflow($validMonths) : $startedOn->copy()->addDays($validDays);
+
+        return $end->subDay()->toDateString();
     }
 
     protected static function booted(): void

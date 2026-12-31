@@ -45,7 +45,7 @@ class PtProductController extends ApiController
             'lesson_count' => $request->lesson_count,
             'lesson_minutes' => $request->lesson_minutes,
             'price' => $request->price,
-            'valid_months' => $request->valid_months,
+            ...PtProduct::getPeriodInput($request),
         ]);
 
         // 컬럼 기본값(is_visible)과 글자로 온 숫자가 응답에 그대로 나가지 않게 저장한 값을 다시 읽는다
@@ -66,7 +66,7 @@ class PtProductController extends ApiController
             'lesson_count' => $request->lesson_count,
             'lesson_minutes' => $request->lesson_minutes,
             'price' => $request->price,
-            'valid_months' => $request->valid_months,
+            ...PtProduct::getPeriodInput($request),
         ]);
 
         return $this->success(PtProductResource::make($ptProduct->refresh()));

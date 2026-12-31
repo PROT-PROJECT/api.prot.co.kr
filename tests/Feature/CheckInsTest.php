@@ -385,13 +385,16 @@ class CheckInsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 회원은_PT_이용권만_있어도_체크인할_수_있다()
+    public function 회원은_PT_이용권만으로는_체크인할_수_없다()
     {
         PtTicket::factory()->for($this->centerUser)->create();
+        PtTicket::factory()->for($this->centerUser)->create(['expired_on' => PtTicket::NO_END]);
 
-        $this->checkIn()->assertStatus(200);
+        $this->checkIn()
+            ->assertStatus(403)
+            ->assertJsonPath('message', '등록된 회원권이 없어요');
 
-        $this->assertEquals(1, CheckIn::query()->where('center_user_id', $this->centerUser->id)->count());
+        $this->assertNoCheckIn();
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

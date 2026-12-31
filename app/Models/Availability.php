@@ -150,16 +150,19 @@ class Availability extends BaseModel
             ->all();
     }
 
-    public static function getBookingDays(Trainer $trainer, Center $center, int $lessonMinutes, ?PtBooking $movingBooking = null, ?PtTicket $ptTicket = null): array
+    public static function getBookingDays(Trainer $trainer, Center $center, int $lessonMinutes, ?PtBooking $movingBooking = null, ?PtTicket $ptTicket = null, ?int $centerUserId = null, ?string $lastDay = null): array
     {
         return collect(range(0, self::BOOKING_DAYS - 1))
-            ->map(function (int $offset) use ($trainer, $center, $lessonMinutes, $movingBooking, $ptTicket) {
+            ->map(function (int $offset) use ($trainer, $center, $lessonMinutes, $movingBooking, $ptTicket, $centerUserId, $lastDay) {
                 $date = today()->addDays($offset);
-                $isOutOfTicketPeriod = $ptTicket && !$ptTicket->coversDate($date->toDateString());
+                // 이용권이나 상품의 기간 밖, 휴회 중인 날은 칸이 없다
+                $isClosed = ($ptTicket && !$ptTicket->coversDate($date->toDateString()))
+                    || ($lastDay !== null && $date->toDateString() > $lastDay)
+                    || ($centerUserId !== null && MembershipPause::isPausedOn($centerUserId, $date->toDateString()));
 
                 return [
                     'date' => $date->toDateString(),
-                    'slots' => $isOutOfTicketPeriod ? [] : self::getFreeSlots($trainer, $center, $date, $lessonMinutes, $movingBooking),
+                    'slots' => $isClosed ? [] : self::getFreeSlots($trainer, $center, $date, $lessonMinutes, $movingBooking),
                 ];
             })
             ->all();

@@ -17,6 +17,7 @@ use App\Models\Availability;
 use App\Models\Center;
 use App\Models\CenterUser;
 use App\Models\CenterTrainer;
+use App\Models\MembershipPause;
 use App\Models\Payment;
 use App\Models\PtBooking;
 use App\Models\PtBookingOrder;
@@ -177,7 +178,8 @@ class PtBookingController extends ApiController
             return $this->failed(PtBooking::CANCEL_POLICY_CHANGED_MESSAGE);
         }
 
-        $scheduleRejectedMessage = $this->getScheduleRejectedMessage($trainer, $centerUser->center, $centerUser->id, $request->date, $request->start_time, $ptProduct->lesson_minutes, null);
+        $scheduleRejectedMessage = $this->getScheduleRejectedMessage($trainer, $centerUser->center, $centerUser->id, $request->date, $request->start_time, $ptProduct->lesson_minutes, null,
+            lastDay: MembershipPause::getExpiryIfIssuedToday($centerUser->id, $ptProduct->valid_days, (int) $ptProduct->valid_months));
 
         if ($scheduleRejectedMessage) {
             return $this->failed($scheduleRejectedMessage);
@@ -210,6 +212,7 @@ class PtBookingController extends ApiController
             'lesson_count' => $ptProduct->lesson_count,
             'lesson_minutes' => $ptProduct->lesson_minutes,
             'valid_months' => $ptProduct->valid_months,
+            'valid_days' => $ptProduct->valid_days,
             'date' => $request->date,
             'start_time' => $request->start_time,
             'purposes' => $request->purposes,
@@ -259,7 +262,8 @@ class PtBookingController extends ApiController
 
         $rejectedMessage = $this->getOrderProductRejectedMessage($centerUser, $trainer, $order)
             ?? ($order->user_coupon_id !== null && !$order->userCoupon->isAvailable() ? PtBookingOrder::COUPON_UNUSABLE_MESSAGE : null)
-            ?? $this->getScheduleRejectedMessage($trainer, $centerUser->center, $centerUser->id, Carbon::parse($order->date)->toDateString(), $order->start_time, $order->lesson_minutes, null);
+            ?? $this->getScheduleRejectedMessage($trainer, $centerUser->center, $centerUser->id, Carbon::parse($order->date)->toDateString(), $order->start_time, $order->lesson_minutes, null,
+                lastDay: MembershipPause::getExpiryIfIssuedToday($centerUser->id, $order->valid_days, (int) $order->valid_months));
 
         if ($rejectedMessage) {
             return $this->failed($rejectedMessage);
@@ -497,6 +501,7 @@ class PtBookingController extends ApiController
             $input['start_time'],
             $choice->lesson_minutes,
             $choice instanceof PtTicket ? $choice : null,
+            lastDay: $choice instanceof PtProduct ? MembershipPause::getExpiryIfIssuedToday($centerUser->id, $choice->valid_days, (int) $choice->valid_months) : null,
         );
 
         if ($scheduleRejectedMessage) {
@@ -541,7 +546,8 @@ class PtBookingController extends ApiController
 
         // 이용권을 쓰는 신청(다회권 신청, 승인된 신청)은 이용권 기간 밖의 날짜를 칸 없이 내려 준다 (그 날로 바꾸면 reschedule 이 '이용권 기간 밖의 날짜입니다.' 로 거절한다)
         $trainer = Trainer::query()->findOrFail($ptBooking->trainer_id);
-        $days = collect(Availability::getBookingDays($trainer, $ptBooking->center, $ptBooking->lesson_minutes, $ptBooking, $ptBooking->ptTicket))
+        $days = collect(Availability::getBookingDays($trainer, $ptBooking->center, $ptBooking->lesson_minutes, $ptBooking, $ptBooking->ptTicket,
+            $ptBooking->center_user_id, $ptBooking->pt_ticket_id === null ? $this->getProductLastDay($ptBooking) : null))
             ->map(fn (array $day) => [
                 ...$day,
                 'slots' => collect($day['slots'])->reject(fn (string $time) => "{$day['date']} {$time}:00" === $ptBooking->scheduled_started_at)->values()->all(),
@@ -596,6 +602,7 @@ class PtBookingController extends ApiController
                 $ptBooking->lesson_minutes,
                 $ptBooking->ptTicket,
                 $ptBooking,
+                $ptBooking->pt_ticket_id === null ? $this->getProductLastDay($ptBooking) : null,
             );
 
             if ($scheduleRejectedMessage) {
@@ -731,6 +738,14 @@ class PtBookingController extends ApiController
         return $ptBooking->getRescheduleRejectedMessage();
     }
 
+    // 아직 이용권이 없는 상품 신청에서 고를 수 있는 마지막 날. 결제한 신청은 주문 때의 기간 값을 쓴다
+    private function getProductLastDay(PtBooking $ptBooking): string
+    {
+        $product = PtBookingOrder::query()->where('pt_booking_id', $ptBooking->id)->first() ?? PtProduct::withTrashed()->findOrFail($ptBooking->pt_product_id);
+
+        return MembershipPause::getExpiryIfIssuedToday($ptBooking->center_user_id, $product->valid_days, (int) $product->valid_months);
+    }
+
     /*
      * 고른 날짜, 시작 시각으로 신청할 수 없는 이유. 신청할 수 있으면 null 이다 (신청과 예약 변경이 같은 확인을 쓴다).
      *   다회권이면 그 날짜가 이용권 기간 안이어야 한다
@@ -747,9 +762,18 @@ class PtBookingController extends ApiController
         int $lessonMinutes,
         ?PtTicket $ptTicket,
         ?PtBooking $movingBooking = null,
+        ?string $lastDay = null,
     ): ?string {
         if ($ptTicket && !$ptTicket->coversDate($date)) {
             return PtBooking::OUT_OF_TICKET_PERIOD_MESSAGE;
+        }
+
+        if (!$ptTicket && MembershipPause::isPausedOn($centerUserId, $date)) {
+            return MembershipPause::PAUSED_MESSAGE;
+        }
+
+        if ($lastDay !== null && $date > $lastDay) {
+            return '상품 이용 기간 밖의 날짜입니다.';
         }
 
         $bookingDate = Carbon::parse($date);

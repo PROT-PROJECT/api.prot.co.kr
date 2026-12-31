@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\Weekday;
 use App\Http\Requests\AvailabilityRequest;
 use App\Models\Availability;
+use App\Models\MembershipPause;
 use App\Models\PtBooking;
 use App\Models\PtProduct;
 use App\Models\PtTicket;
@@ -60,7 +61,8 @@ class AvailabilityController extends ApiController
 
         $ptTicket = $choice instanceof PtTicket ? $choice : null;
 
-        $days = Availability::getBookingDays($trainer, $centerUser->center, $choice->lesson_minutes, null, $ptTicket);
+        $days = Availability::getBookingDays($trainer, $centerUser->center, $choice->lesson_minutes, null, $ptTicket,
+            $centerUser->id, $ptTicket ? null : MembershipPause::getExpiryIfIssuedToday($centerUser->id, $choice->valid_days, (int) $choice->valid_months));
 
         // 이용권은 산 때의 규정, 새 결제는 지금 규정
         $rule = $centerUser->center->getCancelRule();

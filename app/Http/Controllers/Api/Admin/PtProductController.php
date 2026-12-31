@@ -56,7 +56,7 @@ class PtProductController extends ApiController
             'lesson_count' => $request->lesson_count,
             'lesson_minutes' => $request->lesson_minutes,
             'price' => $request->price,
-            'valid_months' => $request->valid_months,
+            'valid_months' => $ptProduct->valid_days === null ? $request->valid_months : 0,
             'is_visible' => $request->boolean('is_visible') ? 1 : 0,
         ]);
 

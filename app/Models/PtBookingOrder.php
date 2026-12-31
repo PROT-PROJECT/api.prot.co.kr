@@ -92,6 +92,7 @@ class PtBookingOrder extends BaseModel
             'lesson_minutes' => $this->lesson_minutes,
             'price' => $this->getProductPrice(),
             'valid_months' => $this->valid_months,
+            'valid_days' => $this->valid_days,
         ]);
     }
 
