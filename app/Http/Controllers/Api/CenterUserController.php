@@ -84,13 +84,18 @@ class CenterUserController extends ApiController
         }
 
         $sameContactRows = CenterUser::findSameContactLocked($center->id, $user->contact);
-        $unlinkedCenterUser = $sameContactRows->first(fn (CenterUser $centerUser) => $centerUser->user_id === null);
+        // 지점 제공 동의를 철회해 연결이 끊긴 행(withdrawn_user_id)은 원래 계정만 이어받는다. 다른 계정은 새 행을 받는다
+        $unlinkedCenterUser = $sameContactRows->first(fn (CenterUser $centerUser) => $centerUser->user_id === null
+            && ($centerUser->withdrawn_user_id === null || (int) $centerUser->withdrawn_user_id === $user->id));
 
         if ($unlinkedCenterUser) {
-            $unlinkedCenterUser->update(['user_id' => $user->id, 'linked_at' => now()->toDateTimeString()]);
+            $unlinkedCenterUser->update(['user_id' => $user->id, 'withdrawn_user_id' => null, 'linked_at' => now()->toDateTimeString()]);
 
             return $unlinkedCenterUser;
         }
+
+        $sameContactRows->filter(fn (CenterUser $centerUser) => $centerUser->user_id === null && $centerUser->withdrawn_user_id !== null)
+            ->each(fn (CenterUser $withdrawnCenterUser) => $withdrawnCenterUser->delete());
 
         // 탈퇴 7일 뒤 같은 번호로 새로 가입한 회원은 예전 계정의 기록을 잇지 않는다. 예전 계정과 이어진 행은 지우고 새 행을 만든다 (정해야할것 01-F)
         CenterUser::query()
