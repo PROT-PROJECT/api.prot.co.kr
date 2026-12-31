@@ -61,6 +61,7 @@ final class NotificationType extends Enum
     const PAUSE_RELEASED = 'PAUSE_RELEASED';
     const OWNER_PAUSE_REQUESTED = 'OWNER_PAUSE_REQUESTED';
     const LESSON_REGISTERED = 'LESSON_REGISTERED';
+    const REPORT_RESULT = 'REPORT_RESULT';
 
     public static function getLabel($value)
     {
@@ -107,6 +108,7 @@ final class NotificationType extends Enum
             self::PAUSE_RELEASED => '휴회 해제',
             self::OWNER_PAUSE_REQUESTED => '휴회 신청',
             self::LESSON_REGISTERED => '수업 등록',
+            self::REPORT_RESULT => '신고 처리 결과',
         ];
         return $items[$value] ?? null;
     }
@@ -164,6 +166,7 @@ final class NotificationType extends Enum
             $type === self::JOURNAL_MISSING => "{$appPath}/lessons/records",
             in_array($type, [self::CONSULTATION_ACCEPTED, self::CONSULTATION_REJECTED], true) && $notifiableId !== null => "{$appPath}/pt/consult/{$notifiableId}",
             $type === self::PAUSE_DECIDED => "{$appPath}/mypage/pause",
+            $type === self::REPORT_RESULT => "{$appPath}/mypage/reports",
             $type === self::INQUIRY_ANSWERED => "{$appPath}/mypage/inquiry/history",
             $type === self::POINT_EXPIRING => "{$appPath}/mypage/points?center_id={$notifiableId}",
             $type === self::COUPON_EXPIRING => "{$appPath}/mypage/coupons?center_id={$notifiableId}",
@@ -341,6 +344,7 @@ final class NotificationType extends Enum
             self::MEMBER_PAUSED => $rule(null, null),
             self::PAUSE_RELEASED => $rule(null, null),
             self::OWNER_PAUSE_REQUESTED => $rule(null, null),
+            self::REPORT_RESULT => $rule(null, null),
         ];
     }
 }

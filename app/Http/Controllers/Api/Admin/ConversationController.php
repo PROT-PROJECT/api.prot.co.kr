@@ -78,9 +78,9 @@ class ConversationController extends ApiController
             return $this->failed(Admin::NOT_ASSIGNED_HANDLE_MESSAGE);
         }
 
-        $handledCount = $conversation->reports()->pending()->where('id', '<=', $request->last_report_id)->update(['handled_at' => now()->format('Y-m-d H:i:s')]);
+        $rejectedMessage = ConversationReport::handleUpTo($conversation, (int) $request->last_report_id, $request->filled('result_message') ? $request->result_message : null);
 
-        return $handledCount === 0 ? $this->failed(ConversationReport::NOTHING_TO_HANDLE_MESSAGE) : $this->success();
+        return $rejectedMessage ? $this->failed($rejectedMessage) : $this->success();
     }
 
     private function urgentReports(): array
