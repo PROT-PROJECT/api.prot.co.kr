@@ -27,6 +27,7 @@ class Center extends BaseModel implements HasMedia
 
     protected $casts = [
         'scheduled_cancel_rule' => 'array',
+        'trainer_invite_expires_at' => 'datetime',
     ];
 
     protected $attributes = [
@@ -34,6 +35,19 @@ class Center extends BaseModel implements HasMedia
     ];
 
     const BOOKING_CANCEL_HOURS_OPTIONS = [1, 2, 3, 6, 12, 24, 48];
+
+    // 트레이너 초대(헬스장 코드로 소속 요청)를 받는 기간(일). 대표가 초대 문구를 복사할 때마다 다시 시작한다
+    const TRAINER_INVITE_DAYS = 7;
+
+    const TRAINER_INVITE_EXPIRED_MESSAGE = '초대 코드가 만료됐어요. 센터 관리자에게 새 코드를 요청해 주세요.';
+
+    public function isTrainerInviteExpired(): bool
+    {
+        // 값이 없으면 센터를 만든 날부터 센다 (새 센터)
+        $expiresAt = $this->trainer_invite_expires_at ?? $this->created_at?->copy()->addDays(self::TRAINER_INVITE_DAYS);
+
+        return $expiresAt !== null && $expiresAt->isPast();
+    }
 
     public function hasBookingCancelPolicy(string $cancelPolicy, ?int $cancelHours): bool
     {
