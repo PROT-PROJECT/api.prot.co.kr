@@ -18,6 +18,9 @@ class LessonRequest extends BaseFormRequest
             'status' => ['nullable', Rule::in([LessonStatus::SCHEDULED, LessonStatus::COMPLETED])],
             'center_user_id' => ['nullable', 'integer'],
             'per_page' => ['nullable', 'integer', 'min:1'],
+            // 일정 달력의 날짜별 일지 미발송 건수를 셀 기간
+            'unsent_from' => ['nullable', 'date_format:Y-m-d'],
+            'unsent_to' => ['nullable', 'date_format:Y-m-d'],
         ];
     }
 
