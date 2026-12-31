@@ -69,7 +69,7 @@ class InquiryRequest extends BaseFormRequest
         if ($this->isAdmin) {
             return [
                 'type' => ['required', InquiryType::ruleIn()],
-                'title' => ['required', 'string', 'max:' . Inquiry::TITLE_MAX_LENGTH],
+                'title' => ['sometimes', 'required', 'string', 'max:' . Inquiry::TITLE_MAX_LENGTH],
                 'description' => ['sometimes', 'required', 'string', 'max:' . Inquiry::DESCRIPTION_MAX_LENGTH],
                 'answer' => ['sometimes', 'nullable', 'string', 'max:' . Inquiry::ANSWER_MAX_LENGTH],
             ];

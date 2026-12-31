@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Utils\AuthUtils;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\MassPrunable;
+use Illuminate\Support\Facades\DB;
 
 /*
  * 위치정보 이용 사실 확인자료 (위치정보법 제16조 제2항, 앱 위치기반서비스 이용약관). 어느 계정이 언제 어떤 기능에 위치를 썼는지 남긴다.
@@ -22,18 +23,32 @@ class LocationUsage extends BaseModel
     protected $casts = [
     ];
 
-    // 요청에 위치가 왔을 때 그 요청의 계정으로 남긴다. 센터 목록은 로그인 없이도 열리는 경로라 계정이 없으면(토큰 없음) 남기지 않는다
-    public static function record(string $type, ?float $latitude): void
+    /*
+     * 요청에 위치가 왔을 때 그 요청의 계정으로 남긴다. 센터 목록은 로그인 없이도 열리는 경로라 계정이 없으면(토큰 없음) 남기지 않는다.
+     * false 면 보낸 위치를 쓰지 않는다 (위치 동의를 하지 않았거나 철회한 회원, 트레이너).
+     * 철회와 겹쳐도 지운 뒤에 다시 남지 않게 계정 행을 잠그고 동의를 확인한 뒤 남긴다 (withdrawLocationTerms 도 계정 행부터 잠근다)
+     */
+    public static function record(string $type, ?float $latitude): bool
     {
         $account = $latitude === null ? null : AuthUtils::getAccount();
 
         if ($account === null) {
-            return;
+            return true;
         }
 
-        $locationUsage = new static(['type' => $type]);
-        $locationUsage->account()->associate($account);
-        $locationUsage->save();
+        return DB::transaction(function () use ($type, $account) {
+            $locked = $account->newQuery()->lockForUpdate()->find($account->getKey());
+
+            if (($locked instanceof User || $locked instanceof Trainer) && $locked->location_agreed_at === null) {
+                return false;
+            }
+
+            $locationUsage = new static(['type' => $type]);
+            $locationUsage->account()->associate($account);
+            $locationUsage->save();
+
+            return true;
+        });
     }
 
     // model:prune 이 매일 지운다 (Kernel 스케줄)

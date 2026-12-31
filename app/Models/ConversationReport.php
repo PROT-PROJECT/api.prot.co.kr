@@ -3,6 +3,9 @@
 namespace App\Models;
 
 use App\Enums\ConversationReportReason;
+use App\Enums\NotificationType;
+use App\Services\Notifier;
+use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,6 +21,55 @@ class ConversationReport extends BaseModel
     const ALREADY_REPORTED_MESSAGE = '이미 신고한 대화입니다.';
 
     const NOTHING_TO_HANDLE_MESSAGE = '처리할 신고가 없습니다.';
+
+    const APPEAL_ANSWER_REQUIRED_MESSAGE = '이의제기가 있는 신고는 안내 내용을 적어 주세요.';
+
+    const RESULT_MAX_LENGTH = 1000;
+
+    // 결과를 알린 뒤 이의제기를 받는 날 수
+    const APPEAL_DAYS = 7;
+
+    const RESULT_NOTIFICATION_TITLE = '신고 처리 결과';
+
+    const RESULT_NOTIFICATION_MESSAGE = '신고하신 내용의 처리 결과를 확인해 주세요.';
+
+    // 처리 전인 신고를 $lastId 까지 처리하고, 안내 내용이 있으면 신고한 사람에게 알린다. 거절하면 그 이유를 돌려준다
+    public static function handleUpTo(Conversation $conversation, int $lastId, ?string $message): ?string
+    {
+        return DB::transaction(function () use ($conversation, $lastId, $message) {
+            $reports = $conversation->reports()->pending()->where('id', '<=', $lastId)->with(['user', 'trainer'])->lockForUpdate()->get();
+
+            if ($reports->isEmpty()) {
+                return self::NOTHING_TO_HANDLE_MESSAGE;
+            }
+
+            if ($message === null && $reports->contains(fn (self $report) => $report->appealed_at !== null)) {
+                return self::APPEAL_ANSWER_REQUIRED_MESSAGE;
+            }
+
+            $now = now()->format('Y-m-d H:i:s');
+
+            foreach ($reports as $report) {
+                $result = [];
+
+                if ($message !== null) {
+                    $result = $report->appealed_at === null
+                        ? ['result_message' => $message, 'result_notified_at' => $now]
+                        : ['appeal_result_message' => $message, 'appeal_result_notified_at' => $now];
+                }
+
+                $report->update(['handled_at' => $now, ...$result]);
+            }
+
+            if ($message !== null) {
+                // 한 사람이 여러 번 신고했어도 한 번만 알린다
+                $reporters = $reports->map->getReporter()->unique(fn ($reporter) => $reporter->getMorphClass() . $reporter->id);
+                Notifier::send($reporters, NotificationType::REPORT_RESULT, self::RESULT_NOTIFICATION_TITLE, self::RESULT_NOTIFICATION_MESSAGE);
+            }
+
+            return null;
+        });
+    }
 
     protected $guarded = ['id'];
 

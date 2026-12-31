@@ -70,6 +70,7 @@ final class NotificationType extends Enum
     // 대표 승인이 필요한 요청(마감한 수업의 회차 복구, 예약 변경·취소)과 그 처리 결과 (새 서버가 보낸다)
     const OWNER_LESSON_REQUESTED = 'OWNER_LESSON_REQUESTED';
     const LESSON_REQUEST_ANSWERED = 'LESSON_REQUEST_ANSWERED';
+    const REPORT_RESULT = 'REPORT_RESULT';
 
     public static function getLabel($value)
     {
@@ -122,6 +123,7 @@ final class NotificationType extends Enum
             self::SETTLEMENT_ANSWERED => '정산 문의 답변',
             self::OWNER_LESSON_REQUESTED => '승인 요청',
             self::LESSON_REQUEST_ANSWERED => '요청 처리 결과',
+            self::REPORT_RESULT => '신고 처리 결과',
         ];
         return $items[$value] ?? null;
     }
@@ -182,6 +184,7 @@ final class NotificationType extends Enum
             $type === self::JOURNAL_MISSING => "{$appPath}/lessons/records",
             in_array($type, [self::CONSULTATION_ACCEPTED, self::CONSULTATION_REJECTED], true) && $notifiableId !== null => "{$appPath}/pt/consult/{$notifiableId}",
             $type === self::PAUSE_DECIDED => "{$appPath}/mypage/pause",
+            $type === self::REPORT_RESULT => "{$appPath}/mypage/reports",
             $type === self::INQUIRY_ANSWERED => "{$appPath}/mypage/inquiry/history",
             $type === self::POINT_EXPIRING => "{$appPath}/mypage/points?center_id={$notifiableId}",
             $type === self::COUPON_EXPIRING => "{$appPath}/mypage/coupons?center_id={$notifiableId}",
@@ -371,6 +374,7 @@ final class NotificationType extends Enum
             self::SETTLEMENT_ANSWERED => $rule(null, null),
             self::OWNER_LESSON_REQUESTED => $rule(null, null),
             self::LESSON_REQUEST_ANSWERED => $rule(NotificationCategory::PT, null),
+            self::REPORT_RESULT => $rule(null, null),
         ];
     }
 }

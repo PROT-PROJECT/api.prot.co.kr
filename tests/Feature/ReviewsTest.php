@@ -475,6 +475,25 @@ class ReviewsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자가_비공개한_후기는_트레이너가_다시_공개할_수_없다()
+    {
+        $review = $this->createReview($this->kimMinsu, $this->parkJiyoung);
+        $toggle = fn (int $isPrivate) => $this->actingAs($this->admin, 'admin')->json('patch', '/api/admin/update', ['model_url' => "/api/admin/reviews/{$review->id}", 'is_private' => $isPrivate])->assertStatus(200);
+        $publish = fn () => $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/reviews/{$review->id}/private", ['is_private' => 0]);
+
+        $toggle(1);
+        $publish()->assertStatus(403)->assertJsonPath('message', '관리자가 비공개한 후기는 다시 공개할 수 없습니다.');
+        $this->assertEquals(1, $review->fresh()->is_private);
+
+        $toggle(0);
+        $publish()->assertStatus(200);
+
+        // 트레이너가 스스로 숨긴 후기는 다시 공개할 수 있다
+        $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/reviews/{$review->id}/private", ['is_private' => 1])->assertStatus(200);
+        $publish()->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_다른_트레이너_리뷰를_나만_보기로_바꿀_수_없다()
     {
         $review = $this->createReview($this->leeJiwon, $this->leeJihoon);

@@ -90,6 +90,10 @@ class ReviewController extends ApiController
             return $this->failed(Review::NOT_MY_REVIEW_MESSAGE);
         }
 
+        if ($review->hidden_by_admin && !$request->boolean('is_private')) {
+            return $this->failed(Review::HIDDEN_BY_ADMIN_MESSAGE);
+        }
+
         $review->update(['is_private' => (int) $request->boolean('is_private')]);
 
         return $this->success(ReviewResource::make($review->load(['lesson', 'centerUser'])));

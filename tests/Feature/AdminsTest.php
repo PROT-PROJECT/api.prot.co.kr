@@ -12,6 +12,8 @@ use App\Utils\Constants;
 use App\Utils\LoginThrottle;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use App\Models\AdminActivityLog;
+use App\Enums\AdminRole;
 use Tests\BaseTestCase;
 use Tymon\JWTAuth\Facades\JWTAuth;
 
@@ -289,5 +291,24 @@ class AdminsTest extends BaseTestCase
         $this->adminLogin($this->admin->email, '1234')
             ->assertStatus(403)
             ->assertJson(['message' => '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 로그인과_계정_권한_변경을_기록한다()
+    {
+        $this->adminLogin($this->admin->email, '1234')->assertStatus(200);
+        $this->actingAs($this->admin, 'admin');
+        $target = Admin::factory()->create(['role' => AdminRole::GENERAL]);
+        $this->json('patch', "/api/admin/admins/{$target->id}", ['name' => '변경', 'role' => AdminRole::SUPER])->assertStatus(200);
+        $this->json('delete', '/api/admin/admins', ['ids' => [$target->id]])->assertStatus(200);
+
+        $this->assertEquals(
+            [
+                [AdminActivityLog::SIGN_IN, null, null, null],
+                [AdminActivityLog::ROLE_CHANGED, $target->id, AdminRole::GENERAL, AdminRole::SUPER],
+                [AdminActivityLog::ADMIN_DELETED, $target->id, AdminRole::SUPER, null],
+            ],
+            AdminActivityLog::query()->orderBy('id')->get()->map(fn (AdminActivityLog $log) => [$log->action, $log->target_admin_id, $log->old_role, $log->new_role])->all(),
+        );
     }
 }

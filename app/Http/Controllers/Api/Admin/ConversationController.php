@@ -47,6 +47,11 @@ class ConversationController extends ApiController
 
     public function show(Conversation $conversation)
     {
+        // 담당자가 상세를 처음 연 시각을 아직 확인하지 않은 신고에 남긴다 (최초 확인). 다른 관리자가 본 것은 세지 않는다
+        if ($conversation->assigned_admin_id === auth()->id()) {
+            $conversation->reports()->pending()->whereNull('first_checked_at')->update(['first_checked_at' => now()->format('Y-m-d H:i:s')]);
+        }
+
         return $this->success(ConversationResource::make($this->loadDetail($conversation)));
     }
 
@@ -73,9 +78,9 @@ class ConversationController extends ApiController
             return $this->failed(Admin::NOT_ASSIGNED_HANDLE_MESSAGE);
         }
 
-        $handledCount = $conversation->reports()->pending()->where('id', '<=', $request->last_report_id)->update(['handled_at' => now()->format('Y-m-d H:i:s')]);
+        $rejectedMessage = ConversationReport::handleUpTo($conversation, (int) $request->last_report_id, $request->filled('result_message') ? $request->result_message : null);
 
-        return $handledCount === 0 ? $this->failed(ConversationReport::NOTHING_TO_HANDLE_MESSAGE) : $this->success();
+        return $rejectedMessage ? $this->failed($rejectedMessage) : $this->success();
     }
 
     private function urgentReports(): array

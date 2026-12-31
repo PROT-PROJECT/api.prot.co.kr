@@ -25,9 +25,12 @@ class AdminInquiryPrivacyTest extends TestCase
         $base = ['type' => $inquiry->type, 'title' => $inquiry->title];
         $this->actingAs($admin, 'admin');
 
-        $this->json('get', $url)->assertStatus(200)->assertJsonPath('data.description', null)->assertJsonPath('data.photo_imgs', [])->assertJsonPath('data.photo_count', 0);
+        $this->json('get', $url)->assertStatus(200)->assertJsonPath('data.title', '')->assertJsonPath('data.description', null)->assertJsonPath('data.photo_imgs', [])->assertJsonPath('data.photo_count', 0);
         $this->assertCount(0, $this->json('get', '/api/admin/inquiries', ['word' => '벨트'])->json('data'));
-        $this->assertCount(1, $this->json('get', '/api/admin/inquiries', ['word' => '소음'])->json('data'));
+        $this->assertCount(0, $this->json('get', '/api/admin/inquiries', ['word' => '소음'])->json('data'));
+        $this->assertCount(1, $this->json('get', '/api/admin/inquiries', ['word' => "Q-{$inquiry->id}"])->json('data'));
+        $this->json('patch', $url, ['type' => $inquiry->type])->assertStatus(200);
+        $this->assertSame('기구 소음', $inquiry->fresh()->title);
 
         $this->json('patch', $url, [...$base, 'answer' => '확인'])->assertStatus(403);
         $this->json('patch', $url, $base)->assertStatus(200);
@@ -35,7 +38,7 @@ class AdminInquiryPrivacyTest extends TestCase
         $this->assertNull($inquiry->fresh()->answered_at);
 
         $inquiry->update(['assigned_admin_id' => $admin->id]);
-        $this->json('post', "{$url}/original", ['purpose' => 'INQUIRY_REPLY', 'reason' => '답변 작성'])->assertStatus(200)->assertJsonPath('data.description', '벨트에서 소음이 나요');
+        $this->json('post', "{$url}/original", ['purpose' => 'INQUIRY_REPLY', 'reason' => '답변 작성'])->assertStatus(200)->assertJsonPath('data.title', '기구 소음')->assertJsonPath('data.description', '벨트에서 소음이 나요');
         $this->json('patch', $url, [...$base, 'answer' => '확인'])->assertStatus(200)->assertJsonPath('data.answer', null);
         $this->assertSame('확인', $inquiry->fresh()->answer);
         $this->assertNotNull($inquiry->fresh()->answered_at);

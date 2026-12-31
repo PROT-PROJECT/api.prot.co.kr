@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Enums\NotificationType;
+use App\Models\Consultation;
 use App\Models\Holiday;
 use App\Traits\HidesServiceKey;
 use Carbon\Carbon;
@@ -9,6 +11,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Throwable;
 
 /*
  * 공공데이터포털 한국천문연구원 특일 정보 API 에서 한 해 공휴일을 받아 Holiday 에 등록한다 (holidays:sync, 사용자 지시 12-14, 정해야할것 00-12)
@@ -37,15 +40,45 @@ class HolidaySync
     // 새로 등록한 날 수
     public function sync(int $year): int
     {
-        return collect($this->getHolidays($year))
+        $created = collect($this->getHolidays($year))
             ->where('isHoliday', 'Y')
             ->map(fn (array $holiday) => Holiday::query()->firstOrCreate(
                 ['date' => Carbon::parse((string) $holiday['locdate'])->toDateString()],
                 // 명칭은 50자까지 올 수 있고 holidays.name 은 20자다
                 ['name' => Str::substr($holiday['dateName'], 0, Holiday::NAME_MAX_LENGTH)],
             ))
-            ->where('wasRecentlyCreated', true)
-            ->count();
+            ->where('wasRecentlyCreated', true);
+
+        $this->notifyConsultations($created->pluck('date')->all());
+
+        return $created->count();
+    }
+
+    // 새로 공휴일이 된 날에 이미 받은 상담 신청은 취소하지 않고 대표에게 알린다. 알리지 못해도 등록은 그대로 둔다
+    private function notifyConsultations(array $dates): void
+    {
+        $today = now()->toDateString();
+
+        foreach ($dates as $value) {
+            $date = Carbon::parse($value)->toDateString();
+
+            if ($date < $today) {
+                continue;
+            }
+
+            try {
+                Consultation::query()->occupyingSlot()->upcoming()->whereHas('center')->whereDate('visited_at', $date)->with(['center.owner', 'centerUser'])->get()
+                    ->each(fn (Consultation $consultation) => Notifier::sendToOwner(
+                        $consultation->center,
+                        NotificationType::OWNER_CONSULTATION_REQUESTED,
+                        '공휴일이 된 날의 상담 신청이 있어요.',
+                        $consultation->centerUser->name . ' · ' . Carbon::parse($consultation->visited_at)->format('n월 j일 H:i'),
+                        $consultation,
+                    ));
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
     }
 
     // 정상 응답이 아니면 예외를 낸다. 0건으로 넘기면 공휴일이 빠진 채 평일 운영 시간, 상담 시간이 나간다
