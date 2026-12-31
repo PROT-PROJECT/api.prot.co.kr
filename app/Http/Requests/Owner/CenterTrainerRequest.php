@@ -28,11 +28,23 @@ class CenterTrainerRequest extends BaseFormRequest
         return [
             'name' => ['required', 'string', 'max:50'],
             'status' => ['required', CenterTrainerStatus::ruleIn()],
+            'joined_on' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
         ];
     }
 
     public function rules(): array
     {
         return parent::rules();
+    }
+
+    public function messages(): array
+    {
+        return ['joined_on.before_or_equal' => '입사일은 미래 날짜로 정할 수 없습니다.'];
+    }
+
+    // 트레이너 소속의 joined_on 은 입사일이다 (공용 칸 이름은 명부의 가입일)
+    public function attributes(): array
+    {
+        return ['joined_on' => '입사일'];
     }
 }
