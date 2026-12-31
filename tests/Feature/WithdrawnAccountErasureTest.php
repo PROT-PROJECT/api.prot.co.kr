@@ -222,6 +222,19 @@ class WithdrawnAccountErasureTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 지점_제공_동의를_철회해_연결이_끊긴_명부의_후기도_지운다()
+    {
+        $ptTicket = PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id]);
+        $review = Review::factory()->for(Lesson::factory()->for($ptTicket)->completed()->create())->create();
+        $this->leeJihoon->forceFill(['user_id' => null, 'withdrawn_user_id' => $this->user->id])->save();
+        $this->withdraw($this->user, 8);
+
+        $this->eraseWithdrawn();
+
+        $this->assertModelMissing($review);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 회원이_남긴_후기는_지우고_수업의_만족도와_키워드는_남긴다()
     {
         $ptTicket = PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id]);

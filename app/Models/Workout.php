@@ -58,13 +58,23 @@ class Workout extends BaseModel
         return self::query()->latestInProgressToday($centerUser)->first();
     }
 
+    // 오늘 시작해 끝낸 운동과, 자정을 넘겨 이어서 오늘 끝낸 운동
+    public function scopeEndedToday(Builder $query): void
+    {
+        $since = today()->subHours(CheckIn::AUTO_CHECK_OUT_HOURS)->format('Y-m-d H:i:s');
+
+        $query->whereNotNull($query->qualifyColumn('ended_at'))
+            ->where(fn (Builder $todayQuery) => $todayQuery->startedOn(today())->orWhere(fn (Builder $overnightQuery) => $overnightQuery
+                ->where($overnightQuery->qualifyColumn('ended_at'), '>=', today()->format('Y-m-d H:i:s'))
+                ->where($overnightQuery->qualifyColumn('started_at'), '>', $since)));
+    }
+
     // 운동 기록 화면에서 골라 보는 오늘 끝낸 운동 전부 (시작한 순서)
     public static function getTodayEnded(CenterUser $centerUser): Collection
     {
         return self::query()
             ->where('center_user_id', $centerUser->id)
-            ->startedOn(today())
-            ->whereNotNull('ended_at')
+            ->endedToday()
             ->orderBy('started_at')
             ->orderBy('id')
             ->get();
@@ -75,8 +85,7 @@ class Workout extends BaseModel
     {
         return self::query()
             ->where('center_user_id', $centerUser->id)
-            ->startedOn(today())
-            ->whereNotNull('ended_at')
+            ->endedToday()
             ->latest('ended_at')
             ->latest('id')
             ->first();
