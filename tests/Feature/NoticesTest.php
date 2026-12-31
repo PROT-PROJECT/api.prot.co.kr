@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\SendPush;
+use App\Services\Fcm;
 use App\Enums\CenterTrainerStatus;
 use App\Enums\NoticeAudience;
 use App\Enums\NoticeStatus;
@@ -1436,6 +1438,26 @@ class NoticesTest extends BaseTestCase
         $this->assertEquals('2026-05-21 08:00:00', Notice::query()->findOrFail($eventId)->pushed_at);
         $this->assertEquals([], $this->getNotifiedAccounts($endedId));
         $this->assertEquals('(광고) 여름맞이 특별 할인!', $this->getSentMessages()[$pushToken->token]['notification']['title']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 광고_푸시는_다시_보낼_때도_시각과_동의를_확인한다()
+    {
+        $this->fakeFcm();
+        $this->user->recordConsent('MARKETING', $this->gangnam->id);
+        $pushToken = PushToken::factory()->for($this->user, 'account')->create();
+        $retry = fn () => (new SendPush($pushToken->id, 'user', $this->user->id, '(광고) 할인', '내용', '/notifications', null, null, $this->gangnam->id))->handle(app(Fcm::class));
+
+        $this->travelTo(Carbon::parse('2026-05-20 21:00:00'));
+        $retry();
+        $this->travelTo(Carbon::parse('2026-05-20 10:00:00'));
+        $this->user->withdrawConsent('MARKETING', $this->gangnam->id);
+        $retry();
+        $this->assertEquals([], $this->getSentMessages());
+
+        $this->user->recordConsent('MARKETING', $this->gangnam->id);
+        $retry();
+        $this->assertArrayHasKey($pushToken->token, $this->getSentMessages());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

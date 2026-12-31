@@ -26,6 +26,9 @@ class SendPush implements ShouldQueue
     // 푸시가 여는 화면을 열기 전에 트레이너앱이 고를 지금 센터 (NotificationType::getCenterId). 고르지 않는 알림은 null. notificationId 와 같은 까닭으로 기본값이 있는 칸이다
     public ?int $centerId = null;
 
+    // 광고 푸시를 보낸 지점. 광고가 아니면 null. 광고는 보낼 때마다(다시 보낼 때도) 시각, 설정, 동의를 다시 본다. notificationId 와 같은 까닭으로 기본값이 있는 칸이다
+    public ?int $marketingCenterId = null;
+
     public function __construct(
         public int $pushTokenId,
         public string $accountType,
@@ -35,9 +38,11 @@ class SendPush implements ShouldQueue
         public string $url,
         ?int $notificationId = null,
         ?int $centerId = null,
+        ?int $marketingCenterId = null,
     ) {
         $this->notificationId = $notificationId;
         $this->centerId = $centerId;
+        $this->marketingCenterId = $marketingCenterId;
     }
 
     public function handle(Fcm $fcm): void
@@ -50,6 +55,11 @@ class SendPush implements ShouldQueue
             ->first();
 
         if ($pushToken === null) {
+            return;
+        }
+
+        // 처음 넣을 때와 지금 사이에 밤이 됐거나 동의를 철회했으면 광고는 보내지 않는다 (다시 돌리지 않는다)
+        if ($this->marketingCenterId !== null && !SendNotification::canSendMarketing($this->accountType, $this->accountId, $this->marketingCenterId)) {
             return;
         }
 
