@@ -12,7 +12,6 @@ use App\Models\CenterUser;
 use App\Models\CenterTrainer;
 use App\Models\CheckIn;
 use App\Models\Exercise;
-use App\Models\PtTicket;
 use App\Models\Routine;
 use App\Models\RoutineExercise;
 use App\Models\RoutineSet;
@@ -602,7 +601,6 @@ class WorkoutsTest extends BaseTestCase
     {
         CenterTrainer::factory()->create(['center_id' => $this->gangnam->id, 'trainer_id' => $this->trainer->id]);
         TrainerUser::factory()->create(['trainer_id' => $this->trainer->id, 'center_user_id' => $this->leeJihoon->id]);
-        PtTicket::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->trainer->id]);
 
         $routineSets = $this->getRoutineSets($this->routine);
         // 오늘 운동은 바벨 백 스쿼트 4세트를 마쳤고, 어제 끝내지 않은 운동은 바벨 백 스쿼트 SET 1 만 마쳤다
@@ -881,7 +879,6 @@ class WorkoutsTest extends BaseTestCase
     {
         CenterTrainer::factory()->create(['center_id' => $this->gangnam->id, 'trainer_id' => $this->trainer->id]);
         TrainerUser::factory()->create(['trainer_id' => $this->trainer->id, 'center_user_id' => $this->leeJihoon->id]);
-        PtTicket::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->trainer->id]);
 
         // 바벨 백 스쿼트 4세트를 마치고 19:20 에 멈췄다
         $workout = $this->createWorkout($this->routine, '2026-05-12 19:00:00', null, ['paused_at' => '2026-05-12 19:20:00']);

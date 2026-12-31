@@ -46,9 +46,12 @@ class TrainerUser extends BaseModel
             ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'pt_bookings')->where('pt_bookings.status', 'PENDING')));
     }
 
-    public static function isOngoing(int $trainerId, int $centerUserId): bool
+    // 다른 트레이너에게 넘어간 회원인지. 이 트레이너의 담당은 끝났고 다른 트레이너의 담당이 이어지고 있다
+    public static function isHandedOver(int $trainerId, int $centerUserId): bool
     {
-        return static::query()->where('trainer_id', $trainerId)->where('center_user_id', $centerUserId)->whereOngoing()->exists();
+        $ongoingTrainerIds = static::query()->where('center_user_id', $centerUserId)->whereOngoing()->pluck('trainer_id');
+
+        return $ongoingTrainerIds->isNotEmpty() && !$ongoingTrainerIds->contains($trainerId);
     }
 
     /*

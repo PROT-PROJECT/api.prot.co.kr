@@ -36,8 +36,11 @@ class BlockController extends ApiController
     {
         $trainer = Trainer::query()->find($request->trainer_id);
 
+        // 지금 볼 수 있다는 것은 지금 센터 명부에 있는 동안이다
+        $isViewable = $trainer && $this->findCurrentCenterUser() !== null && $this->canViewTrainer($trainer);
+
         // 볼 수 없고 이력도 없는 트레이너는 없는 트레이너와 같이 답한다
-        if (!$trainer || (!$this->canViewTrainer($trainer) && !$this->hasHistoryWith($trainer))) {
+        if (!$trainer || (!$isViewable && !$this->hasHistoryWith($trainer))) {
             return $this->failed('트레이너만 차단할 수 있습니다.');
         }
 
@@ -58,7 +61,9 @@ class BlockController extends ApiController
     // 지난 센터와 지운 명부 행까지 대화, 수업, 예약 신청이 있었는지 본다
     private function hasHistoryWith(Trainer $trainer): bool
     {
-        $centerUserIds = CenterUser::withTrashed()->where('user_id', auth()->id())->select('id');
+        $centerUserIds = CenterUser::withTrashed()
+            ->where(fn ($query) => $query->where('user_id', auth()->id())->orWhere('withdrawn_user_id', auth()->id()))
+            ->select('id');
 
         return collect([Conversation::class, Lesson::class, PtBooking::class])
             ->contains(fn (string $model) => $model::query()->where('trainer_id', $trainer->id)->whereIn('center_user_id', $centerUserIds)->exists());

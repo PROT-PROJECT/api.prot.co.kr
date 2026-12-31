@@ -66,7 +66,7 @@ class RoutineController extends ApiController
     {
         $centerUser = $this->getManagedCenterUserOrFail((int) $request->center_user_id);
 
-        if (!TrainerUser::isOngoing(auth()->id(), $centerUser->id)) {
+        if (TrainerUser::isHandedOver(auth()->id(), $centerUser->id)) {
             return $this->failed(self::ENDED_ASSIGNMENT_MESSAGE);
         }
 
@@ -112,7 +112,7 @@ class RoutineController extends ApiController
 
         $this->getManagedCenterUserOrFail($routine->center_user_id);
 
-        if (!TrainerUser::isOngoing(auth()->id(), $routine->center_user_id)) {
+        if (TrainerUser::isHandedOver(auth()->id(), $routine->center_user_id)) {
             return $this->failed(self::ENDED_ASSIGNMENT_MESSAGE);
         }
 

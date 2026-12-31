@@ -26,6 +26,7 @@ use App\Models\WorkoutSet;
 use App\Utils\Constants;
 use Carbon\Carbon;
 use App\Models\PtTicket;
+use App\Models\Lesson;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesRoutines;
 
@@ -86,9 +87,10 @@ class RoutinesTest extends BaseTestCase
 
         foreach ([$this->leeJihoon, $this->parkJiyoung, $this->seolleungCenterUser, $this->leeJihoonYeoksam] as $centerUser) {
             TrainerUser::factory()->create(['trainer_id' => $this->kimMinsu->id, 'center_user_id' => $centerUser->id]);
-            PtTicket::factory()->create(['center_user_id' => $centerUser->id, 'trainer_id' => $this->kimMinsu->id]);
         }
         TrainerUser::factory()->byCode()->create(['trainer_id' => $this->parkJungho->id, 'center_user_id' => $this->leeJihoon->id]);
+        // 다른 트레이너를 코드로 등록한 회원이라, 김민수의 담당이 이어지려면 이용권이 있어야 한다
+        PtTicket::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->kimMinsu->id]);
 
         $exercises = [
             'squat' => ['바벨 백 스쿼트', '스쿼트 랙 1·2'],
@@ -1487,5 +1489,23 @@ class RoutinesTest extends BaseTestCase
         $this->assertEquals(0, $this->user->notifications()->count());
         // 지난 일지는 계속 본다
         $this->actingAs($this->kimMinsu)->json('get', "/api/trainer/routines/{$routine->id}")->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 마지막_수업을_마쳤거나_이용권이_만료돼도_다른_담당이_없으면_일지를_저장하고_고치며_시작_알림도_보낸다()
+    {
+        $this->travelTo(Carbon::parse('2026-12-08 18:30:00'));
+        $routine = $this->createRoutine($this->kimMinsu, $this->parkJiyoung, ['title' => '화요일 하체 데이', ...$this->alarmForm()]);
+        $ticket = PtTicket::factory()->create(['center_user_id' => $this->parkJiyoung->id, 'trainer_id' => $this->kimMinsu->id, 'lesson_count' => 1]);
+        Lesson::factory()->completed()->create(['pt_ticket_id' => $ticket->id]);
+
+        $this->storeRoutine($this->routineForm(['center_user_id' => $this->parkJiyoung->id, 'title' => '마지막 수업 뒤 일지']))->assertStatus(200);
+        $ticket->update(['expired_on' => '2026-12-07']);
+        $this->updateRoutine($routine, $this->updateFormOf($routine, ['title' => '만료 뒤 고친 일지']))->assertStatus(200);
+
+        $this->travelTo(Carbon::parse('2026-12-10 18:30:00'));
+        $this->runRoutineReminders();
+
+        $this->assertEquals(1, $this->other->notifications()->count());
     }
 }
