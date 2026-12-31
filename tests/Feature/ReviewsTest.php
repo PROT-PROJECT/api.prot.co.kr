@@ -150,6 +150,18 @@ class ReviewsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너가_숨긴_후기도_관리자가_비공개로_확정하면_다시_공개할_수_없다()
+    {
+        $review = Review::factory()->create(['trainer_id' => $this->kimMinsu->id, 'center_id' => $this->gangnam->id, 'center_user_id' => $this->leeJihoon->id, 'is_private' => 1]);
+
+        $this->actingAs($this->admin, 'admin')->json('patch', "/api/admin/reviews/{$review->id}", ['hidden_by_admin' => 1])
+            ->assertStatus(200)->assertJsonPath('data.hidden_by_admin', 1)->assertJsonPath('data.content', $review->content);
+
+        $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/reviews/{$review->id}/private", ['is_private' => 0])->assertStatus(403);
+        $this->assertSame(1, (int) $review->refresh()->is_private);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 회원_리뷰_목록에는_나만_보기_값을_내보내지_않는다()
     {
         $review = $this->createReview($this->kimMinsu, $this->leeDoyoon);

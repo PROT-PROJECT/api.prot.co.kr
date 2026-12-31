@@ -19,8 +19,8 @@ class ErasureReapplyTest extends BaseTestCase
         $user->delete();
         $user->forceFill(['deleted_at' => now()->subDays(8)])->saveQuietly();
         $this->artisan('accounts:erase-withdrawn')->assertSuccessful();
-        Storage::disk('erasures')->assertExists("user/{$user->id}.json");
-        $this->assertStringNotContainsString('01012341234', Storage::disk('erasures')->get("user/{$user->id}.json"));
+        Storage::disk('erasures')->assertExists("user/{$user->id}_{$user->created_at->getTimestamp()}.json");
+        $this->assertStringNotContainsString('01012341234', Storage::disk('erasures')->get("user/{$user->id}_{$user->created_at->getTimestamp()}.json"));
 
         // 탈퇴하기 전 백업으로 되돌린 것처럼 값을 되살린다
         $restore = fn () => User::withTrashed()->whereKey($user->id)->update(['name' => '박회원', 'contact' => '01012341234', 'deleted_at' => null, 'personal_info_erased_at' => null]);
@@ -34,16 +34,16 @@ class ErasureReapplyTest extends BaseTestCase
         $this->assertSame(['알 수 없음', null], [$erased->name, $erased->contact]);
         $this->assertTrue($erased->isPersonalInfoErased());
 
-        // 지운 시각 뒤에 만든 계정이 같은 번호를 쓰면 건드리지 않는다
+        // 번호는 같지만 만든 시각이 다른 계정은 건드리지 않는다
         $restore();
         User::query()->whereKey($user->id)->update(['created_at' => now()->addDay()]);
         $this->artisan('accounts:reapply-erasures', ['--apply' => true])->assertSuccessful();
         $this->assertSame('박회원', User::query()->findOrFail($user->id)->name);
 
         // --record 는 DB 의 지운 계정을 목록에 채운다
-        Storage::disk('erasures')->delete("user/{$user->id}.json");
+        Storage::disk('erasures')->delete("user/{$user->id}_{$user->created_at->getTimestamp()}.json");
         User::query()->whereKey($user->id)->update(['deleted_at' => now()->subDays(8), 'personal_info_erased_at' => now()]);
         $this->artisan('accounts:reapply-erasures', ['--record' => true])->assertSuccessful();
-        Storage::disk('erasures')->assertExists("user/{$user->id}.json");
+        Storage::disk('erasures')->assertExists("user/{$user->id}_" . User::withTrashed()->findOrFail($user->id)->created_at->getTimestamp() . '.json');
     }
 }

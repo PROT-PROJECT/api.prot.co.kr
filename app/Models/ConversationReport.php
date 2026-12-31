@@ -37,6 +37,11 @@ class ConversationReport extends BaseModel
     public static function handleUpTo(Conversation $conversation, int $lastId, ?string $message): ?string
     {
         return DB::transaction(function () use ($conversation, $lastId, $message) {
+            // 그사이 담당자가 바뀌었을 수 있어 대화 행을 먼저 잠그고 다시 본다
+            if (Conversation::query()->whereKey($conversation->id)->lockForUpdate()->value('assigned_admin_id') !== auth()->id()) {
+                return Admin::NOT_ASSIGNED_HANDLE_MESSAGE;
+            }
+
             $reports = $conversation->reports()->pending()->where('id', '<=', $lastId)->with(['user', 'trainer'])->lockForUpdate()->get();
 
             if ($reports->isEmpty()) {
