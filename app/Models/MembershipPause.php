@@ -466,10 +466,10 @@ class MembershipPause extends BaseModel
         return null;
     }
 
-    // 해제로 줄어드는 기간에 예정 수업이나 대기 신청이 있으면 거절 문구. 휴회 중에는 앞 날짜가 막혀 있어 먼저 취소해야 한다
+    // 해제로 줄어드는 기간에 예정 수업이나 대기 신청이 있으면 해제를 미루고 새 만료일과 걸리는 예약을 알려 준다. 새 만료일 당일 예약은 걸리지 않는다. 자동 취소는 하지 않는다
     private function getReleaseRejectedMessage(int $returnedDays): ?string
     {
-        $dates = collect($this->items)
+        $late = collect($this->items)
             ->where('kind', 'pt_ticket')
             ->flatMap(function (array $item) use ($returnedDays) {
                 $ticket = PtTicket::query()->lockForUpdate()->find($item['id']);
@@ -478,17 +478,22 @@ class MembershipPause extends BaseModel
                     return [];
                 }
 
-                $from = Carbon::parse($ticket->expired_on)->subDays(min($item['days'] ?? $returnedDays, $returnedDays))->addDay()->toDateString();
-                $range = ["{$from} 00:00:00", "{$ticket->expired_on} 23:59:59"];
+                $expiry = Carbon::parse($ticket->expired_on)->subDays(min($item['days'] ?? $returnedDays, $returnedDays));
+                $range = [$expiry->copy()->addDay()->toDateString() . ' 00:00:00', "{$ticket->expired_on} 23:59:59"];
+                $line = function (string $label, $at) use ($ticket, $expiry) {
+                    $at = Carbon::parse($at);
 
-                return Lesson::query()->where('pt_ticket_id', $ticket->id)->where('status', LessonStatus::SCHEDULED)->whereBetween('scheduled_started_at', $range)->pluck('scheduled_started_at')
-                    ->concat(PtBooking::query()->where('pt_ticket_id', $ticket->id)->where('status', PtBookingStatus::PENDING)->whereBetween('scheduled_started_at', $range)->pluck('scheduled_started_at'));
+                    return [$at->format('Y-m-d H:i'), '· ' . $at->format('n월 j일') . '(' . ['일', '월', '화', '수', '목', '금', '토'][$at->dayOfWeek] . ') ' . $at->format('H:i') . " {$ticket->name} {$label} (새 만료일 " . $expiry->format('n월 j일') . ')'];
+                };
+
+                return Lesson::query()->where('pt_ticket_id', $ticket->id)->where('status', LessonStatus::SCHEDULED)->whereBetween('scheduled_started_at', $range)->pluck('scheduled_started_at')->map(fn ($at) => $line('수업', $at))
+                    ->concat(PtBooking::query()->where('pt_ticket_id', $ticket->id)->where('status', PtBookingStatus::PENDING)->whereBetween('scheduled_started_at', $range)->pluck('scheduled_started_at')->map(fn ($at) => $line('승인 대기', $at)));
             })
-            ->map(fn ($at) => substr((string) $at, 0, 10))
-            ->unique()
-            ->sort();
+            ->sortBy(fn (array $row) => $row[0])
+            ->map(fn (array $row) => $row[1]);
 
-        return $dates->isEmpty() ? null : '해제하면 이용 기간이 지난 뒤가 되는 PT 수업이 있어요 (' . $dates->implode(', ') . '). 예약을 취소한 뒤 해제해 주세요. 트레이너가 등록한 수업은 트레이너에게 취소를 요청해 주세요.';
+        return $late->isEmpty() ? null : "휴회를 끝내기 전에 예약을 확인해 주세요. 아래 예약이 새 만료일을 넘어요. 예약을 취소한 뒤 해제해 주세요.\n" . $late->implode("\n")
+            . "\n트레이너가 등록한 수업은 트레이너에게 취소를 요청해 주세요.";
     }
 
     // 휴회로 PT 가 멈추거나 수업이 취소된 트레이너 (기간 없는 PT 는 items 에 없다)

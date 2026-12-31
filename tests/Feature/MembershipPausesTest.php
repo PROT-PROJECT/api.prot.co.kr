@@ -259,12 +259,18 @@ class MembershipPausesTest extends BaseTestCase
             'scheduled_ended_at' => today()->addDays(33)->format('Y-m-d') . ' 11:00:00',
         ]);
         $pause = MembershipPause::query()->firstOrFail();
-        $this->actingAs($this->centerUser->user)->json('post', "/api/membership-pauses/{$pause->id}/release")->assertForbidden();
+        $rejected = $this->actingAs($this->centerUser->user)->json('post', "/api/membership-pauses/{$pause->id}/release")->assertForbidden()->json('message');
+        // 새 만료일과 걸리는 예약의 일시, 항목을 알려 준다
+        $expiry = today()->addDays(29)->format('n월 j일');
+        $this->assertStringStartsWith('휴회를 끝내기 전에 예약을 확인해 주세요.', $rejected);
+        $this->assertStringContainsString(' 10:00 ' . $ticket->name . ' 수업 (새 만료일 ' . $expiry . ')', $rejected);
+        $this->assertStringContainsString(today()->addDays(33)->format('n월 j일'), $rejected);
         $this->assertSame(today()->addDays(34)->toDateString(), $ticket->fresh()->expired_on);
         $this->assertSame(today()->addDays(35)->toDateString(), $this->membership->fresh()->ended_on);
         $this->assertNull($pause->fresh()->released_at);
 
-        $lesson->update(['status' => LessonStatus::CANCELED]);
+        // 새 만료일 당일 예약은 걸리지 않는다
+        $lesson->update(['scheduled_started_at' => today()->addDays(29)->format('Y-m-d') . ' 10:00:00', 'scheduled_ended_at' => today()->addDays(29)->format('Y-m-d') . ' 11:00:00']);
         $this->actingAs($this->centerUser->user)->json('post', "/api/membership-pauses/{$pause->id}/release")->assertOk();
         $this->assertSame(today()->addDays(29)->toDateString(), $ticket->fresh()->expired_on);
     }
