@@ -1167,6 +1167,23 @@ class LessonsTest extends BaseTestCase
         $this->assertEquals([3, 1, 2], $roundsOf());
     }
 
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 관리자가_수업_시각을_바꾸면_기다리던_변경_요청은_끝난다()
+    {
+        $lesson = $this->createLesson(['scheduled_started_at' => today()->addDay()->setTime(9, 0)->format('Y-m-d H:i:s')]);
+        $requestId = DB::table('lesson_requests')->insertGetId([
+            'center_id' => $lesson->center_id, 'type' => 'CANCEL', 'lesson_id' => $lesson->id,
+            'center_user_id' => $lesson->center_user_id, 'trainer_id' => $lesson->trainer_id, 'status' => 'PENDING',
+        ]);
+
+        $this->updateAdminLessonStatus($lesson, LessonStatus::SCHEDULED, [
+            'scheduled_started_at' => today()->addDays(2)->setTime(9, 0)->format('Y-m-d H:i:s'),
+            'scheduled_ended_at' => today()->addDays(2)->setTime(10, 0)->format('Y-m-d H:i:s'),
+        ])->assertStatus(200);
+
+        $this->assertDatabaseHas('lesson_requests', ['id' => $requestId, 'status' => 'REJECTED']);
+    }
+
     private function updateAdminLessonStatus(Lesson $lesson, string $status, array $overrides = [])
     {
         return $this->actingAs($this->admin, 'admin')->json('patch', "/api/admin/lessons/{$lesson->id}", [

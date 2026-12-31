@@ -146,6 +146,12 @@ class LessonController extends ApiController
 
             $lesson->save();
 
+            // 수업 상태나 시작 시각이 바뀌면 기다리던 변경·취소 요청은 끝낸다 (예전 요청이 나중에 승인되지 않게)
+            if ($lesson->wasChanged(['status', 'scheduled_started_at'])) {
+                DB::table('lesson_requests')->where('lesson_id', $lesson->id)->where('status', 'PENDING')->where('type', '!=', 'RESTORE')
+                    ->update(['status' => 'REJECTED', 'reject_reason' => '수업이 바뀌어 요청이 종료됐어요.', 'decided_at' => now(), 'updated_at' => now()]);
+            }
+
             if ($isRevertedToScheduled) {
                 $lesson->journal()->delete();
             }
