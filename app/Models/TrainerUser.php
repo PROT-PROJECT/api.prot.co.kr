@@ -52,7 +52,10 @@ class TrainerUser extends BaseModel
         $links = static::query()->where('center_user_id', $centerUserId);
 
         // 다른 트레이너를 코드로 등록만 해 둔 것은 넘긴 것으로 보지 않는다
-        return !(clone $links)->where('trainer_id', $trainerId)->whereOngoing()->exists()
+        // 수업한 적이 있는 트레이너는 코드 등록만 남아 있어도 담당이 이어지는 것으로 보지 않는다 (담당 변경으로 이용권이 옮겨 간 경우)
+        $hadLesson = Lesson::query()->where('trainer_id', $trainerId)->where('center_user_id', $centerUserId)->exists();
+
+        return !(clone $links)->where('trainer_id', $trainerId)->whereOngoing(!$hadLesson)->exists()
             && $links->where('trainer_id', '!=', $trainerId)->whereOngoing(false)->exists();
     }
 

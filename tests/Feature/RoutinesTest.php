@@ -1475,7 +1475,11 @@ class RoutinesTest extends BaseTestCase
         $this->travelTo(Carbon::parse('2026-12-08 18:30:00'));
         $routine = $this->createRoutine($this->kimMinsu, $this->leeJihoon, ['title' => '화요일 하체 데이', ...$this->alarmForm()]);
         // 담당이 바뀐 뒤: 연결 행은 남고 이용권은 다른 트레이너에게 있다
-        PtTicket::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->parkJungho->id]);
+        // 코드로 먼저 등록했던 트레이너도 수업한 뒤 담당이 바뀌면 같다
+        TrainerUser::query()->where('trainer_id', $this->kimMinsu->id)->where('center_user_id', $this->leeJihoon->id)->update(['source' => \App\Enums\TrainerUserSource::CODE]);
+        $ticket = PtTicket::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->kimMinsu->id]);
+        Lesson::factory()->completed()->create(['pt_ticket_id' => $ticket->id]);
+        $ticket->update(['trainer_id' => $this->parkJungho->id]);
 
         $this->storeRoutine($this->routineForm())->assertStatus(403)->assertJsonPath('message', '담당이 끝난 회원의 일지는 저장할 수 없습니다.');
         $this->updateRoutine($routine, $this->updateFormOf($routine, ['title' => '바꾼 이름']))
