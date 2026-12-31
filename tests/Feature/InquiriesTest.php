@@ -163,6 +163,7 @@ class InquiriesTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_위치를_보내면_헬스장까지의_거리를_조회할_수_있다()
     {
+        $this->user->update(['location_agreed_at' => '2026-05-01 10:00:00']);
         $this->gangnam->update(['latitude' => TestSeeder::GANGNAM_STATION_LATITUDE, 'longitude' => TestSeeder::NEARBY_CENTER_LONGITUDES['스트롱핏 강남점']]);
         $bodyfit = Center::factory()->create([
             'name' => '바디핏 역삼',

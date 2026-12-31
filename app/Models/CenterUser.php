@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\CheckInMethod;
 use App\Enums\NotificationType;
 use App\Enums\UserStatus;
 use App\Enums\PtBookingStatus;
@@ -237,6 +238,11 @@ class CenterUser extends BaseModel
             $user = User::query()->lockForUpdate()->findOrFail($this->user_id);
 
             static::query()->whereKey($this->id)->lockForUpdate()->first();
+
+            // 잠금을 기다리는 사이 위치 동의를 철회했으면 비콘 값을 남기지 않는다
+            if ($method === CheckInMethod::BEACON && $user->location_agreed_at === null) {
+                return null;
+            }
 
             if ($this->hasCheckedInToday()) {
                 return null;

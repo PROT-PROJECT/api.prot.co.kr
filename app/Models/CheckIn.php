@@ -29,6 +29,8 @@ class CheckIn extends BaseModel
 
     const ALREADY_CHECKED_IN_MESSAGE = '오늘은 이미 체크인했습니다.';
 
+    const LOCATION_AGREEMENT_REQUIRED_MESSAGE = '위치기반서비스 이용약관에 동의해야 비콘으로 체크인할 수 있어요.';
+
     public static function countOn(int $centerId, string $date): int
     {
         return static::query()

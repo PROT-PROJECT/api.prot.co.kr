@@ -52,7 +52,7 @@ class CheckInsTest extends BaseTestCase
         $this->yeoksam = Center::factory()->create(['owner_id' => $owner->id, 'name' => '스트롱핏 역삼점', 'beacon_uuid' => self::BEACON_UUID, 'beacon_major' => 2]);
         $owner->update(['center_id' => $this->gangnam->id]);
 
-        $this->user->update(['name' => '이지훈', 'center_id' => $this->gangnam->id]);
+        $this->user->update(['name' => '이지훈', 'center_id' => $this->gangnam->id, 'location_agreed_at' => '2026-05-01 10:00:00']);
         $this->centerUser = CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'user_id' => $this->user->id]);
         $this->trainer = Trainer::factory()->create(['name' => '김민수', 'center_id' => $this->gangnam->id]);
         TrainerUser::factory()->create(['trainer_id' => $this->trainer->id, 'center_user_id' => $this->centerUser->id]);
@@ -65,6 +65,15 @@ class CheckInsTest extends BaseTestCase
             'beacon_major' => 1,
             ...$overrides,
         ]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 위치_동의가_없거나_철회한_회원은_비콘으로_체크인할_수_없다()
+    {
+        $this->user->update(['location_agreed_at' => null]);
+
+        $this->checkIn()->assertStatus(403)->assertJsonPath('message', CheckIn::LOCATION_AGREEMENT_REQUIRED_MESSAGE);
+        $this->assertDatabaseCount('check_ins', 0);
     }
 
     private function checkInWithCode($checkInCode)
