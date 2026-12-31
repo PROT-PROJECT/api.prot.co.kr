@@ -78,7 +78,7 @@ class ConversationController extends ApiController
             return $this->failed(Admin::NOT_ASSIGNED_HANDLE_MESSAGE);
         }
 
-        $rejectedMessage = ConversationReport::handleUpTo($conversation, (int) $request->last_report_id, $request->filled('result_message') ? $request->result_message : null);
+        $rejectedMessage = ConversationReport::handleUpTo($conversation, (int) $request->last_report_id, $request->filled('result_message') ? $request->result_message : null, array_map('intval', (array) $request->appealed_report_ids));
 
         return $rejectedMessage ? $this->failed($rejectedMessage) : $this->success();
     }
