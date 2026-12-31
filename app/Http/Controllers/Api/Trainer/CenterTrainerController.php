@@ -135,6 +135,8 @@ class CenterTrainerController extends ApiController
             }
 
             $centerTrainer->delete();
+            // 본인이 지운 지점은 제3자 제공 동의를 철회한 것으로 남긴다. 다시 추가하면 새로 동의를 받는다
+            $trainer->withdrawConsent(ConsentDocument::CENTER_THIRD_PARTY, $centerTrainer->center_id);
             CenterTrainer::reassignCurrentCenter($trainer);
 
             return null;
