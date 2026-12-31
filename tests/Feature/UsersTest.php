@@ -283,7 +283,87 @@ class UsersTest extends BaseTestCase
                 ->assertJsonValidationErrors('nickname');
         }
 
-        $this->json('patch', '/api/users/me', ['nickname' => '헬린이 👨‍👩‍👧 ^^'])->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 닉네임은_한글_영문_숫자만_받는다()
+    {
+        $user = User::factory()->create(['nickname' => null]);
+
+        foreach (['헬린이^^', '헬_린이', '헬-린이', '헬 린이', '헬린이👨‍👩‍👧', 'ㅎㄹㅇ', 'ㅋㅋ', '홍길동!', '길동.'] as $nickname) {
+            $this->actingAs($user)
+                ->json('patch', '/api/users/me', ['nickname' => $nickname])
+                ->assertStatus(403)
+                ->assertJsonPath('message', User::NICKNAME_CHARS_MESSAGE);
+        }
+
+        $this->json('patch', '/api/users/me', ['nickname' => '헬린이Pro7'])->assertStatus(200);
+
+        $this->actingAs($this->admin, 'admin')
+            ->json('patch', "/api/admin/users/{$user->id}", ['nickname' => '길 동'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', User::NICKNAME_CHARS_MESSAGE);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 다른_회원이_쓰는_닉네임은_대소문자가_달라도_받지_않는다()
+    {
+        User::factory()->create(['nickname' => 'Benchking']);
+        User::factory()->withdrawn(3)->create(['nickname' => '복구대기']);
+        $user = User::factory()->create(['nickname' => null]);
+
+        foreach (['benchKING', '복구대기'] as $nickname) {
+            $this->actingAs($user)
+                ->json('patch', '/api/users/me', ['nickname' => $nickname])
+                ->assertStatus(403)
+                ->assertJsonPath('message', User::NICKNAME_TAKEN_MESSAGE);
+        }
+
+        $this->actingAs($this->admin, 'admin')
+            ->json('patch', "/api/admin/users/{$user->id}", ['nickname' => 'benchking'])
+            ->assertStatus(403)
+            ->assertJsonPath('message', User::NICKNAME_TAKEN_MESSAGE);
+        $this->assertNull($user->fresh()->nickname);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 사칭하거나_욕설이_든_닉네임은_받지_않고_본인_성함은_받는다()
+    {
+        Trainer::factory()->create(['name' => '박코치']);
+        $user = User::factory()->create(['name' => '이지훈', 'nickname' => null]);
+
+        foreach (['관리자', '관1리1자', '프로티팀', 'Admin7', '강남점대표', '씨1발', 'PROT', '박코치', 'pushshit'] as $nickname) {
+            $this->actingAs($user)
+                ->json('patch', '/api/users/me', ['nickname' => $nickname])
+                ->assertStatus(403)
+                ->assertJsonPath('message', User::NICKNAME_BANNED_MESSAGE);
+        }
+
+        foreach (['프로틴', 'PushIt', '시발점', '이지훈'] as $nickname) {
+            $this->json('patch', '/api/users/me', ['nickname' => $nickname])->assertStatus(200);
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 유일_색인을_걸_때_겹친_닉네임은_뒤에_숫자를_붙인다()
+    {
+        $migration = require database_path('migrations/2027_01_16_100000_add_unique_nickname_to_users_table.php');
+        $migration->down();
+        $first = User::factory()->withdrawn(3)->create(['nickname' => 'Lifter']);
+        $second = User::factory()->create(['nickname' => 'lifter']);
+        $third = User::factory()->create(['nickname' => 'LIFTER']);
+        User::factory()->create(['nickname' => 'LIFTER2']);
+        $long = User::factory()->count(2)->create(['nickname' => str_repeat('가', 20)]);
+
+        $migration->up();
+
+        // 탈퇴하지 않은 가장 먼저 가입한 계정이 원래 닉네임을 갖는다
+        $this->assertEquals(['Lifter4', 'lifter', 'LIFTER3'], [$first->fresh()->nickname, $second->fresh()->nickname, $third->fresh()->nickname]);
+        $this->assertEquals([str_repeat('가', 20), str_repeat('가', 19) . '2'], $long->map(fn (User $user) => $user->fresh()->nickname)->all());
+
+        // 색인까지 만들고 완료 기록 전에 끊겨 다시 실행해도 실패하지 않는다
+        $migration->up();
+        $this->assertEquals('lifter', $second->fresh()->nickname);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -377,11 +457,11 @@ class UsersTest extends BaseTestCase
         $this->travelTo(Carbon::parse('2026-05-15 10:00:00'));
         $user = User::factory()->create(['nickname' => '헬린이', 'nickname_changed_at' => '2026-05-13 10:00:00']);
 
-        $this->actingAs($this->admin, 'admin')->json('patch', "/api/admin/users/{$user->id}", ['name' => $user->name, 'nickname' => '운영자수정'])
+        $this->actingAs($this->admin, 'admin')->json('patch', "/api/admin/users/{$user->id}", ['name' => $user->name, 'nickname' => '고친닉네임'])
             ->assertStatus(200)
-            ->assertJsonPath('data.nickname', '운영자수정');
+            ->assertJsonPath('data.nickname', '고친닉네임');
 
-        $this->assertEquals(['운영자수정', '2026-05-13 10:00:00'], [$user->fresh()->nickname, $user->fresh()->nickname_changed_at]);
+        $this->assertEquals(['고친닉네임', '2026-05-13 10:00:00'], [$user->fresh()->nickname, $user->fresh()->nickname_changed_at]);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

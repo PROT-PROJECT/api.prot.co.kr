@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Trainer;
 use App\Models\User;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
 use Throwable;
 
 /*
@@ -33,6 +34,12 @@ class EraseWithdrawnAccounts extends Command
                 }
             });
         }
+
+        // 이미 개인정보를 지운 회원에게 출석 횟수와 경험치가 남아 있으면 지운다 (경험치를 남기던 때에 지운 계정)
+        User::onlyTrashed()
+            ->whereNotNull('personal_info_erased_at')
+            ->where(fn (Builder $query) => $query->where('xp', '>', 0)->orWhere('attendance_count', '>', 0)->orWhereNotNull('representative_title')->orWhereHas('xpHistories'))
+            ->eachById(fn (User $user) => $user->eraseGrowth());
 
         return $hasFailed ? self::FAILURE : self::SUCCESS;
     }

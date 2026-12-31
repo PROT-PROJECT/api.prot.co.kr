@@ -276,7 +276,7 @@ class UserWithdrawalsTest extends BaseTestCase
     public function 관리자는_탈퇴한_회원_계정을_고칠_수_없다()
     {
         // 상세만 탈퇴한 계정도 열고(라우트 withTrashed) 이름, 닉네임 수정은 탈퇴하지 않은 계정만이다 (정해야할것 16-12)
-        $withdrawnUser = User::factory()->withdrawn(10)->create(['name' => '이지훈', 'nickname' => '지훈', 'withdraw_reason' => WithdrawReason::PRICE]);
+        $withdrawnUser = User::factory()->withdrawn(10)->create(['name' => '이지훈', 'nickname' => '훈이', 'withdraw_reason' => WithdrawReason::PRICE]);
 
         $this->actingAs($this->admin, 'admin')
             ->json('patch', "/api/admin/users/{$withdrawnUser->id}", ['nickname' => '헬린이'])
@@ -284,7 +284,7 @@ class UserWithdrawalsTest extends BaseTestCase
 
         $this->assertSoftDeleted($withdrawnUser);
         $unchangedUser = User::withTrashed()->findOrFail($withdrawnUser->id);
-        $this->assertEquals(['이지훈', '지훈', WithdrawReason::PRICE], [$unchangedUser->name, $unchangedUser->nickname, $unchangedUser->withdraw_reason]);
+        $this->assertEquals(['이지훈', '훈이', WithdrawReason::PRICE], [$unchangedUser->name, $unchangedUser->nickname, $unchangedUser->withdraw_reason]);
 
         $this->json('get', "/api/admin/users/{$withdrawnUser->id}")->assertStatus(200)->assertJsonPath('data.name', '이*훈');
     }

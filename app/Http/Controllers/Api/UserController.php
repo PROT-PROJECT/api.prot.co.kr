@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Requests\UserRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 
 // 회원의 내 정보와 탈퇴(16), 닉네임. 트레이너 내 정보는 Trainer\TrainerController, 대표 내 정보는 Owner\OwnerController, 관리자 로그인과 내 정보는 AdminController 다
 class UserController extends ApiController
@@ -25,11 +26,20 @@ class UserController extends ApiController
         $nickname = $request->validated('nickname');
 
         if ($user->nickname !== $nickname) {
-            $user->update([
-                'nickname' => $nickname,
-                // 처음 정하는 닉네임은 바꾼 것이 아니라 시각을 두지 않는다 (Figma 는 닉네임작성과 닉네임 수정을 나눠 부른다)
-                'nickname_changed_at' => $user->nickname === null ? $user->nickname_changed_at : now()->format('Y-m-d H:i:s'),
-            ]);
+            if ($rejection = $user->getNicknameRejection($nickname)) {
+                return $this->failed($rejection);
+            }
+
+            try {
+                $user->update([
+                    'nickname' => $nickname,
+                    // 처음 정하는 닉네임은 바꾼 것이 아니라 시각을 두지 않는다 (Figma 는 닉네임작성과 닉네임 수정을 나눠 부른다)
+                    'nickname_changed_at' => $user->nickname === null ? $user->nickname_changed_at : now()->format('Y-m-d H:i:s'),
+                ]);
+            } catch (UniqueConstraintViolationException) {
+                // 확인한 뒤 그 사이에 다른 회원이 먼저 저장했다
+                return $this->failed(User::NICKNAME_TAKEN_MESSAGE);
+            }
         }
 
         return $this->success(UserResource::make($user->load('center')));

@@ -36,10 +36,8 @@ class Fcm
             ->post("https://fcm.googleapis.com/v1/projects/{$credentials['project_id']}/messages:send", [
                 'message' => [
                     'token' => $token,
-                    'notification' => [
-                        'title' => $title,
-                        'body' => $body,
-                    ],
+                    // 제목이 없는 알림(메시지)은 내용만 보낸다
+                    'notification' => array_filter(['title' => $title, 'body' => $body], fn (string $text) => $text !== ''),
                     // 푸시를 누르면 앱이 웹뷰를 이 주소로 옮기고, 알림 화면에 남긴 알림이면 그 알림을 읽음으로 바꾼다 (FCM data 값은 글자다)
                     // 트레이너의 지금 센터만 여는 화면이면 그 센터(center_id)를 실어, 지금 센터가 다르면 앱이 그 센터로 고른 뒤 옮긴다
                     'data' => [

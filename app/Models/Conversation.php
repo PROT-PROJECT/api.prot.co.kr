@@ -197,7 +197,7 @@ class Conversation extends BaseModel
             }
 
             if (!$isLessonNotice) {
-                Notifier::send($this->getRecipients($sender), NotificationType::MESSAGE_RECEIVED, $this->getSenderName($sender), Message::PUSH_MESSAGE, $this);
+                Notifier::send($this->getRecipients($sender), NotificationType::MESSAGE_RECEIVED, '', Message::PUSH_MESSAGE, $this);
             }
 
             MessageSent::dispatch($message);
@@ -300,19 +300,6 @@ class Conversation extends BaseModel
             ->reject(fn (User|Trainer $account) => $account->is($sender))
             ->values()
             ->all();
-    }
-
-    private function getSenderName(User|Trainer|Owner $sender): string
-    {
-        if ($sender instanceof Trainer) {
-            return "{$sender->name} 트레이너";
-        }
-
-        if ($sender instanceof Owner) {
-            return "{$sender->name} 대표";
-        }
-
-        return $this->centerUser->name;
     }
 
     public function scopeHavingMessagesLatestFirst(Builder $query): void
