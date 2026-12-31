@@ -175,16 +175,20 @@ class ConversationReportsTest extends BaseTestCase
 
         $this->actingAs($this->admin, 'admin');
         // 담당자가 아닐 때 본 것은 남기지 않는다
-        $this->json('get', $url)->assertStatus(200)->assertJsonPath('data.reports.0.first_checked_at', null);
+        $this->json('get', "{$url}?opened=1")->assertStatus(200)->assertJsonPath('data.reports.0.first_checked_at', null);
         $this->assertNull($report->fresh()->first_checked_at);
 
         $this->json('patch', "{$url}/assignee", ['admin_id' => $this->admin->id])->assertStatus(200);
-        $this->json('get', $url)->assertStatus(200);
+        // 목록이 요약을 받는 요청은 남기지 않는다
+        $this->json('get', $url)->assertStatus(200)->assertJsonPath('data.reports.0.first_checked_at', null);
+        $this->assertNull($report->fresh()->first_checked_at);
+
+        $this->json('get', "{$url}?opened=1")->assertStatus(200);
         $checkedAt = $report->fresh()->first_checked_at;
         $this->assertNotNull($checkedAt);
 
         $this->travel(1)->days();
-        $this->json('get', $url)->assertStatus(200)->assertJsonPath('data.reports.0.first_checked_at', $checkedAt);
+        $this->json('get', "{$url}?opened=1")->assertStatus(200)->assertJsonPath('data.reports.0.first_checked_at', $checkedAt);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

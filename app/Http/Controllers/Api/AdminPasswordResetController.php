@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use Illuminate\Support\Facades\DB;
+use App\Models\AdminActivityLog;
 use App\Http\Requests\AdminPasswordResetRequest;
 use App\Mail\VerificationCode;
 use App\Models\Admin;
@@ -78,7 +80,10 @@ class AdminPasswordResetController extends ApiController
 
         Cache::forget($this->cacheKey($admin));
         RateLimiter::clear($failKey);
-        $admin->update(['password' => $request->password, 'password_changed_at' => now()]);
+        DB::transaction(function () use ($admin, $request) {
+            $admin->update(['password' => $request->password, 'password_changed_at' => now()]);
+            AdminActivityLog::record(AdminActivityLog::PASSWORD_CHANGED, $admin->id, $admin->id);
+        });
 
         return $this->success();
     }

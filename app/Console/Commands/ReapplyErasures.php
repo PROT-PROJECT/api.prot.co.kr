@@ -21,12 +21,22 @@ class ReapplyErasures extends Command
     public function handle(): int
     {
         if ($this->option('record')) {
+            $failedCount = 0;
+
             foreach ([User::class, Trainer::class] as $accountClass) {
                 $accountClass::onlyTrashed()->whereNotNull('personal_info_erased_at')
-                    ->eachById(fn (User|Trainer $account) => ErasureLedger::record($account, (string) $account->personal_info_erased_at));
+                    ->eachById(function (User|Trainer $account) use (&$failedCount) {
+                        $failedCount += ErasureLedger::record($account, (string) $account->personal_info_erased_at) ? 0 : 1;
+                    });
             }
 
-            return self::SUCCESS;
+            if ($failedCount === 0) {
+                return self::SUCCESS;
+            }
+
+            $this->error("목록에 남기지 못한 계정 {$failedCount}건");
+
+            return self::FAILURE;
         }
 
         $hasFailed = false;
