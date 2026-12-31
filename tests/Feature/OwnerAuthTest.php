@@ -298,6 +298,10 @@ class OwnerAuthTest extends BaseTestCase
         $this->signUp(['contact' => '01098765432', 'email' => 'second@naver.com', 'business_number' => $registered->business_number, 'address' => ' '.$registered->address])
             ->assertStatus(403)
             ->assertJsonPath('message', Center::ALREADY_REGISTERED_MESSAGE);
+
+        // 탈퇴한 대표의 센터는 세지 않는다
+        $owner->delete();
+        $this->assertFalse(Center::isAlreadyRegistered($registered->business_number, $registered->address));
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

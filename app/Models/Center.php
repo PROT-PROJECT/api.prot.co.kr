@@ -39,7 +39,7 @@ class Center extends BaseModel implements HasMedia
     /** 같은 사업자번호와 주소(띄어쓰기 무시)의 헬스장이 있는지. 사업자번호만 같은 것은 지점일 수 있어 막지 않는다 */
     public static function isAlreadyRegistered(string $businessNumber, string $address): bool
     {
-        return static::query()->where('business_number', $businessNumber)
+        return static::query()->whereHas('owner', fn ($owner) => $owner->withoutTrashed())->where('business_number', $businessNumber)
             ->whereRaw("replace(address, ' ', '') = ?", [str_replace(' ', '', $address)])->exists();
     }
 
