@@ -17,7 +17,7 @@ class InquiryController extends ApiController
 {
     public function index(InquiryRequest $request)
     {
-        // 답변 상태, 유형, 익명 여부, 제목과 내용 검색어는 Inquiry::filterBy 다. 기간은 접수 시각(created_at)이다
+        // 답변 상태, 유형, 익명 여부 조건은 Inquiry::filterBy 다. 기간은 접수 시각(created_at)이다
         $query = Inquiry::query()
             ->with(['centerUser', 'assignedAdmin'])
             ->when($request->filled('center_id'), function (Builder $query) use ($request) {
@@ -27,9 +27,9 @@ class InquiryController extends ApiController
                 $query->whereAssignee($request->assignee, auth()->user());
             })
             ->filterBy($request->safe()->except('word'))
-            // 가린 내용은 검색어로도 알아낼 수 없게 제목만 찾는다
+            // 가린 제목, 내용은 검색어로도 알아낼 수 없게 사건번호(Q-12, 12)로만 찾는다
             ->when($request->filled('word'), function (Builder $query) use ($request) {
-                $query->where('title', 'like', '%' . $request->word . '%');
+                $query->where('id', preg_match('/^\s*(?:q-?)?(\d{1,18})\s*$/i', $request->word, $found) ? (int) $found[1] : 0);
             })
             ->whereWithinDays('created_at', $request->started_at, $request->ended_at);
 
@@ -81,7 +81,8 @@ class InquiryController extends ApiController
         $updatedInquiry = DB::transaction(function () use ($request, $inquiry, $contents) {
             // 대표 답변과 줄을 서게 문의 행을 잡고 지금 답변 시각을 다시 읽는다 (잠그기 전에 대표가 답변했으면 그 시각을 남긴다)
             $lockedInquiry = Inquiry::query()->lockForUpdate()->findOrFail($inquiry->id);
-            $values = ['type' => $request->type, 'title' => $request->title, ...$contents];
+            // 제목은 원문을 열람한 화면만 보낸다. 안 보내면 그대로 둔다
+            $values = [...$request->safe()->only(['type', 'title']), ...$contents];
 
             if (array_key_exists('answer', $contents)) {
                 $values['answered_at'] = $contents['answer'] === null ? null : ($lockedInquiry->answered_at ?? now()->format('Y-m-d H:i:s'));

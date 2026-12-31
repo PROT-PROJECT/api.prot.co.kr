@@ -308,7 +308,7 @@ class AdminRolesTest extends BaseTestCase
 
         $this->actingAsAdmin($this->general);
         $this->json('get', "/api/admin/inquiries/{$inquiry->id}")->assertStatus(200)
-            ->assertJsonPath('data.title', $inquiry->title)
+            ->assertJsonPath('data.title', '')
             ->assertJsonPath('data.center_user.name', '이*훈')
             ->assertJsonPath('data.center_user.contact', '010-****-5678')
             ->assertJsonPath('data.can_view_original', 0);
