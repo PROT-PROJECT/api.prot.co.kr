@@ -97,14 +97,16 @@ class CenterController extends ApiController
         return $this->success(CenterResource::make($center));
     }
 
-    /** 지금 센터 체크인 QR 코드 다시 발급. 붙여 둔 QR 이 밖으로 퍼졌을 때 예전 QR 로는 체크인되지 않게 한다 (사용자 지시 11-30)
-     */
-    // 트레이너 초대 만료 시각 (예전 화면이 복사할 때 부른다). 기간은 늘리지 않는다
+    // 예전 화면이 초대 문구(헬스장 코드)를 복사할 때 부른다. 기간은 늘리지 않는다
     public function renewTrainerInvite()
     {
         $center = $this->getCurrentCenterOrFail();
 
-        // 예전 화면이 초대 문구를 복사할 때 부른다. 기간은 늘리지 않고 지금 만료 시각만 알려 준다
+        // 그 코드로 가입할 수 없으면 거절해 복사 성공으로 보이지 않게 한다
+        if ($center->trainer_invite_code !== null || $center->isTrainerInviteExpired()) {
+            return $this->failed('초대 코드가 바뀌었거나 만료됐어요. 화면을 새로고침한 뒤 새 코드를 발급해 주세요.');
+        }
+
         return $this->success(['expires_at' => $center->getTrainerInviteExpiresAt()?->format('Y-m-d H:i:s')]);
     }
 
@@ -117,6 +119,8 @@ class CenterController extends ApiController
         return $this->success(['code' => $center->trainer_invite_code, 'expires_at' => $center->trainer_invite_expires_at->format('Y-m-d H:i:s')]);
     }
 
+    /** 지금 센터 체크인 QR 코드 다시 발급. 붙여 둔 QR 이 밖으로 퍼졌을 때 예전 QR 로는 체크인되지 않게 한다 (사용자 지시 11-30)
+     */
     public function reissueCheckInCode()
     {
         $center = $this->getCurrentCenterOrFail();

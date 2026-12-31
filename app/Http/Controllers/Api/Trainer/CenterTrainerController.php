@@ -60,13 +60,20 @@ class CenterTrainerController extends ApiController
             return $this->failed(Center::TRAINER_INVITE_EXPIRED_MESSAGE);
         }
 
-        $result = DB::transaction(function () use ($center, $isAgreed) {
+        $result = DB::transaction(function () use ($center, $code, $isAgreed) {
             // 같은 트레이너의 동시 요청이 줄을 서게 계정 행을 잡는다. 뒤 요청은 앞 요청이 만든 소속을 보고 막힌다
             $trainer = Trainer::query()->lockForUpdate()->findOrFail(auth()->id());
 
             // 관리자 센터 삭제와 줄을 서게 센터 행도 잡는다. 그 사이 지워졌으면 더하지 않는다
-            if (!Center::query()->whereKey($center->id)->lockForUpdate()->exists()) {
+            $lockedCenter = Center::query()->whereKey($center->id)->lockForUpdate()->first();
+
+            if (!$lockedCenter) {
                 return '헬스장을 찾을 수 없습니다.';
+            }
+
+            // 코드를 확인한 뒤 대표가 새 코드를 발급했으면 받지 않는다
+            if (strcasecmp($lockedCenter->trainer_invite_code ?? $lockedCenter->code, $code) !== 0 || $lockedCenter->isTrainerInviteExpired()) {
+                return Center::TRAINER_INVITE_EXPIRED_MESSAGE;
             }
 
             $existingCenterTrainer = CenterTrainer::query()
