@@ -352,6 +352,11 @@ class CenterUserController extends ApiController
             return $this->failed('자기 센터 회원만 고를 수 있습니다.');
         }
 
+        // 합의 대기 지점은 회원이 문자를 받아도 연결할 수 없으니 보내지 않는다 (24시간 제한도 기록하지 않는다)
+        if (!$center->canRegisterMembers()) {
+            return $this->failed(Center::PROCESSING_AGREEMENT_MESSAGE);
+        }
+
         $linkRequestedCenterUsers = $centerUsers
             ->filter(fn (CenterUser $centerUser) => $centerUser->user_id === null)
             ->filter(fn (CenterUser $centerUser) => Cache::add(CenterUser::getLinkRequestKey($centerUser->id), true, CenterUser::LINK_REQUEST_DECAY_SECONDS))
