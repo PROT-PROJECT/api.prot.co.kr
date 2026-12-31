@@ -53,6 +53,9 @@ Route::middleware("admin")->prefix("/admin")->group(function () {
         Route::get("/centers/{center}/contract", [\App\Http\Controllers\Api\Admin\CenterController::class, "contract"]);
         Route::put("/centers/{center}/contract", [\App\Http\Controllers\Api\Admin\CenterController::class, "saveContract"]);
         Route::delete("/centers/{center}/contract", [\App\Http\Controllers\Api\Admin\CenterController::class, "deleteContract"]);
+        Route::get("/processing-agreements", [\App\Http\Controllers\Api\Admin\CenterController::class, "pendingProcessingAgreements"]);
+        Route::get("/centers/{center}/processing-agreement", [\App\Http\Controllers\Api\Admin\CenterController::class, "processingAgreement"]);
+        Route::put("/centers/{center}/processing-agreement", [\App\Http\Controllers\Api\Admin\CenterController::class, "saveProcessingAgreement"]);
         Route::delete("/center-trainers", [\App\Http\Controllers\Api\Admin\CenterTrainerController::class, "destroy"]);
         Route::resource("/center-trainers", \App\Http\Controllers\Api\Admin\CenterTrainerController::class)->only(["index", "show", "update"]);
 
