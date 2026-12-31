@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\LessonStatus;
+use App\Enums\TrainerUserSource;
 use App\Enums\UserStatus;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -36,7 +37,11 @@ class TrainerUser extends BaseModel
             ->whereColumn("{$table}.center_user_id", 'trainer_users.center_user_id');
 
         $query->where(fn (Builder $ongoing) => $ongoing
-            ->whereNotExists(fn (QueryBuilder $sub) => $same($sub, 'pt_tickets')->whereNull('pt_tickets.deleted_at'))
+            // 이용권이 없던 연결. 대체 수업으로만 맡은 연결(코드 등록이 아니고 수업만 있음)은 여기 들지 않는다
+            ->where(fn (Builder $none) => $none
+                ->whereNotExists(fn (QueryBuilder $sub) => $same($sub, 'pt_tickets')->whereNull('pt_tickets.deleted_at'))
+                ->where(fn (Builder $registered) => $registered->where('trainer_users.source', TrainerUserSource::CODE)
+                    ->orWhereNotExists(fn (QueryBuilder $sub) => $same($sub, 'lessons')->where('lessons.status', '!=', LessonStatus::CANCELED))))
             ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'pt_tickets')->whereNull('pt_tickets.deleted_at')->whereNull('refunded_at')
                 ->where('expired_on', '>=', today()->toDateString())
                 ->whereRaw("(select count(*) from lessons where lessons.pt_ticket_id = pt_tickets.id and (lessons.status != 'CANCELED' or lessons.is_late_canceled = 1)) < pt_tickets.lesson_count"))
