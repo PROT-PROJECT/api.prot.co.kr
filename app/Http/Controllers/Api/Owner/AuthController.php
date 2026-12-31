@@ -61,6 +61,7 @@ class AuthController extends ApiController
          * owners.email unique 인덱스가 탈퇴 계정까지 잡아 탈퇴 계정 이메일도 막는다
          */
         $findRejectedMessage = fn () => $checker->getRejectedMessage($data['business_number'])
+            ?? (Center::isAlreadyRegistered($data['business_number'], $data['address']) ? Center::ALREADY_REGISTERED_MESSAGE : null)
             ?? (($data['email'] ?? null) !== null && Owner::withTrashed()->where('email', $data['email'])->exists() ? self::EMAIL_TAKEN_MESSAGE : null);
 
         try {

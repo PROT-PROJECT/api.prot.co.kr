@@ -39,6 +39,9 @@ class CenterController extends ApiController
         if ($rejectedMessage) {
             return $this->failed($rejectedMessage);
         }
+        if (Center::isAlreadyRegistered($data['business_number'], $data['address'])) {
+            return $this->failed(Center::ALREADY_REGISTERED_MESSAGE);
+        }
 
         $owner = auth()->user();
 

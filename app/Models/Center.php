@@ -34,6 +34,15 @@ class Center extends BaseModel implements HasMedia
         'booking_cancel_policy' => PtCancelPolicy::PREVIOUS_DAY,
     ];
 
+    const ALREADY_REGISTERED_MESSAGE = '이미 등록된 센터입니다.';
+
+    /** 같은 사업자번호와 주소(띄어쓰기 무시)의 헬스장이 있는지. 사업자번호만 같은 것은 지점일 수 있어 막지 않는다 */
+    public static function isAlreadyRegistered(string $businessNumber, string $address): bool
+    {
+        return static::query()->where('business_number', $businessNumber)
+            ->whereRaw("replace(address, ' ', '') = ?", [str_replace(' ', '', $address)])->exists();
+    }
+
     const BOOKING_CANCEL_HOURS_OPTIONS = [1, 2, 3, 6, 12, 24, 48];
 
     // 트레이너 초대(헬스장 코드로 소속 요청)를 받는 기간(일). 대표가 초대 문구를 복사할 때마다 다시 시작한다
