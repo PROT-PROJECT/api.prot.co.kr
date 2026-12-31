@@ -26,6 +26,7 @@ use App\Providers\RouteServiceProvider;
 use App\Utils\Constants;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use App\Models\CenterTrainer;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesConversations;
 
@@ -1103,5 +1104,29 @@ class MessagesTest extends BaseTestCase
 
         $this->assertEquals([$reviewId, '한 번 더'], [Review::query()->sole()->id, Review::query()->sole()->content]);
         $this->assertEquals(1, Notification::query()->where('type', NotificationType::REVIEW_CREATED)->count());
+    }
+
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_퇴사한_트레이너에게_메시지를_보낼_수_없고_지난_대화는_본다()
+    {
+        $conversation = $this->createOwnerTrainerConversation($this->kimMinsu);
+        $body = ['type' => MessageType::TEXT, 'body' => '안녕하세요'];
+        $centerTrainer = fn () => CenterTrainer::query()->where('center_id', $this->gangnam->id)->where('trainer_id', $this->kimMinsu->id);
+
+        // 휴직은 근무 중이라 보낸다
+        $centerTrainer()->update(['status' => CenterTrainerStatus::ON_LEAVE]);
+        $this->sendMessage($this->owner, $conversation, $body)->assertStatus(200);
+
+        $centerTrainer()->update(['status' => CenterTrainerStatus::RESIGNED]);
+        $this->sendMessage($this->owner, $conversation, $body)
+            ->assertStatus(403)
+            ->assertJsonPath('message', '퇴사한 트레이너에게는 메시지를 보낼 수 없습니다.');
+        $this->actingAs($this->owner)->json('post', '/api/owner/conversations', ['trainer_id' => $this->kimMinsu->id])
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $conversation->id);
+        $this->getMessages($this->owner, $conversation)->assertStatus(200)->assertJsonCount(1, 'data');
+
+        $this->assertEquals(1, Message::query()->count());
     }
 }

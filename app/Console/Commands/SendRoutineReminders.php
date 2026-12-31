@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Enums\NotificationType;
 use App\Models\Routine;
 use App\Models\Trainer;
+use App\Models\TrainerUser;
 use App\Services\Notifier;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
@@ -18,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
  * 자정을 넘겨 밀린 알림은 다음 날 요일과 맞지 않아 보내지 않는다. 명부 user 가 빈 회원(앱 미연동, 탈퇴)은 받는 사람이 없어 보내지 않는다.
  * 회원은 지금 센터 명부의 루틴만 보므로(회원 루틴 확인) 지워진 명부 행의 루틴과 지금 센터가 바뀐 회원의 루틴은 보내지 않는다.
  * 이용요금 결제가 끝난 센터의 루틴도 회원이 열 수 없어 보내지 않는다 (고객 답 12-14, Center::isUsable).
- * 일지를 쓴 트레이너가 그 회원의 담당이 아니게 됐거나(TrainerUser 없음) 그 센터에서 퇴사, 탈퇴했거나 이용이 정지됐으면 알림을 끌 사람이 없어 보내지 않는다 (Trainer::whereLinkedTo)
+ * 일지를 쓴 트레이너가 그 회원의 담당이 아니게 됐거나(TrainerUser 없음, 다른 트레이너에게 넘어감) 그 센터에서 퇴사, 탈퇴했거나 이용이 정지됐으면 알림을 끌 사람이 없어 보내지 않는다 (Trainer::whereLinkedTo)
  */
 class SendRoutineReminders extends Command
 {
@@ -59,7 +60,7 @@ class SendRoutineReminders extends Command
                 continue;
             }
 
-            if (Notifier::hasNotified($routine->notifications, $user) || !Trainer::query()->whereNotSuspended()->whereKey($routine->trainer_id)->whereLinkedTo($routine->centerUser)->exists()) {
+            if (Notifier::hasNotified($routine->notifications, $user) || !Trainer::query()->whereNotSuspended()->whereKey($routine->trainer_id)->whereLinkedTo($routine->centerUser)->exists() || TrainerUser::isHandedOver($routine->trainer_id, $routine->center_user_id)) {
                 continue;
             }
 

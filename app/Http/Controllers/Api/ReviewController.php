@@ -15,6 +15,7 @@ class ReviewController extends ApiController
 
     public function index(ReviewRequest $request, Trainer $trainer)
     {
+        $this->getCurrentCenterUserOrFail();
         $this->getTrainerViewingCenterOrFail($trainer);
 
         $reviews = Review::query()

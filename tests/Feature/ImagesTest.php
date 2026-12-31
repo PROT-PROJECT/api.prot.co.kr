@@ -9,6 +9,7 @@ use App\Providers\RouteServiceProvider;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tymon\JWTAuth\Facades\JWTAuth;
+use App\Utils\Constants;
 use Tests\BaseTestCase;
 
 class ImagesTest extends BaseTestCase
@@ -131,5 +132,23 @@ class ImagesTest extends BaseTestCase
         }
 
         $this->upload(UploadedFile::fake()->image('one-more.jpg'))->assertStatus(403);
+    }
+
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 비밀번호를_바꾸기_전에_받은_토큰으로는_올릴_수_없다()
+    {
+        $upload = fn (string $token) => $this->forgetLogin()->json('post', '/api/images', ['file' => UploadedFile::fake()->image('photo.jpg')], ['Authorization' => "Bearer {$token}"]);
+
+        foreach ([Owner::factory()->create(), $this->admin] as $account) {
+            $oldToken = JWTAuth::fromUser($account);
+            $this->travel(1)->minutes();
+            $account->forceFill(['password_changed_at' => now()->format('Y-m-d H:i:s')])->save();
+
+            $upload($oldToken)->assertStatus(401)->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+            $upload(JWTAuth::fromUser($account))->assertStatus(200);
+        }
+
+        $this->assertEquals(2, Image::query()->count());
     }
 }

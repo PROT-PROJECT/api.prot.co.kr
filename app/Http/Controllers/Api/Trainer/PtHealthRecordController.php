@@ -47,6 +47,10 @@ class PtHealthRecordController extends ApiController
             ->where('trainer_id', $trainerId)
             ->whereIn('user_id', User::query()->select('id'))
             ->whereIn('center_id', $centerIds)
-            ->whereHas('ptTicket', fn ($query) => $query->where('trainer_id', $trainerId)->inContract());
+            ->whereHas('ptTicket', fn ($query) => $query->where('trainer_id', $trainerId)->inContract()
+                // 명부 행이 남아 있고 건강정보의 회원과 이어져 있어야 한다
+                ->whereHas('centerUser', fn ($centerUser) => $centerUser
+                    ->whereNull('center_users.deleted_at')
+                    ->whereColumn('center_users.user_id', 'pt_health_records.user_id')));
     }
 }

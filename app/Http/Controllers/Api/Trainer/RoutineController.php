@@ -13,6 +13,7 @@ use App\Models\LessonJournal;
 use App\Models\Routine;
 use App\Models\RoutineExercise;
 use App\Models\Trainer;
+use App\Models\TrainerUser;
 use App\Models\Workout;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,9 @@ use Illuminate\Support\Facades\DB;
  */
 class RoutineController extends ApiController
 {
+    // 담당이 끝난 회원의 일지는 보기만 한다
+    const ENDED_ASSIGNMENT_MESSAGE = '담당이 끝난 회원의 일지는 저장할 수 없습니다.';
+
     /** 담당 회원에게 내가 쓴 루틴. 임시저장도 나온다. 수업 루틴 선택(08)은 is_draft=0 으로 저장한 일지만 고른다
      */
     public function index(RoutineRequest $request)
@@ -61,6 +65,11 @@ class RoutineController extends ApiController
     public function store(RoutineRequest $request)
     {
         $centerUser = $this->getManagedCenterUserOrFail((int) $request->center_user_id);
+
+        if (TrainerUser::isHandedOver(auth()->id(), $centerUser->id)) {
+            return $this->failed(self::ENDED_ASSIGNMENT_MESSAGE);
+        }
+
         $routineExercises = $this->getRequestedRoutineExercises($request);
 
         if (!Exercise::existsAll($routineExercises->pluck('exercise_id'))) {
@@ -102,6 +111,11 @@ class RoutineController extends ApiController
         }
 
         $this->getManagedCenterUserOrFail($routine->center_user_id);
+
+        if (TrainerUser::isHandedOver(auth()->id(), $routine->center_user_id)) {
+            return $this->failed(self::ENDED_ASSIGNMENT_MESSAGE);
+        }
+
         $routineExercises = $this->getRequestedRoutineExercises($request);
 
         $rejectedMessage = DB::transaction(function () use ($request, $routine, $routineExercises) {

@@ -30,20 +30,33 @@ class TrainerUser extends BaseModel
      * 담당이 이어지는 연결. 유효한 PT 이용권, 예정·진행 중 수업, 대기 신청 중 하나가 있어야 한다. 트레이너 코드로 등록했고 이용권이 없던
      * 연결만 그것이 없어도 이어지는 것으로 본다 (담당이 바뀐 이용권, 대체 수업으로 생긴 연결은 끝난다). 코칭 메모 열람과 휴회 알림이 같이 쓴다
      */
-    public function scopeWhereOngoing(Builder $query): void
+    public function scopeWhereOngoing(Builder $query, bool $withCodeOnly = true): void
     {
         $same = fn (QueryBuilder $sub, string $table) => $sub->selectRaw('1')->from($table)
             ->whereColumn("{$table}.trainer_id", 'trainer_users.trainer_id')
             ->whereColumn("{$table}.center_user_id", 'trainer_users.center_user_id');
 
         $query->where(fn (Builder $ongoing) => $ongoing
-            ->where(fn (Builder $registered) => $registered->where('trainer_users.source', TrainerUserSource::CODE)
-                ->whereNotExists(fn (QueryBuilder $sub) => $same($sub, 'pt_tickets')->whereNull('pt_tickets.deleted_at')))
-            ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'pt_tickets')->whereNull('pt_tickets.deleted_at')->whereNull('refunded_at')
+            ->whereExists(fn (QueryBuilder $sub) => $same($sub, 'pt_tickets')->whereNull('pt_tickets.deleted_at')->whereNull('refunded_at')
                 ->where('expired_on', '>=', today()->toDateString())
                 ->whereRaw("(select count(*) from lessons where lessons.pt_ticket_id = pt_tickets.id and (lessons.status != 'CANCELED' or lessons.is_late_canceled = 1)) < pt_tickets.lesson_count"))
             ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'lessons')->whereIn('lessons.status', [LessonStatus::SCHEDULED, LessonStatus::IN_PROGRESS]))
-            ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'pt_bookings')->where('pt_bookings.status', 'PENDING')));
+            ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'pt_bookings')->where('pt_bookings.status', 'PENDING'))
+            ->when($withCodeOnly, fn (Builder $any) => $any->orWhere(fn (Builder $registered) => $registered->where('trainer_users.source', TrainerUserSource::CODE)
+                ->whereNotExists(fn (QueryBuilder $sub) => $same($sub, 'pt_tickets')->whereNull('pt_tickets.deleted_at')))));
+    }
+
+    // 다른 트레이너에게 넘어간 회원인지. 이 트레이너의 담당은 끝났고 다른 트레이너의 담당이 이어지고 있다
+    public static function isHandedOver(int $trainerId, int $centerUserId): bool
+    {
+        $links = static::query()->where('center_user_id', $centerUserId);
+
+        // 다른 트레이너를 코드로 등록만 해 둔 것은 넘긴 것으로 보지 않는다
+        // 수업한 적이 있는 트레이너는 코드 등록만 남아 있어도 담당이 이어지는 것으로 보지 않는다 (담당 변경으로 이용권이 옮겨 간 경우)
+        $hadLesson = Lesson::query()->where('trainer_id', $trainerId)->where('center_user_id', $centerUserId)->exists();
+
+        return !(clone $links)->where('trainer_id', $trainerId)->whereOngoing(!$hadLesson)->exists()
+            && $links->where('trainer_id', '!=', $trainerId)->whereOngoing(false)->exists();
     }
 
     /*

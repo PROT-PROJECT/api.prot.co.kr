@@ -25,7 +25,8 @@ class TrainerController extends ApiController
      */
     public function index(TrainerRequest $request)
     {
-        $center = $this->getCurrentCenterOrFail();
+        $centerUser = $this->getCurrentCenterUserOrFail();
+        $center = $centerUser->center;
 
         // 이용이 정지된 트레이너는 탈퇴한 트레이너처럼 나오지 않는다
         $query = Trainer::query()
@@ -46,7 +47,7 @@ class TrainerController extends ApiController
             });
 
         if ($request->boolean('is_mine')) {
-            $query->whereLinkedTo($this->getCurrentCenterUserOrFail());
+            $query->whereLinkedTo($centerUser);
         } else {
             $query->whereActiveIn($center->id);
         }
@@ -79,6 +80,7 @@ class TrainerController extends ApiController
      */
     public function show(Trainer $trainer)
     {
+        $this->getCurrentCenterUserOrFail();
         $center = $this->getTrainerViewingCenterOrFail($trainer);
 
         return $this->success(TrainerDetailResource::make($trainer->loadTrainerDetail($center->id)));

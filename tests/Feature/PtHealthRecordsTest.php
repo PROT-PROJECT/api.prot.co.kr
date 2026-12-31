@@ -86,4 +86,27 @@ class PtHealthRecordsTest extends BaseTestCase
         $this->assertSame(0, PtHealthRecord::query()->count());
         $this->assertNotNull($member->consentRecords()->where('document', 'PT_HEALTH')->first()->withdrawn_at);
     }
+
+
+    #[Test]
+    public function 명부_행이_지워지거나_회원_연결이_바뀌면_트레이너는_건강정보를_보거나_쓰지_않는다()
+    {
+        $member = User::factory()->create();
+        $centerUser = CenterUser::factory()->create(['user_id' => $member->id]);
+        $ticket = PtTicket::factory()->create(['center_user_id' => $centerUser->id]);
+        CenterTrainer::query()->create(['center_id' => $ticket->center_id, 'trainer_id' => $ticket->trainer_id, 'status' => CenterTrainerStatus::ACTIVE, 'joined_on' => today()->toDateString()]);
+        $this->actingAs($member)->json('patch', "/api/pt-tickets/{$ticket->id}/health-consent", ['is_agreed' => true])->assertStatus(200);
+        $read = fn () => $this->actingAs($ticket->trainer)->json('get', "/api/trainer/center-users/{$centerUser->id}/health-records")->assertStatus(200);
+        $write = fn () => $this->actingAs($ticket->trainer)->json('put', "/api/trainer/pt-tickets/{$ticket->id}/health-record", ['pain_parts' => '허리', 'avoid_moves' => null, 'intensity_notes' => null]);
+
+        foreach ([['deleted_at' => now()], ['user_id' => null], ['user_id' => User::factory()->create()->id]] as $change) {
+            $centerUser->forceFill($change)->save();
+            $read()->assertJsonCount(0, 'data');
+            $write()->assertStatus(403);
+            $centerUser->forceFill(['deleted_at' => null, 'user_id' => $member->id])->save();
+        }
+
+        $write()->assertStatus(200);
+        $read()->assertJsonPath('data.0.pain_parts', '허리');
+    }
 }

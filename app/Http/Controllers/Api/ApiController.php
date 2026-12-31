@@ -106,7 +106,8 @@ class ApiController extends Controller
     {
         $center = auth()->user()->getCurrentCenter();
 
-        return $center !== null && $this->isTrainerViewableIn($center, $trainer);
+        // 그 센터 명부에 있는 동안만이다 (트레이너 목록, 프로필과 같다)
+        return $center !== null && $this->findCenterUserOf($center) !== null && $this->isTrainerViewableIn($center, $trainer);
     }
 
     private function isTrainerViewableIn(Center $center, Trainer $trainer): bool

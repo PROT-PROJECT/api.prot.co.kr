@@ -6,7 +6,9 @@ use App\Models\Admin;
 use App\Models\Image;
 use App\Models\Owner;
 use App\Utils\AuthUtils;
+use App\Utils\Constants;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Arr;
 
 class ImageRequest extends BaseFormRequest
@@ -16,9 +18,18 @@ class ImageRequest extends BaseFormRequest
     {
         $account = AuthUtils::getAccount();
 
-        return $account instanceof Owner || $account instanceof Admin
-            ? Response::allow()
-            : Response::deny('로그인한 뒤 이미지를 올릴 수 있습니다.');
+        if (!$account instanceof Owner && !$account instanceof Admin) {
+            return Response::deny('로그인한 뒤 이미지를 올릴 수 있습니다.');
+        }
+
+        // 비밀번호를 바꾸기 전에 발급한 토큰은 대표, 관리자 API 와 같이 401 이다 (토큰 없는 actingAs 는 볼 발급 시각이 없다)
+        $guard = auth(AuthUtils::getGuard($account));
+
+        if ($guard->getToken() && $account->isTokenIssuedBeforePasswordChange((int) $guard->getPayload()->get('iat'))) {
+            throw new HttpResponseException(response()->json(['message' => Constants::UNAUTHORIZED_MESSAGE, 'status_code' => 401], 401));
+        }
+
+        return Response::allow();
     }
 
     public function store()

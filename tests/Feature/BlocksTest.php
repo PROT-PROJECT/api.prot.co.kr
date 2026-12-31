@@ -10,6 +10,9 @@ use App\Models\Message;
 use App\Models\Trainer;
 use App\Models\TrainerBlock;
 use App\Utils\Constants;
+use App\Models\Lesson;
+use App\Models\PtBooking;
+use App\Models\PtTicket;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesConversations;
 
@@ -319,5 +322,67 @@ class BlocksTest extends BaseTestCase
 
         $this->assertEquals([[$block->id, '이지훈']], array_map(fn (array $row) => [$row['id'], $row['name']], $data));
         $this->assertArrayNotHasKey('user_id', $data[0]);
+    }
+
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_볼_수_없고_이력도_없는_트레이너는_차단할_수_없다()
+    {
+        $leeJiwon = $this->createTrainer('이지원', [$this->seolleung->id => CenterTrainerStatus::ACTIVE]);
+        // 다른 회원의 대화는 내 이력이 아니다
+        $this->createConversation(CenterUser::factory()->create(['center_id' => $this->seolleung->id]), $leeJiwon, center: $this->seolleung);
+
+        // 없는 트레이너와 같은 문구다
+        foreach ([$leeJiwon->id, 999999] as $trainerId) {
+            $this->json('post', '/api/blocks', ['trainer_id' => $trainerId])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '트레이너만 차단할 수 있습니다.');
+        }
+
+        $this->assertEquals(0, Block::query()->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 회원은_지금은_볼_수_없어도_대화나_수업이나_신청이_있었던_트레이너를_차단할_수_있다()
+    {
+        // 지금 센터가 아닌 센터의 지워진 명부 행에 남은 이력
+        $former = CenterUser::factory()->create(['center_id' => $this->seolleung->id, 'user_id' => $this->user->id]);
+        [$talked, $taught, $booked] = array_map(
+            fn (string $name) => $this->createTrainer($name, [$this->seolleung->id => CenterTrainerStatus::RESIGNED]),
+            ['최대화', '정수업', '한신청'],
+        );
+        $this->createConversation($former, $talked, center: $this->seolleung);
+        Lesson::factory()->completed()->create(['pt_ticket_id' => PtTicket::factory()->create(['center_user_id' => $former->id, 'trainer_id' => $taught->id])->id]);
+        PtBooking::factory()->rejected()->create(['center_user_id' => $former->id, 'trainer_id' => $booked->id]);
+        $former->delete();
+
+        foreach ([$talked, $taught, $booked] as $trainer) {
+            $this->json('post', '/api/blocks', ['trainer_id' => $trainer->id])->assertStatus(200);
+        }
+
+        $this->assertEquals(3, Block::query()->where('user_id', $this->user->id)->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 명부에서_지워진_회원은_그_헬스장_트레이너를_이력이_있을_때만_차단할_수_있다()
+    {
+        $this->leeJihoon->delete();
+
+        $this->json('post', '/api/blocks', ['trainer_id' => $this->kimMinsu->id])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '트레이너만 차단할 수 있습니다.');
+
+        $this->createConversation($this->leeJihoon, $this->kimMinsu);
+        $this->json('post', '/api/blocks', ['trainer_id' => $this->kimMinsu->id])->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 지점_제공_동의를_철회해_끊긴_명부의_이력도_차단에_쓴다()
+    {
+        $withdrawn = CenterUser::factory()->create(['center_id' => $this->seolleung->id, 'user_id' => null, 'withdrawn_user_id' => $this->user->id]);
+        $former = $this->createTrainer('최대화', [$this->seolleung->id => CenterTrainerStatus::RESIGNED]);
+        $this->createConversation($withdrawn, $former, center: $this->seolleung);
+
+        $this->json('post', '/api/blocks', ['trainer_id' => $former->id])->assertStatus(200);
     }
 }

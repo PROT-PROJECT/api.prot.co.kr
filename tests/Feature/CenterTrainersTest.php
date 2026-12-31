@@ -1164,4 +1164,27 @@ class CenterTrainersTest extends BaseTestCase
         $this->assertDatabaseHas('center_trainers', ['id' => $resigned->id]);
         $this->assertDatabaseHas('center_trainers', ['id' => $this->seolleungCenterTrainer->id]);
     }
+
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_퇴사한_트레이너의_이름은_바꾸지_못하고_다른_값은_고친다()
+    {
+        $trainer = Trainer::factory()->create(['name' => '김민수']);
+        $resigned = $this->addCenterTrainer($trainer, $this->gangnam, CenterTrainerStatus::RESIGNED, 10);
+        $joinedOn = today()->subDays(20)->toDateString();
+
+        // 저장된 상태가 퇴사면 이름은 그대로다
+        foreach ([CenterTrainerStatus::RESIGNED, CenterTrainerStatus::ACTIVE] as $status) {
+            $this->updateOwnerTrainer($resigned, ['name' => '새 이름', 'status' => $status, 'joined_on' => $joinedOn])
+                ->assertStatus(403)
+                ->assertJsonPath('message', '퇴사한 트레이너의 이름은 바꿀 수 없습니다.');
+        }
+
+        $this->assertEquals('김민수', $trainer->fresh()->name);
+        $this->assertEquals(CenterTrainerStatus::RESIGNED, $resigned->fresh()->status);
+        $this->assertNotEquals($joinedOn, $resigned->fresh()->joined_on);
+
+        $this->updateOwnerTrainer($resigned, ['status' => CenterTrainerStatus::RESIGNED, 'joined_on' => $joinedOn])->assertStatus(200);
+        $this->assertEquals($joinedOn, $resigned->fresh()->joined_on);
+    }
 }

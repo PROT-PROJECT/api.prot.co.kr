@@ -18,6 +18,7 @@ use Database\Seeders\TestSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use App\Models\Admin;
 use Tests\BaseTestCase;
 
 class InquiriesTest extends BaseTestCase
@@ -1034,5 +1035,32 @@ class InquiriesTest extends BaseTestCase
         $withdrawnDetail = $this->ownerJson('get', "/api/owner/inquiries/{$withdrawnInquiry->id}")->assertStatus(200)->json('data');
         $this->assertEquals('김민지', $withdrawnDetail['center_user']['name']);
         $this->assertNotNull($withdrawnDetail['center_user']['user']['deleted_at']);
+    }
+
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 문의는_배정된_담당자나_최고_관리자만_삭제할_수_있다()
+    {
+        [$general, $another] = Admin::factory()->general()->count(2)->create()->all();
+        $centerUser = $this->createCenterUser('정태우');
+        [$mine, $others, $unassigned] = [$this->createInquiry($centerUser), $this->createInquiry($centerUser), $this->createInquiry($centerUser)];
+        $mine->update(['assigned_admin_id' => $general->id]);
+        $others->update(['assigned_admin_id' => $another->id]);
+        $destroy = fn (Inquiry ...$inquiries) => $this->json('delete', '/api/admin/inquiries', ['ids' => array_map(fn (Inquiry $inquiry) => $inquiry->id, $inquiries)]);
+
+        $this->actingAs($general, 'admin');
+
+        // 하나라도 삭제할 수 없으면 모두 남긴다
+        foreach ([[$unassigned], [$mine, $others]] as $inquiries) {
+            $destroy(...$inquiries)
+                ->assertStatus(403)
+                ->assertJsonPath('message', '배정된 담당자나 최고 관리자만 문의를 삭제할 수 있습니다.');
+        }
+        $this->assertEquals(3, Inquiry::query()->count());
+
+        $destroy($mine)->assertStatus(200);
+        $this->actingAs($this->admin, 'admin');
+        $destroy($others, $unassigned)->assertStatus(200);
+        $this->assertEquals(0, Inquiry::query()->count());
     }
 }

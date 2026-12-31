@@ -95,8 +95,7 @@ class AuthController extends ApiController
                 return false;
             }
 
-            $user->withdraw_reason = null;
-            $user->restore();
+            $user->forceFill(['withdraw_reason' => null, 'restored_at' => now()->format('Y-m-d H:i:s')])->restore();
 
             return true;
         });
