@@ -46,6 +46,11 @@ class TrainerUser extends BaseModel
             ->orWhereExists(fn (QueryBuilder $sub) => $same($sub, 'pt_bookings')->where('pt_bookings.status', 'PENDING')));
     }
 
+    public static function isOngoing(int $trainerId, int $centerUserId): bool
+    {
+        return static::query()->where('trainer_id', $trainerId)->where('center_user_id', $centerUserId)->whereOngoing()->exists();
+    }
+
     /*
      * 트레이너 기준 UserStatus. EXPIRED, EXPIRING 은 대표 기준(CenterUser)과 같고 DORMANT 대신 NEW 를 본다
      *   NEW: 이어진 날이 오늘 - 7일 이후이고 그 트레이너와 이 회원의 COMPLETED 수업이 없다

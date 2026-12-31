@@ -10,6 +10,7 @@ use App\Models\CenterTrainer;
 use App\Models\CenterUser;
 use App\Models\CheckIn;
 use App\Models\Exercise;
+use App\Models\PtTicket;
 use App\Models\Routine;
 use App\Models\Trainer;
 use App\Models\TrainerUser;
@@ -195,6 +196,7 @@ class WorkoutCheckOutsTest extends BaseTestCase
     {
         CenterTrainer::factory()->create(['center_id' => $this->gangnam->id, 'trainer_id' => $this->trainer->id]);
         TrainerUser::factory()->create(['trainer_id' => $this->trainer->id, 'center_user_id' => $this->leeJihoon->id]);
+        PtTicket::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->trainer->id]);
         // 목요일 상체 데이: 바벨 백 스쿼트 1세트, 레그 컬 2세트
         $otherRoutine = $this->createRoutineWithSets($this->trainer, $this->leeJihoon, ['title' => '목요일 상체 데이'], [
             [$this->squat, [[RoutineSetType::MAIN, 60, 10]]],

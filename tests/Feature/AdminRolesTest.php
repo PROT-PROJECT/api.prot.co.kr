@@ -481,4 +481,21 @@ class AdminRolesTest extends BaseTestCase
         $this->json('delete', '/api/admin/admins', ['ids' => [$otherSuper->id]])->assertStatus(403)->assertJsonPath('message', Constants::FORBIDDEN_MESSAGE);
         $this->assertNotSoftDeleted($otherSuper);
     }
+
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 가입_코드를_볼_수_없는_관리자는_센터를_이름으로만_찾는다()
+    {
+        $this->gangnam->update(['code' => 'KS482']);
+        $centerIds = fn (string $word) => collect($this->json('get', '/api/admin/centers', ['word' => $word])->assertStatus(200)->json('data'))->pluck('id')->all();
+
+        $this->actingAsAdmin($this->settlement);
+        $this->assertEquals([], $centerIds('KS48'));
+        $this->assertEquals([$this->gangnam->id], $centerIds('스트롱핏'));
+
+        foreach ([$this->general, $this->admin] as $admin) {
+            $this->actingAsAdmin($admin);
+            $this->assertEquals([$this->gangnam->id], $centerIds('KS48'));
+        }
+    }
 }

@@ -25,6 +25,7 @@ use App\Models\Workout;
 use App\Models\WorkoutSet;
 use App\Utils\Constants;
 use Carbon\Carbon;
+use App\Models\PtTicket;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesRoutines;
 
@@ -85,6 +86,7 @@ class RoutinesTest extends BaseTestCase
 
         foreach ([$this->leeJihoon, $this->parkJiyoung, $this->seolleungCenterUser, $this->leeJihoonYeoksam] as $centerUser) {
             TrainerUser::factory()->create(['trainer_id' => $this->kimMinsu->id, 'center_user_id' => $centerUser->id]);
+            PtTicket::factory()->create(['center_user_id' => $centerUser->id, 'trainer_id' => $this->kimMinsu->id]);
         }
         TrainerUser::factory()->byCode()->create(['trainer_id' => $this->parkJungho->id, 'center_user_id' => $this->leeJihoon->id]);
 
@@ -1464,5 +1466,26 @@ class RoutinesTest extends BaseTestCase
     public function 회원은_루틴_시작_알림을_누르면_루틴_확인으로_간다()
     {
         $this->assertEquals('/routine', NotificationType::getUrl(NotificationType::ROUTINE_REMINDER, '', 'routine', 1, null));
+    }
+
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 담당이_끝난_회원의_일지는_저장하거나_고칠_수_없고_시작_알림도_보내지_않는다()
+    {
+        $this->travelTo(Carbon::parse('2026-12-08 18:30:00'));
+        $routine = $this->createRoutine($this->kimMinsu, $this->leeJihoon, ['title' => '화요일 하체 데이', ...$this->alarmForm()]);
+        // 담당이 바뀐 뒤: 연결 행은 남고 이용권은 다른 트레이너에게 있다
+        PtTicket::query()->where('center_user_id', $this->leeJihoon->id)->update(['trainer_id' => $this->parkJungho->id]);
+
+        $this->storeRoutine($this->routineForm())->assertStatus(403)->assertJsonPath('message', '담당이 끝난 회원의 일지는 저장할 수 없습니다.');
+        $this->updateRoutine($routine, $this->updateFormOf($routine, ['title' => '바꾼 이름']))
+            ->assertStatus(403)
+            ->assertJsonPath('message', '담당이 끝난 회원의 일지는 저장할 수 없습니다.');
+        $this->runRoutineReminders();
+
+        $this->assertEquals(['화요일 하체 데이'], Routine::query()->pluck('title')->all());
+        $this->assertEquals(0, $this->user->notifications()->count());
+        // 지난 일지는 계속 본다
+        $this->actingAs($this->kimMinsu)->json('get', "/api/trainer/routines/{$routine->id}")->assertStatus(200);
     }
 }

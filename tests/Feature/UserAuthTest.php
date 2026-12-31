@@ -642,4 +642,23 @@ class UserAuthTest extends BaseTestCase
                 ->assertJsonPath('message', '연락처 형식이 올바르지 않습니다.');
         }
     }
+
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 계정을_복구해도_탈퇴_전에_받은_토큰은_쓸_수_없다()
+    {
+        $user = User::factory()->create(['contact' => self::CONTACT]);
+        $oldToken = JWTAuth::fromUser($user);
+        $user->withdraw(null);
+        $this->travel(1)->minutes();
+        $this->verifyContact(self::CONTACT);
+
+        $token = $this->forgetLogin()->json('post', '/api/sign-in/restore', ['contact' => self::CONTACT])->assertStatus(200)->json('data.token');
+
+        $this->forgetLogin()->json('get', '/api/users/me', [], ['Authorization' => "Bearer {$oldToken}"])
+            ->assertStatus(401)
+            ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
+        $this->forgetLogin()->json('post', '/api/renew-token', [], ['Authorization' => "Bearer {$oldToken}"])->assertStatus(401);
+        $this->forgetLogin()->json('get', '/api/users/me', [], ['Authorization' => "Bearer {$token}"])->assertStatus(200)->assertJsonPath('data.id', $user->id);
+    }
 }

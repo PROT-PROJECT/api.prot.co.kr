@@ -26,6 +26,8 @@ class CenterTrainerController extends ApiController
 
     const ERASED_TRAINER_NAME_MESSAGE = '탈퇴하고 7일이 지난 트레이너의 이름은 바꿀 수 없습니다.';
 
+    const RESIGNED_TRAINER_NAME_MESSAGE = '퇴사한 트레이너의 이름은 바꿀 수 없습니다.';
+
     /** 전체 트레이너 카드와 상태 탭 인원. 소속 상태와 상관없이 지금 센터의 소속 행을 센다
      */
     public function summary()
@@ -195,6 +197,11 @@ class CenterTrainerController extends ApiController
             // 개인정보를 지운 계정에 이름을 다시 저장하지 않는다. 지우기 전에 열어둔 수정 모달은 예전 이름을 그대로 보낸다 (ErasesPersonalInfo)
             if ($trainer->isPersonalInfoErased() && $request->name !== $trainer->name) {
                 return self::ERASED_TRAINER_NAME_MESSAGE;
+            }
+
+            // 이름은 계정 전체에서 바뀌어, 퇴사한 소속에서는 그대로 둔다
+            if ($centerTrainer->status === CenterTrainerStatus::RESIGNED && $request->name !== $trainer->name) {
+                return self::RESIGNED_TRAINER_NAME_MESSAGE;
             }
 
             $isResigning = $request->status === CenterTrainerStatus::RESIGNED && $centerTrainer->status !== CenterTrainerStatus::RESIGNED;

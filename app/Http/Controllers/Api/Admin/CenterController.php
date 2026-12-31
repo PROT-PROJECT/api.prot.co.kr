@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Admin;
 
+use App\Enums\AdminRole;
 use App\Enums\CenterTrainerStatus;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\CenterRequest;
@@ -36,9 +37,12 @@ class CenterController extends ApiController
                 $query->whereHas('subscription', fn (Builder $subscriptionQuery) => $subscriptionQuery->whereStatusFilter($request->subscription_status));
             })
             ->when($request->filled('word'), function (Builder $query) use ($request) {
-                $query->where(function (Builder $wordQuery) use ($request) {
+                // 가입 코드를 보지 못하는 관리자는 이름으로만 찾는다 (CenterResource 의 code 조건과 같다)
+                $canSeeCode = auth()->user()->hasRole(AdminRole::SUPER, AdminRole::GENERAL);
+
+                $query->where(function (Builder $wordQuery) use ($request, $canSeeCode) {
                     $wordQuery->where('name', 'like', '%' . $request->word . '%')
-                        ->orWhere('code', 'like', '%' . $request->word . '%');
+                        ->when($canSeeCode, fn (Builder $codeQuery) => $codeQuery->orWhere('code', 'like', '%' . $request->word . '%'));
                 });
             })
             ->when($request->filled('started_at'), function (Builder $query) use ($request) {

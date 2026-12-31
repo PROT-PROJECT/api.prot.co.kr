@@ -5,6 +5,10 @@ namespace App\Http\Controllers\Api;
 use App\Http\Requests\BlockRequest;
 use App\Http\Resources\BlockResource;
 use App\Models\Block;
+use App\Models\CenterUser;
+use App\Models\Conversation;
+use App\Models\Lesson;
+use App\Models\PtBooking;
 use App\Models\Trainer;
 use Illuminate\Database\UniqueConstraintViolationException;
 
@@ -32,7 +36,8 @@ class BlockController extends ApiController
     {
         $trainer = Trainer::query()->find($request->trainer_id);
 
-        if (!$trainer) {
+        // 볼 수 없고 이력도 없는 트레이너는 없는 트레이너와 같이 답한다
+        if (!$trainer || (!$this->canViewTrainer($trainer) && !$this->hasHistoryWith($trainer))) {
             return $this->failed('트레이너만 차단할 수 있습니다.');
         }
 
@@ -48,6 +53,15 @@ class BlockController extends ApiController
         }
 
         return $this->success(BlockResource::make($block->load('trainer')));
+    }
+
+    // 지난 센터와 지운 명부 행까지 대화, 수업, 예약 신청이 있었는지 본다
+    private function hasHistoryWith(Trainer $trainer): bool
+    {
+        $centerUserIds = CenterUser::withTrashed()->where('user_id', auth()->id())->select('id');
+
+        return collect([Conversation::class, Lesson::class, PtBooking::class])
+            ->contains(fn (string $model) => $model::query()->where('trainer_id', $trainer->id)->whereIn('center_user_id', $centerUserIds)->exists());
     }
 
     // 차단 해제. 켜고 끄는 사용자별 상태라 행을 지운다
