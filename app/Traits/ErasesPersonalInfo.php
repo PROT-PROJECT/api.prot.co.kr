@@ -55,6 +55,7 @@ trait ErasesPersonalInfo
             ->where('updated_at', '<', now()->subMinutes(ContactVerification::VERIFIED_TTL_MINUTES))
             ->delete();
 
+        $contact = $this->contact;
         $this->update(['name' => self::ERASED_NAME, 'contact' => $this->isSuspended() || $this->hasPendingReport() ? $this->contact : null]);
         $this->eraseMedia($this);
 
@@ -68,11 +69,12 @@ trait ErasesPersonalInfo
         // 신고를 처리하기 전인 대화의 메시지는 관리자가 확인할 수 있게 두고 처리한 뒤에 지운다
         $this->writtenMessages()
             ->whereDoesntHave('conversation.reports', fn (Builder $reportQuery) => $reportQuery->pending())
-            ->eachById(function (Message $message) {
-                if ($this->eraseMedia($message)) {
-                    $message->delete();
-                }
-            });
+            ->eachById(fn (Message $message) => $this->eraseUnreportedMessage($message));
+
+        // 지우는 사이 신고가 접수됐으면 위에서 지운 연락처를 되돌려 둔다
+        if ($contact !== null && $this->contact === null && $this->hasPendingReport()) {
+            $this->update(['contact' => $contact]);
+        }
 
         // 파일을 지우지 못해도 나머지 개인정보는 위에서 다 지우고, 끝에서 한 번에 알린다
         throw_if($this->remainingMediaIds, RuntimeException::class, '저장소에서 지우지 못한 파일이 있습니다. media id: ' . implode(', ', $this->remainingMediaIds));

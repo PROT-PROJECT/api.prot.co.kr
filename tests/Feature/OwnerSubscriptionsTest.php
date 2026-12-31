@@ -533,4 +533,25 @@ class OwnerSubscriptionsTest extends BaseTestCase
         $this->assertSame(['billing-key-of-old-owner'], $this->getDeletedBillingKeys());
         $this->assertSame(0, $this->countTossCharges());
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 카드_등록창이_떠_있는_사이_탈퇴한_대표의_카드는_받지_않고_결제하지_않는다()
+    {
+        $subscription = $this->createSubscription();
+        $this->tossIssues = [function (HttpRequest $request) use ($subscription) {
+            $subscription->center->owner->delete();
+
+            return Http::response([
+                'customerKey' => $request['customerKey'],
+                'billingKey' => 'billing-key-of-gone-owner',
+                'card' => ['issuerCode' => '41', 'number' => '43301234****123*'],
+            ]);
+        }];
+
+        $this->registerCard($subscription)->assertStatus(403);
+
+        $this->assertNull($subscription->fresh()->billing_key);
+        $this->assertSame(['billing-key-of-gone-owner'], $this->getDeletedBillingKeys());
+        $this->assertSame(0, $this->countTossCharges());
+    }
 }

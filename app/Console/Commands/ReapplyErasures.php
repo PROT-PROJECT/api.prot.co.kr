@@ -64,6 +64,10 @@ class ReapplyErasures extends Command
                 if ($deletedAt->lt($account->deleted_at)) {
                     $account->forceFill(['deleted_at' => $deletedAt->format('Y-m-d H:i:s')])->saveQuietly();
                 }
+                // 대표는 직접 탈퇴 표시가 있어야 매일 삭제가 다시 고른다 (신고로 남긴 것이 있으면 처리 뒤에 지운다)
+                if ($account instanceof Owner && $account->withdrawn_at === null) {
+                    $account->forceFill(['withdrawn_at' => $deletedAt->format('Y-m-d H:i:s')])->saveQuietly();
+                }
                 $account->erasePersonalInfo();
             } catch (Throwable $exception) {
                 report($exception);

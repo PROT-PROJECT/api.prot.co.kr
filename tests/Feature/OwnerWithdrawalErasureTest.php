@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Center;
+use App\Models\Conversation;
 use App\Models\Owner;
 use Illuminate\Support\Facades\DB;
 use Tests\BaseTestCase;
@@ -95,5 +96,24 @@ class OwnerWithdrawalErasureTest extends BaseTestCase
         $this->assertNotNull($kept->contact);
         $this->assertNull($kept->personal_info_erased_at);
         $this->assertDatabaseHas('messages', ['id' => $message]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 지울_대상을_고른_뒤_접수된_신고의_메시지와_연락처는_남긴다()
+    {
+        $owner = $this->owner();
+        $center = Center::factory()->create(['owner_id' => $owner->id]);
+        $message = $this->ownerMessage($owner, $center, false);
+        $this->withdraw($owner, 8);
+        // 삭제가 그 대화를 잠그는 순간 신고가 접수된다
+        Conversation::retrieved(function (Conversation $conversation) {
+            DB::table('conversation_reports')->insert(['conversation_id' => $conversation->id, 'reason' => 'ABUSE', 'created_at' => now(), 'updated_at' => now()]);
+        });
+
+        $this->artisan('accounts:erase-withdrawn')->assertExitCode(0);
+
+        $this->assertDatabaseHas('messages', ['id' => $message]);
+        $this->assertNotNull($this->find($owner)->contact);
+        $this->assertNull($this->find($owner)->personal_info_erased_at);
     }
 }

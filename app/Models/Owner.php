@@ -96,23 +96,21 @@ class Owner extends Authenticatable implements JWTSubject
         DB::table('owner_support_inquiries')->where('owner_id', $this->id)->delete();
 
         $written = fn () => Message::query()->where('sender_type', $this->getMorphClass())->where('sender_id', $this->id);
-        $isAccused = $written()->whereHas('conversation.reports', fn (Builder $reports) => $reports->pending())->exists();
 
         DB::table('owners')->where('id', $this->id)->update([
             'name' => User::ERASED_NAME,
-            'contact' => $isAccused ? $this->contact : null,
             'email' => null,
             'password' => '',
             'updated_at' => now(),
         ]);
 
         $written()->whereDoesntHave('conversation.reports', fn (Builder $reports) => $reports->pending())
-            ->eachById(function (Message $message) {
-                // 파일을 지우지 못하면 메시지도 남겨 다음 날 다시 지운다
-                if ($this->eraseMedia($message)) {
-                    $message->delete();
-                }
-            });
+            ->eachById(fn (Message $message) => $this->eraseUnreportedMessage($message));
+
+        // 처리 전 신고가 있는 대화의 메시지가 남았으면 연락처도 남긴다. 메시지를 지운 뒤에 봐야 지우는 사이 접수된 신고를 놓치지 않는다
+        if (!$written()->whereHas('conversation.reports', fn (Builder $reports) => $reports->pending())->exists()) {
+            DB::table('owners')->where('id', $this->id)->update(['contact' => null]);
+        }
 
         throw_if($this->remainingMediaIds, RuntimeException::class, '저장소에서 지우지 못한 파일이 있습니다. media id: ' . implode(', ', $this->remainingMediaIds));
 

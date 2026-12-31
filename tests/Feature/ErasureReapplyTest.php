@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Owner;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\BaseTestCase;
 
@@ -45,5 +47,22 @@ class ErasureReapplyTest extends BaseTestCase
         User::query()->whereKey($user->id)->update(['deleted_at' => now()->subDays(8), 'personal_info_erased_at' => now()]);
         $this->artisan('accounts:reapply-erasures', ['--record' => true])->assertSuccessful();
         Storage::disk('erasures')->assertExists("user/{$user->id}_" . User::withTrashed()->findOrFail($user->id)->created_at->getTimestamp() . '.json');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 복원된_대표는_직접_탈퇴_표시까지_되살려_매일_삭제가_다시_고른다()
+    {
+        Storage::fake('erasures');
+        $owner = Owner::factory()->create(['name' => '박대표']);
+        DB::table('owners')->where('id', $owner->id)->update(['deleted_at' => now()->subDays(8), 'withdrawn_at' => now()->subDays(8)]);
+        $this->artisan('accounts:erase-withdrawn')->assertSuccessful();
+
+        // 탈퇴하기 전 백업으로 되돌린 것처럼 값을 되살린다
+        DB::table('owners')->where('id', $owner->id)->update(['name' => '박대표', 'deleted_at' => null, 'withdrawn_at' => null, 'personal_info_erased_at' => null]);
+        $this->artisan('accounts:reapply-erasures', ['--apply' => true])->assertSuccessful();
+
+        $erased = DB::table('owners')->where('id', $owner->id)->first();
+        $this->assertSame('알 수 없음', $erased->name);
+        $this->assertNotNull($erased->withdrawn_at);
     }
 }
