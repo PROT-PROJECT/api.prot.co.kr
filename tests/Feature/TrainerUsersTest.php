@@ -587,6 +587,11 @@ class TrainerUsersTest extends BaseTestCase
             ->assertStatus(200)->assertJsonPath('data.coaching_memo', null)->assertJsonPath('data.is_memo_locked', 1);
         $this->json('patch', "/api/trainer/users/{$this->leeJihoon->id}/coaching-memo", ['coaching_memo' => '새 메모'])
             ->assertStatus(403)->assertJsonPath('message', '담당이 끝난 회원의 메모는 고칠 수 없습니다.');
+        // 대표는 담당이 끝난 회원의 메모도 본다
+        $centerTrainer = \App\Models\CenterTrainer::query()->where('center_id', $this->gangnam->id)->where('trainer_id', $this->kimMinsu->id)->firstOrFail();
+        $this->actingAs($this->gangnam->owner)->json('get', "/api/owner/center-trainers/{$centerTrainer->id}/users/{$this->leeJihoon->id}")
+            ->assertStatus(200)->assertJsonPath('data.coaching_memo', '지난 메모');
+        $this->actingAs($this->kimMinsu);
 
         // 다시 이어지면 지우지 않은 메모가 보인다
         $ticket->update(['expired_on' => today()->addMonth()->toDateString()]);
