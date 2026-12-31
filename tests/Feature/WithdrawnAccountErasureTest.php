@@ -289,6 +289,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $payment = Payment::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id, 'pt_ticket_id' => $ptTicket->id]);
         $ptBooking = PtBooking::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id, 'description' => '허리 디스크가 있어요']);
         $consultation = Consultation::factory()->for($this->leeJihoon)->create(['description' => '무릎이 아파요']);
+        DB::table('consultations')->where('id', $consultation->id)->update(['result' => '무릎 때문에 상담만 했어요']);
         $rosterValues = [$this->leeJihoon->fresh()->name, $this->leeJihoon->fresh()->contact, $this->user->id];
         $this->createLessonRequests();
         $this->withdraw($this->user, 8);
@@ -304,6 +305,7 @@ class WithdrawnAccountErasureTest extends BaseTestCase
         $this->assertEquals($rosterValues, [$centerUser->name, $centerUser->contact, $centerUser->user_id]);
         $this->assertNull($ptBooking->fresh()->description);
         $this->assertNull($consultation->fresh()->description);
+        $this->assertNull($consultation->fresh()->result);
         $this->assertSame(['RESTORE' => '복구 사유'], $this->lessonRequestReasons());
     }
 
