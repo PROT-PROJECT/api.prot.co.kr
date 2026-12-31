@@ -627,6 +627,15 @@ class PtBookingsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 대기_중으로_보고_누른_취소는_그사이_승인된_예약을_취소하지_않는다()
+    {
+        $ptBooking = $this->createAcceptedBooking(['responded_at' => '2026-05-13 09:00:00'], '2026-05-15 08:00:00');
+
+        $this->actingAs($this->user)->json('patch', "/api/pt-bookings/{$ptBooking->id}/cancel", ['only_pending' => true])->assertStatus(403);
+        $this->assertDatabaseHas('pt_bookings', ['id' => $ptBooking->id, 'status' => PtBookingStatus::ACCEPTED]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_승인된_신청을_수업_24시간_전에_취소하면_이용권_횟수를_돌려받는다()
     {
         $this->fakeFcm();

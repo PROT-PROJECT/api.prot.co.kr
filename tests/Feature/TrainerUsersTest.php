@@ -212,7 +212,8 @@ class TrainerUsersTest extends BaseTestCase
     {
         $connectedAt = now()->subDays($connectedDaysAgo);
 
-        return TrainerUser::factory()->create([
+        // 코드로 등록한 연결이라 이용권이 없어도 담당이 이어진다
+        return TrainerUser::factory()->byCode()->create([
             'trainer_id' => ($trainer ?? $this->kimMinsu)->id,
             'center_user_id' => $centerUser->id,
             'created_at' => $connectedAt,
@@ -530,6 +531,14 @@ class TrainerUsersTest extends BaseTestCase
             ->json('get', '/api/trainer/lessons', ['center_user_id' => $this->leeJihoon->id, 'status' => LessonStatus::COMPLETED])
             ->assertStatus(403)
             ->assertJsonPath('message', '담당 회원이 아닙니다.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 이용권도_수업도_없이_남은_이용권_담당_연결은_담당이_끝난_것이다()
+    {
+        TrainerUser::factory()->create(['trainer_id' => $this->kimMinsu->id, 'center_user_id' => $this->leeJihoon->id]);
+
+        $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/users/{$this->leeJihoon->id}/coaching-memo", ['coaching_memo' => '메모'])->assertStatus(403);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

@@ -1091,4 +1091,14 @@ class WorkoutsTest extends BaseTestCase
 
         $this->actingAs($this->user)->json('get', '/api/workouts/today')->assertJsonPath('data.status', WorkoutStatus::BEFORE);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 자정을_넘겨_이어서_끝낸_운동은_오늘_끝낸_운동에_든다()
+    {
+        $this->travelTo(Carbon::parse('2026-05-13 01:00:00'));
+        $workout = Workout::factory()->create(['center_user_id' => $this->leeJihoon->id, 'started_at' => '2026-05-12 23:00:00', 'ended_at' => '2026-05-13 01:00:00']);
+
+        $this->assertSame($workout->id, Workout::findTodayLastEnded($this->leeJihoon)?->id);
+        $this->assertSame([$workout->id], Workout::getTodayEnded($this->leeJihoon)->modelKeys());
+    }
 }

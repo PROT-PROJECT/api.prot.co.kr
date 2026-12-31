@@ -679,6 +679,11 @@ class PtBookingController extends ApiController
         $isAccepted = $ptBooking->status === PtBookingStatus::ACCEPTED;
         $ptTicket = null;
 
+        // 대기 중인 신청으로 보고 누른 취소는, 그사이 승인됐으면 바로 취소하지 않는다
+        if ($isAccepted && request()->boolean('only_pending')) {
+            return '트레이너가 이미 승인한 예약이에요. 화면을 새로고침한 뒤 다시 확인해 주세요.';
+        }
+
         if ($isAccepted) {
             $ptTicket = $ptBooking->ptTicket()->lockForUpdate()->firstOrFail();
             $ptBooking->setRelation('lesson', $ptBooking->lesson()->lockForUpdate()->firstOrFail());

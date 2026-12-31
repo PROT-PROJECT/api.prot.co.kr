@@ -13,6 +13,7 @@ use App\Traits\SuspendsAccount;
 use App\Traits\UseMedia;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -116,7 +117,8 @@ class User extends Authenticatable implements HasMedia, JWTSubject
 
         PtHealthRecord::query()->where('user_id', $this->id)->get()->each->deleteAndWithdraw();
 
-        $centerUserIds = $this->centerUsers()->withTrashed()->pluck('id');
+        // 지점 제공 동의를 철회해 연결이 끊긴 명부(withdrawn_user_id)에 남긴 기록도 지운다
+        $centerUserIds = CenterUser::withTrashed()->where(fn (Builder $query) => $query->where('user_id', $this->id)->orWhere('withdrawn_user_id', $this->id))->pluck('id');
 
         Inquiry::query()->whereIn('center_user_id', $centerUserIds)->eachById(function (Inquiry $inquiry) {
             if ($this->eraseMedia($inquiry)) {
