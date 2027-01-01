@@ -646,6 +646,31 @@ class CouponsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 윤일에_회수해_돌려준_포인트는_다음_해_3월_1일에_소멸한다()
+    {
+        $this->travelTo(Carbon::parse('2028-02-29 10:00:00'));
+        $userCoupon = $this->issueCoupon($this->createCoupon());
+
+        UserCoupon::revoke($userCoupon->id, $this->owner, '잘못 교환한 쿠폰');
+
+        $refund = PointHistory::query()->where('reason', PointReason::COUPON_REFUND)->sole();
+        $this->assertEquals('2029-03-01', substr((string) $refund->expires_on, 0, 10));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 교환_차감_내역이_없는_쿠폰은_회수해도_포인트를_주지_않는다()
+    {
+        $userCoupon = $this->issueCoupon($this->createCoupon());
+        PointHistory::query()->where('user_coupon_id', $userCoupon->id)->delete();
+        $balance = $this->getBalance();
+
+        UserCoupon::revoke($userCoupon->id, $this->owner, '잘못 교환한 쿠폰');
+
+        $this->assertEquals($balance, $this->getBalance());
+        $this->assertEquals(0, PointHistory::query()->where('reason', PointReason::COUPON_REFUND)->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_쓰지_않은_쿠폰을_사유와_함께_회수하고_포인트를_한_번만_돌려준다()
     {
         $userCoupon = $this->issueCoupon($this->createCoupon());
