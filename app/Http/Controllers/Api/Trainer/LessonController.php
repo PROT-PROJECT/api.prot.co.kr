@@ -43,25 +43,38 @@ class LessonController extends ApiController
 
         // 일정 행의 부위, 체크 표시(작성일), PT 내역의 총 볼륨
         $lessons = $dayQuery()
-            ->with(['centerUser', 'journal.sets'])
+            ->with(['centerUser', 'journal' => fn ($query) => $query->withCount('drafts'), 'journal.sets'])
             ->when($request->filled('status'), fn (Builder $query) => $query->whereStatusChip($request->status))
             ->orderBy('scheduled_started_at', $direction)
             ->orderBy('id', $direction)
             ->paginate($request->per_page ?? 10);
 
         $resource = LessonResource::collection($lessons);
+        $additional = [];
 
         if ($request->filled('date')) {
             $statuses = $dayQuery()->pluck('status');
 
-            $resource->additional(['counts' => [
+            $additional['counts'] = [
                 'total' => $statuses->count(),
                 'completed' => $statuses->filter(fn (string $status) => $status === LessonStatus::COMPLETED)->count(),
                 'scheduled' => $statuses->filter(fn (string $status) => in_array($status, Lesson::UNFINISHED_STATUSES, true))->count(),
-            ]]);
+            ];
         }
 
-        return $resource;
+        // 끝났는데 회원에게 일지를 보내지 않은 수업의 날짜별 건수. 저장, 임시저장만 한 것도 센다
+        if ($request->filled('unsent_from') && $request->filled('unsent_to')) {
+            $additional['unsent'] = Lesson::query()
+                ->where('trainer_id', auth()->id())
+                ->where('center_id', $center->id)
+                ->where('status', LessonStatus::COMPLETED)
+                ->whereBetween('scheduled_started_at', ["{$request->unsent_from} 00:00:00", "{$request->unsent_to} 23:59:59"])
+                ->whereDoesntHave('journal', fn (Builder $query) => $query->whereNotNull('written_at'))
+                ->pluck('scheduled_started_at')
+                ->countBy(fn ($at) => substr((string) $at, 0, 10));
+        }
+
+        return $resource->additional($additional);
     }
 
     /** 수업 상세: 회원, 이용권, 수업 루틴(운동, 세트), 일지 운동 행과 기록한 세트, 지금 세트, 임시저장 수

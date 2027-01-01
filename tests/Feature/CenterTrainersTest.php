@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Support\Facades\Event;
+use Illuminate\Database\Events\TransactionBeginning;
 use App\Enums\CenterTrainerStatus;
 use App\Enums\LessonStatus;
 use App\Enums\PaymentStatus;
@@ -82,7 +84,7 @@ class CenterTrainersTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 초대_기간_7일이_지나면_코드로_더할_수_없고_대표가_다시_시작하면_더할_수_있다()
+    public function 초대_기간_7일이_지나면_코드로_더할_수_없고_새_코드를_발급해야_더할_수_있다()
     {
         $this->travel(Center::TRAINER_INVITE_DAYS)->days();
         $this->travel(1)->minutes();
@@ -91,9 +93,35 @@ class CenterTrainersTest extends BaseTestCase
 
         $owner = Owner::query()->findOrFail($this->yeoksam->owner_id);
         $owner->update(['center_id' => $this->yeoksam->id]);
-        $this->actingAs($owner, 'owner')->json('post', '/api/owner/center/trainer-invite')->assertStatus(200);
 
-        $this->actingAs($this->trainer, 'trainer')->addCenter(['code' => 'YS728'])->assertStatus(200);
+        // 예전 화면의 복사 경로는 기간을 늘리지 않고, 만료된 코드는 복사 성공으로 답하지 않는다
+        $this->actingAs($owner, 'owner')->json('post', '/api/owner/center/trainer-invite')->assertStatus(403);
+        $this->actingAs($this->trainer, 'trainer')->addCenter(['code' => 'YS728'])->assertStatus(403);
+
+        $first = $this->actingAs($owner, 'owner')->json('post', '/api/owner/center/trainer-invite-code')->assertStatus(200)->json('data.code');
+        $second = $this->actingAs($owner, 'owner')->json('post', '/api/owner/center/trainer-invite-code')->assertStatus(200)->json('data.code');
+
+        $this->actingAs($owner, 'owner')->json('post', '/api/owner/center/trainer-invite')->assertStatus(403);
+
+        // 새로 발급하면 이전 초대 코드와 헬스장 코드는 바로 만료된다
+        $this->actingAs($this->trainer, 'trainer');
+        $this->addCenter(['code' => $first])->assertStatus(403)->assertJsonPath('message', Center::TRAINER_INVITE_EXPIRED_MESSAGE);
+        $this->addCenter(['code' => 'YS728'])->assertStatus(403)->assertJsonPath('message', Center::TRAINER_INVITE_EXPIRED_MESSAGE);
+        $this->addCenter(['code' => $second])->assertStatus(200);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 코드를_확인한_뒤_저장하기_전에_새_코드가_발급되면_등록되지_않는다()
+    {
+        // 저장 트랜잭션이 시작될 때 대표가 새 코드를 발급한 것처럼 만든다
+        Event::listen(TransactionBeginning::class, function () {
+            if ($this->yeoksam->fresh()->trainer_invite_code === null) {
+                $this->yeoksam->issueTrainerInviteCode();
+            }
+        });
+
+        $this->addCenter(['code' => 'YS728'])->assertStatus(403)->assertJsonPath('message', Center::TRAINER_INVITE_EXPIRED_MESSAGE);
+        $this->assertSame(0, CenterTrainer::query()->where('center_id', $this->yeoksam->id)->where('trainer_id', $this->trainer->id)->count());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

@@ -196,7 +196,7 @@ Route::middleware(['user', 'record-app-usage'])->group(function () {
     Route::get("/lessons/{lesson}/satisfaction", [\App\Http\Controllers\Api\LessonSatisfactionController::class, "show"]);
     Route::patch("/lessons/{lesson}/satisfaction", [\App\Http\Controllers\Api\LessonSatisfactionController::class, "update"]);
 
-    Route::post("/trainer-users", [\App\Http\Controllers\Api\TrainerUserController::class, "store"]);
+    Route::post("/trainer-users", [\App\Http\Controllers\Api\TrainerUserController::class, "store"])->middleware('throttle:join-code');
     Route::get("/trainers", [\App\Http\Controllers\Api\TrainerController::class, "index"]);
     Route::get("/trainers/{trainer}", [\App\Http\Controllers\Api\TrainerController::class, "show"]);
     Route::get("/trainers/{trainer}/reviews", [\App\Http\Controllers\Api\ReviewController::class, "index"]);
@@ -268,7 +268,7 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
     Route::get("/center-trainers", [\App\Http\Controllers\Api\Trainer\CenterTrainerController::class, "index"]);
     Route::get("/center-users/{centerUser}/health-records", [\App\Http\Controllers\Api\Trainer\PtHealthRecordController::class, "index"]);
     Route::put("/pt-tickets/{ptTicket}/health-record", [\App\Http\Controllers\Api\Trainer\PtHealthRecordController::class, "update"]);
-    Route::post("/center-trainers", [\App\Http\Controllers\Api\Trainer\CenterTrainerController::class, "store"]);
+    Route::post("/center-trainers", [\App\Http\Controllers\Api\Trainer\CenterTrainerController::class, "store"])->middleware('throttle:join-code');
     Route::delete("/center-trainers/{centerTrainer}", [\App\Http\Controllers\Api\Trainer\CenterTrainerController::class, "destroy"]);
     Route::patch("/centers/{center}/select", [\App\Http\Controllers\Api\Trainer\CenterController::class, "select"]);
 
@@ -404,6 +404,7 @@ Route::middleware(['owner', 'usable-center'])->prefix("/owner")->group(function 
     Route::patch("/center", [\App\Http\Controllers\Api\Owner\CenterController::class, "update"]);
     Route::patch("/center/check-in-code", [\App\Http\Controllers\Api\Owner\CenterController::class, "reissueCheckInCode"]);
     Route::post("/center/trainer-invite", [\App\Http\Controllers\Api\Owner\CenterController::class, "renewTrainerInvite"]);
+    Route::post("/center/trainer-invite-code", [\App\Http\Controllers\Api\Owner\CenterController::class, "issueTrainerInviteCode"]);
     Route::get("/center/app-stats", [\App\Http\Controllers\Api\Owner\CenterAppStatController::class, "show"]);
     Route::patch("/center/toss-key", [\App\Http\Controllers\Api\Owner\TossKeyController::class, "update"]);
     Route::delete("/center/toss-key", [\App\Http\Controllers\Api\Owner\TossKeyController::class, "destroy"]);
