@@ -94,7 +94,8 @@ class Conversation extends BaseModel
     public function isParticipant(User|Trainer|Owner $account): bool
     {
         if ($account instanceof Trainer) {
-            return in_array($this->type, ConversationType::forTrainer(), true) && $this->trainer_id === $account->id;
+            // 퇴사한 트레이너는 지난 대화도 보거나 보낼 수 없다
+            return in_array($this->type, ConversationType::forTrainer(), true) && $this->trainer_id === $account->id && !$this->isTrainerResigned();
         }
 
         if ($account instanceof Owner) {
@@ -102,6 +103,12 @@ class Conversation extends BaseModel
         }
 
         return in_array($this->type, ConversationType::forUser(), true) && $this->centerUser->user_id === $account->id;
+    }
+
+    // 이 지점에 퇴사하지 않은 소속이 없다 (소속 행이 지워진 때 포함). 다시 입사하면 풀린다
+    public function isTrainerResigned(): bool
+    {
+        return $this->trainer_id !== null && !CenterTrainer::query()->whereWorking($this->center_id, $this->trainer_id)->exists();
     }
 
     public function canSend(): bool
@@ -173,8 +180,8 @@ class Conversation extends BaseModel
             return self::CANNOT_SEND_MESSAGE;
         }
 
-        // 퇴사한 트레이너와의 대화는 대표가 지난 내용만 본다
-        if ($sender instanceof Owner && $this->trainer_id !== null) {
+        // 퇴사한 트레이너와의 대화는 대표와 회원이 지난 내용만 본다
+        if (!$sender instanceof Trainer && $this->trainer_id !== null) {
             $status = CenterTrainer::query()->where('center_id', $this->center_id)->where('trainer_id', $this->trainer_id)->value('status');
 
             // 소속 행이 지워진 트레이너에게도 보내지 않는다

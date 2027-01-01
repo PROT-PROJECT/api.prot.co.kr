@@ -1507,6 +1507,8 @@ class RoutinesTest extends BaseTestCase
         ])->assertStatus(200);
 
         $this->storeRoutine($this->routineForm())->assertStatus(403)->assertJsonPath('message', '담당이 끝난 회원의 일지는 저장할 수 없습니다.');
+        // 새 담당은 저장한다
+        $this->actingAs($this->parkJungho)->json('post', '/api/trainer/routines', $this->routineForm())->assertStatus(200);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
