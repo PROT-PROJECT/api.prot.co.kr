@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\LessonStatus;
+use App\Enums\PaymentStatus;
 use App\Enums\PtBookingStatus;
 use App\Models\Center;
 use App\Models\CenterUser;
@@ -12,6 +13,7 @@ use App\Models\Membership;
 use App\Models\MembershipPause;
 use App\Models\Notification;
 use App\Models\Owner;
+use App\Models\Payment;
 use App\Models\PtBooking;
 use App\Models\PtProduct;
 use App\Models\PtTicket;
@@ -125,6 +127,26 @@ class MembershipPausesTest extends BaseTestCase
         $this->actingAs($this->owner)->json('get', '/api/owner/membership-pauses/preview', [
             'center_user_id' => $this->centerUser->id, 'started_on' => today()->addDays(15)->toDateString(), 'ended_on' => today()->addDays(16)->toDateString(),
         ])->assertOk()->assertJsonPath('data.rejected_message', "{$this->membership->name}의 휴회 횟수를 모두 썼어요.");
+    }
+
+    public function test_approval_cancels_requests_without_a_ticket_but_leaves_paid_ones(): void
+    {
+        $request = fn (int $days) => PtBooking::factory()->create([
+            'center_id' => $this->centerUser->center_id, 'center_user_id' => $this->centerUser->id, 'trainer_id' => $this->ptTicket->trainer_id, 'pt_ticket_id' => null,
+            'status' => PtBookingStatus::PENDING, 'scheduled_started_at' => today()->addDays($days)->format('Y-m-d') . ' 10:00:00', 'scheduled_ended_at' => today()->addDays($days)->format('Y-m-d') . ' 11:00:00',
+        ]);
+        [$unpaid, $paid] = [$request(2), $request(3)];
+        $payment = Payment::factory()->create(['center_user_id' => $this->centerUser->id, 'pt_booking_id' => $paid->id]);
+
+        $this->actingAs($this->owner)->json('get', '/api/owner/membership-pauses/preview', [
+            'center_user_id' => $this->centerUser->id, 'started_on' => today()->toDateString(), 'ended_on' => today()->addDays(9)->toDateString(),
+        ])->assertOk()->assertJsonCount(1, 'data.cancellations');
+        $this->register(10)->assertOk();
+
+        $this->assertSame([$unpaid->scheduled_started_at], array_column(MembershipPause::query()->sole()->cancellations, 'scheduled_started_at'));
+        $this->assertSame(PtBookingStatus::CANCELED, $unpaid->fresh()->status);
+        $this->assertSame(PtBookingStatus::PENDING, $paid->fresh()->status);
+        $this->assertSame(PaymentStatus::PAID, $payment->fresh()->status);
     }
 
     public function test_member_request_waits_and_rejection_keeps_dates(): void
