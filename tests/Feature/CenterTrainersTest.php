@@ -1231,6 +1231,11 @@ class CenterTrainersTest extends BaseTestCase
         $this->gangnam->owner->update(['center_id' => $this->gangnam->id]);
         $this->actingAs($this->gangnam->owner)->json('patch', "/api/owner/center-trainers/{$this->gangnamCenterTrainer->id}", ['name' => '김민수', 'status' => CenterTrainerStatus::ACTIVE])
             ->assertStatus(403)->assertJsonPath('message', CenterTrainer::CONSENT_WITHDRAWN_MESSAGE);
+
+        // 되돌리는 길: 대표가 목록에서 지우면 트레이너가 코드로 다시 등록한다
+        $this->json('delete', "/api/owner/center-trainers/{$this->gangnamCenterTrainer->id}")->assertStatus(200);
+        $this->actingAs($this->trainer)->addCenter(['code' => 'KS482'])->assertStatus(200);
+        $this->assertFalse($this->trainer->centerTrainers()->where('center_id', $this->gangnam->id)->sole()->hasWithdrawnConsent());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
