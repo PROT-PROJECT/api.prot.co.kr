@@ -14,6 +14,8 @@ return new class extends Migration
             $table->unsignedBigInteger('center_id')->index();
             $table->json('counts');
             $table->dateTime('erased_at');
+            // 사진까지 다 지운 시각. 비어 있으면 다음 날 이어서 지운다
+            $table->dateTime('completed_at')->nullable();
         });
     }
 
