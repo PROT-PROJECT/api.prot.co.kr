@@ -21,6 +21,7 @@ class AuthRequest extends BaseFormRequest
             'center_name' => ['required', 'string', 'max:50'],
             'business_number' => ['required', 'string', 'digits:10'],
             'contact' => ['required', 'string', 'max:20', Regex::MOBILE_RULE],
+            'opened_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'address' => ['required', 'string', 'max:255'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
@@ -59,6 +60,15 @@ class AuthRequest extends BaseFormRequest
             'name' => '대표자 이름',
             'contact' => '대표자 휴대폰',
             'agrees.privacy' => '개인정보 수집 및 이용',
+            'opened_on' => '개업일',
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            ...parent::messages(),
+            'opened_on.before_or_equal' => '개업일은 오늘까지의 날짜만 입력할 수 있습니다.',
         ];
     }
 

@@ -59,6 +59,7 @@ class OwnerAuthTest extends BaseTestCase
             'latitude' => 37.497952,
             'longitude' => 127.032148,
             'name' => '박지훈',
+            'opened_on' => '2020-03-02',
             'email' => 'owner@naver.com',
             'password' => self::PASSWORD,
             'password_confirmation' => self::PASSWORD,
@@ -83,6 +84,7 @@ class OwnerAuthTest extends BaseTestCase
                 'request_cnt' => 1,
                 'status_code' => 'OK',
                 'data' => [[
+                    'valid' => '01',
                     'b_no' => self::BUSINESS_NUMBER,
                     'b_stt' => $statuses[$statusCode],
                     'b_stt_cd' => $statusCode,
@@ -1016,6 +1018,43 @@ class OwnerAuthTest extends BaseTestCase
 
         foreach (['/api/users/me', '/api/trainer/trainers/me', '/api/admin/admins/me'] as $uri) {
             $this->forgetLogin()->json('get', $uri, [], $headers)->assertStatus(401);
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 국세청_등록_정보와_다르거나_확인하지_못하면_가입할_수_없다()
+    {
+        $status = ['data' => [['b_stt_cd' => '01']]];
+        // [진위확인 응답, HTTP 상태, 안내 문구]
+        $cases = [
+            [['data' => [['valid' => '02']]], 200, BusinessNumberChecker::MISMATCH_MESSAGE],
+            [['data' => [[]]], 200, BusinessNumberChecker::CHECK_FAILED_MESSAGE],
+            [[], 500, BusinessNumberChecker::CHECK_FAILED_MESSAGE],
+        ];
+        $responses = Http::sequence();
+        foreach ($cases as [$body, $code]) {
+            $responses->push($body, $code);
+        }
+        Http::fake([
+            'api.odcloud.kr/*/validate*' => $responses,
+            'api.odcloud.kr/*/status*' => Http::response($status),
+        ]);
+        $this->verifyContact(self::CONTACT, Owner::class);
+
+        foreach ($cases as [, , $message]) {
+            $this->signUp()->assertStatus(403)->assertJsonPath('message', $message);
+        }
+
+        $this->assertNotSignedUp();
+        Http::assertSent(fn (Request $request) => Str::startsWith($request->url(), BusinessNumberChecker::VALIDATE_URL)
+            && $request['businesses'] === [['b_no' => self::BUSINESS_NUMBER, 'start_dt' => '20200302', 'p_nm' => '박지훈']]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 개업일은_빠지거나_미래이거나_날짜가_아니면_안_된다()
+    {
+        foreach (['', now()->addDay()->toDateString(), '2020-02-30'] as $openedOn) {
+            $this->signUp(['opened_on' => $openedOn])->assertStatus(422)->assertJsonValidationErrors('opened_on');
         }
     }
 }
