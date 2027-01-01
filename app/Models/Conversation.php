@@ -174,12 +174,17 @@ class Conversation extends BaseModel
         }
 
         // 퇴사한 트레이너와의 대화는 대표가 지난 내용만 본다
-        if ($sender instanceof Owner && $this->trainer_id !== null && CenterTrainer::query()
-            ->where('center_id', $this->center_id)
-            ->where('trainer_id', $this->trainer_id)
-            ->where('status', CenterTrainerStatus::RESIGNED)
-            ->exists()) {
-            return self::RESIGNED_TRAINER_MESSAGE;
+        if ($sender instanceof Owner && $this->trainer_id !== null) {
+            $status = CenterTrainer::query()->where('center_id', $this->center_id)->where('trainer_id', $this->trainer_id)->value('status');
+
+            // 소속 행이 지워진 트레이너에게도 보내지 않는다
+            if ($status === null) {
+                return self::NOT_CENTER_TRAINER_MESSAGE;
+            }
+
+            if ($status === CenterTrainerStatus::RESIGNED) {
+                return self::RESIGNED_TRAINER_MESSAGE;
+            }
         }
 
         return $this->sendMessage($sender, $data);

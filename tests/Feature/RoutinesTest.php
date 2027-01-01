@@ -1494,6 +1494,22 @@ class RoutinesTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 코드로_등록한_담당은_수업_전에_대표가_바꿔도_일지를_저장할_수_없다()
+    {
+        TrainerUser::query()->where('trainer_id', $this->kimMinsu->id)->where('center_user_id', $this->leeJihoon->id)->update(['source' => \App\Enums\TrainerUserSource::CODE]);
+        PtTicket::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->kimMinsu->id]);
+        $this->storeRoutine($this->routineForm())->assertStatus(200);
+
+        $this->actingAs($this->gangnam->owner)->json('patch', "/api/owner/center-users/{$this->leeJihoon->id}", [
+            'name' => $this->leeJihoon->name,
+            'contact' => $this->leeJihoon->contact,
+            'trainer_id' => $this->parkJungho->id,
+        ])->assertStatus(200);
+
+        $this->storeRoutine($this->routineForm())->assertStatus(403)->assertJsonPath('message', '담당이 끝난 회원의 일지는 저장할 수 없습니다.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 마지막_수업을_마쳤거나_이용권이_만료돼도_다른_담당이_없으면_일지를_저장하고_고치며_시작_알림도_보낸다()
     {
         $this->travelTo(Carbon::parse('2026-12-08 18:30:00'));

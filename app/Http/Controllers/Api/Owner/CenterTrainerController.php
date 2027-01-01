@@ -28,6 +28,8 @@ class CenterTrainerController extends ApiController
 
     const RESIGNED_TRAINER_NAME_MESSAGE = '퇴사한 트레이너의 이름은 바꿀 수 없습니다.';
 
+    const REACTIVATED_TRAINER_NAME_MESSAGE = '퇴사한 적이 있는 트레이너의 이름은 바꿀 수 없습니다.';
+
     /** 전체 트레이너 카드와 상태 탭 인원. 소속 상태와 상관없이 지금 센터의 소속 행을 센다
      */
     public function summary()
@@ -202,6 +204,10 @@ class CenterTrainerController extends ApiController
             // 이름은 계정 전체에서 바뀌어, 퇴사한 소속에서는 그대로 둔다
             if ($centerTrainer->status === CenterTrainerStatus::RESIGNED && $request->name !== $trainer->name) {
                 return self::RESIGNED_TRAINER_NAME_MESSAGE;
+            }
+
+            if ($centerTrainer->reactivated_at !== null && $request->name !== $trainer->name) {
+                return self::REACTIVATED_TRAINER_NAME_MESSAGE;
             }
 
             if ($centerTrainer->status === CenterTrainerStatus::RESIGNED && $request->status !== CenterTrainerStatus::RESIGNED && $centerTrainer->consent_withdrawn_at !== null) {
