@@ -54,6 +54,7 @@ class PointHistory extends BaseModel
     {
         return match ($this->reason) {
             PointReason::COUPON_EXCHANGE => $this->userCoupon ? "{$this->userCoupon->name} 교환" : PointReason::getLabel($this->reason),
+            PointReason::COUPON_REFUND => $this->userCoupon ? "{$this->userCoupon->name} 회수 포인트 반환" : PointReason::getLabel($this->reason),
             PointReason::ADJUST => "직원 조정: {$this->memo}",
             default => PointReason::getLabel($this->reason),
         };
