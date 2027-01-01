@@ -23,18 +23,23 @@ class AuthController extends ApiController
         $data = $request->safe();
         $contact = StringUtils::extractNumber($data['contact']);
         $isMarketingAgreed = $request->boolean('agrees.marketing');
+        $isLocationAgreed = $request->boolean('agrees.location');
 
-        return $this->signUpByContact(User::class, $contact, function () use ($data, $contact, $isMarketingAgreed) {
+        return $this->signUpByContact(User::class, $contact, function () use ($data, $contact, $isMarketingAgreed, $isLocationAgreed) {
             $user = User::query()->create([
                 'name' => $data['name'],
                 'contact' => $contact,
                 'terms_agreed_at' => now()->toDateTimeString(),
                 'marketing_agreed_at' => $isMarketingAgreed ? now()->toDateTimeString() : null,
+                'location_agreed_at' => $isLocationAgreed ? now()->toDateTimeString() : null,
             ]);
 
             $user->recordConsent(ConsentDocument::USER_TERMS);
             if ($isMarketingAgreed) {
                 $user->recordConsent(ConsentDocument::MARKETING);
+            }
+            if ($isLocationAgreed) {
+                $user->recordConsent(ConsentDocument::LOCATION_TERMS);
             }
 
             return $user;

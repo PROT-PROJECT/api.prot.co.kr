@@ -214,7 +214,8 @@ class ReviewsTest extends BaseTestCase
         $this->actingAs($this->user)->json('delete', "/api/reviews/{$review->id}")->assertStatus(200);
 
         $this->assertNull($review->fresh());
-        $this->assertEquals([$other->id], ReviewReport::query()->pluck('review_id')->all());
+        // 지운 후기의 신고는 기록으로 남는다
+        $this->assertEquals([null, $other->id], ReviewReport::query()->orderBy('id')->pluck('review_id')->all());
         $this->assertFalse($review->lesson->review()->exists());
         $this->getUserReviews($this->kimMinsu)->assertStatus(200)->assertJsonPath('meta.total', 1);
     }
@@ -367,14 +368,28 @@ class ReviewsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 트레이너가_신고한_리뷰를_지우면_신고도_지워진다()
+    public function 트레이너가_신고한_리뷰를_지워도_신고_기록은_남는다()
     {
         $review = $this->createReview($this->kimMinsu, $this->leeDoyoon);
         ReviewReport::query()->create(['review_id' => $review->id, 'trainer_id' => $this->kimMinsu->id]);
 
         $this->actingAs($this->admin, 'admin')->json('delete', '/api/admin/reviews', ['ids' => [$review->id]])->assertStatus(200);
 
-        $this->assertEquals(0, ReviewReport::query()->count());
+        $this->assertEquals([null], ReviewReport::query()->pluck('review_id')->all());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 처리를_마친_신고가_있는_리뷰는_다시_신고할_수_있다()
+    {
+        $review = $this->createReview($this->kimMinsu, $this->leeDoyoon);
+        $url = "/api/trainer/reviews/{$review->id}/reports";
+
+        $this->actingAs($this->kimMinsu)->json('post', $url)->assertStatus(200);
+        ReviewReport::query()->update(['handled_at' => now()->format('Y-m-d H:i:s')]);
+        $this->actingAs($this->kimMinsu)->json('post', $url)->assertStatus(200);
+        $this->actingAs($this->kimMinsu)->json('post', $url)->assertStatus(403)->assertJsonPath('message', ReviewReport::ALREADY_REPORTED_MESSAGE);
+
+        $this->assertEquals(2, ReviewReport::query()->count());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

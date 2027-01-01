@@ -16,6 +16,7 @@ class AuthRequest extends BaseFormRequest
             'agrees.terms' => ['accepted'],
             'agrees.privacy' => ['accepted'],
             'agrees.marketing' => ['nullable', 'boolean'],
+            'agrees.location' => ['nullable', 'boolean'],
         ];
     }
 

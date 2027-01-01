@@ -66,6 +66,34 @@ class ConsentRecordsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 가입에서_고른_위치_동의만_시각과_기록을_남긴다()
+    {
+        $this->logout();
+        $form = ['name' => '이지훈', 'contact' => self::CONTACT, 'agrees' => ['age' => 1, 'terms' => 1, 'privacy' => 1, 'location' => 1]];
+
+        $this->verifyContact(self::CONTACT);
+        $this->json('post', '/api/sign-up', $form, $this->iosHeaders())->assertStatus(200);
+
+        $user = User::query()->where('contact', self::CONTACT)->firstOrFail();
+        $this->assertNotNull($user->location_agreed_at);
+        $this->assertNull($user->marketing_agreed_at);
+        $this->assertEquals([
+            [ConsentDocument::USER_TERMS, ConsentRecord::CURRENT_VERSION, null, ClientPlatform::IOS, '2027-01-05 10:00:00', null],
+            [ConsentDocument::LOCATION_TERMS, ConsentRecord::CURRENT_VERSION, null, ClientPlatform::IOS, '2027-01-05 10:00:00', null],
+        ], $this->getRecords($user));
+
+        // 고르지 않았거나 예전 화면처럼 값을 보내지 않으면 동의로 남기지 않는다
+        foreach (['01087654321' => ['location' => 0], '01011112222' => [], '01022223333' => ['location' => '0'], '01033334444' => ['location' => '']] as $contact => $agrees) {
+            $contact = (string) $contact;
+            $this->verifyContact($contact);
+            $this->json('post', '/api/sign-up', [...$form, 'contact' => $contact, 'agrees' => ['age' => 1, 'terms' => 1, 'privacy' => 1, ...$agrees]])->assertStatus(200);
+            $declined = User::query()->where('contact', $contact)->firstOrFail();
+            $this->assertNull($declined->location_agreed_at);
+            $this->assertSame([ConsentDocument::USER_TERMS], array_column($this->getRecords($declined), 0));
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너_가입은_서비스_이용약관과_프로필_공개_동의를_남긴다()
     {
         $this->logout();
