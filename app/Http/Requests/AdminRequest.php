@@ -12,6 +12,7 @@ class AdminRequest extends BaseFormRequest
         return [
             'email' => ['required', 'email', 'max:254'],
             'password' => ['required', 'string', 'max:500'],
+            'code' => ['nullable', 'string', 'max:10'],
         ];
     }
 

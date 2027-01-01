@@ -6,6 +6,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware("admin")->prefix("/admin")->group(function () {
     Route::get("/admins/me", [\App\Http\Controllers\Api\AdminController::class, "show"]);
+    Route::get("/two-factor", [\App\Http\Controllers\Api\Admin\TwoFactorController::class, "show"]);
+    Route::post("/two-factor", [\App\Http\Controllers\Api\Admin\TwoFactorController::class, "store"]);
+    Route::post("/two-factor/confirm", [\App\Http\Controllers\Api\Admin\TwoFactorController::class, "confirm"]);
     Route::get("/centers", [\App\Http\Controllers\Api\Admin\CenterController::class, "index"]);
 
     Route::middleware("admin-role:SUPER,SETTLEMENT")->group(function () {

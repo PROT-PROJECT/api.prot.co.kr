@@ -5,11 +5,14 @@ namespace App\Models;
 use App\Enums\AdminRole;
 use App\Traits\HashesPassword;
 use App\Traits\RevokesTokensOnPasswordChange;
+use App\Utils\Totp;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\ValidationException;
 use Tymon\JWTAuth\Contracts\JWTSubject;
 
 /*
@@ -38,6 +41,12 @@ class Admin extends Authenticatable implements JWTSubject
 
     const NOT_ASSIGNED_HANDLE_MESSAGE = '배정된 담당자만 처리할 수 있습니다.';
 
+    const TOTP_WRONG_MESSAGE = '인증 코드가 맞지 않습니다.';
+
+    const TOTP_LOCKED_MESSAGE = '인증 코드를 여러 번 잘못 입력했습니다. 15분 후 다시 시도해주세요.';
+
+    const TOTP_MAX_ATTEMPTS = 10;
+
     const ASSIGNEE_ME = 'me';
 
     const ASSIGNEE_NONE = 'unassigned';
@@ -46,6 +55,13 @@ class Admin extends Authenticatable implements JWTSubject
 
     protected $hidden = [
         'password',
+        'totp_secret',
+        'totp_last_step',
+    ];
+
+    protected $casts = [
+        'totp_secret' => 'encrypted',
+        'totp_confirmed_at' => 'datetime',
     ];
 
     public function getJWTIdentifier()
@@ -56,6 +72,39 @@ class Admin extends Authenticatable implements JWTSubject
     public function getJWTCustomClaims()
     {
         return [];
+    }
+
+    public function hasTwoFactor(): bool
+    {
+        return $this->totp_confirmed_at !== null;
+    }
+
+    /*
+     * 코드가 맞으면 true. 틀리면 code 칸의 검증 오류, 많이 틀리면 false.
+     * 횟수는 IP 와 상관없이 계정으로 센다. 한 번 쓴 시간 칸(과 그 이전)은 다시 받지 않는다
+     */
+    public function consumeTotpCode(string $code): bool
+    {
+        $key = 'admin-totp|' . $this->id;
+        if (RateLimiter::hit($key, 900) > self::TOTP_MAX_ATTEMPTS) {
+            return false;
+        }
+
+        $step = Totp::matchedStep($this->totp_secret, $code);
+        $isUsed = $step !== null && static::query()
+            ->whereKey($this->id)
+            ->where('totp_secret', $this->getRawOriginal('totp_secret'))
+            ->where(fn (Builder $query) => $query->whereNull('totp_last_step')->orWhere('totp_last_step', '<', $step))
+            ->toBase()
+            ->update(['totp_last_step' => $step]) === 1;
+
+        if (!$isUsed) {
+            throw ValidationException::withMessages(['code' => [self::TOTP_WRONG_MESSAGE]]);
+        }
+
+        RateLimiter::clear($key);
+
+        return true;
     }
 
     public function isSuper(): bool
