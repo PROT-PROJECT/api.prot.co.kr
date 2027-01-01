@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\CenterTrainerStatus;
+use App\Enums\ConsentDocument;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -153,6 +154,22 @@ class CenterTrainer extends BaseModel
         }
 
         return null;
+    }
+
+    const CONSENT_WITHDRAWN_MESSAGE = '트레이너가 개인정보 제공 동의를 철회한 소속이라 되돌릴 수 없습니다. 목록에서 삭제한 뒤 트레이너가 헬스장 코드로 다시 등록해야 합니다.';
+
+    // 이 지점 개인정보 제공 동의의 가장 최근 기록이 철회됐는지. 퇴사를 되돌리면 동의 없이 다시 제공하게 돼 대표와 본사의 되돌리기를 막는다
+    public function hasWithdrawnConsent(): bool
+    {
+        $latest = ConsentRecord::query()
+            ->where('account_type', (new Trainer())->getMorphClass())
+            ->where('account_id', $this->trainer_id)
+            ->where('document', ConsentDocument::CENTER_THIRD_PARTY)
+            ->where('center_id', $this->center_id)
+            ->latest('id')
+            ->first();
+
+        return $latest !== null && $latest->withdrawn_at !== null;
     }
 
     // 이 센터에서 이 트레이너의 끝나지 않은 수업(예정, 진행 중)이 있다. 트레이너 근무 센터 삭제(02, 정해야할것 02-F)와 대표 퇴사 처리, 소속 삭제(11)를 막는다

@@ -28,6 +28,11 @@ class ConversationReportResource extends JsonResource
             'handled_at' => $this->handled_at,
             'created_at' => $this->created_at,
             'first_checked_at' => $this->when($request->is('api/admin/*'), $this->first_checked_at),
+            // 직접 적은 사유 본문은 중요 원문이라 여기서는 있는지만 알린다. 본문은 승인받은 원문 열람(Spring)에서만 보인다
+            'has_detail' => $this->when($request->is('api/admin/*'), $this->detail !== null),
+            'range_started_at' => $this->when($request->is('api/admin/*'), $this->range_started_at),
+            'range_ended_at' => $this->when($request->is('api/admin/*'), $this->range_ended_at),
+            'range_message_count' => $this->when($request->is('api/admin/*'), $this->range_message_count),
             'result_message' => $this->when($request->is('api/admin/*'), $this->result_message),
             'result_notified_at' => $this->when($request->is('api/admin/*'), $this->result_notified_at),
             'appeal_reason' => $this->when($request->is('api/admin/*'), $this->appeal_reason),

@@ -1215,4 +1215,27 @@ class CenterTrainersTest extends BaseTestCase
         $this->updateOwnerTrainer($resigned, ['status' => CenterTrainerStatus::RESIGNED, 'joined_on' => $joinedOn])->assertStatus(200);
         $this->assertEquals($joinedOn, $resigned->fresh()->joined_on);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 지점_제공_동의를_철회하면_그_지점에서_퇴사하고_대표도_되돌릴_수_없다()
+    {
+        $this->trainer->recordConsent('CENTER_THIRD_PARTY', $this->gangnam->id);
+
+        $this->post("/api/trainer/centers/{$this->gangnam->id}/withdraw-consent", [], ['Accept' => 'application/json'])->assertStatus(200);
+
+        $this->assertSame(CenterTrainerStatus::RESIGNED, $this->gangnamCenterTrainer->refresh()->status);
+        $this->assertSame($this->seolleung->id, $this->trainer->refresh()->center_id);
+        $this->assertNotNull($this->trainer->consentRecords()->where('center_id', $this->gangnam->id)->sole()->withdrawn_at);
+        $this->assertTrue($this->gangnamCenterTrainer->hasWithdrawnConsent());
+
+        $this->gangnam->owner->update(['center_id' => $this->gangnam->id]);
+        $this->actingAs($this->gangnam->owner)->json('patch', "/api/owner/center-trainers/{$this->gangnamCenterTrainer->id}", ['name' => '김민수', 'status' => CenterTrainerStatus::ACTIVE])
+            ->assertStatus(403)->assertJsonPath('message', CenterTrainer::CONSENT_WITHDRAWN_MESSAGE);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 소속이_아닌_지점의_동의는_철회할_수_없다()
+    {
+        $this->post("/api/trainer/centers/{$this->yeoksam->id}/withdraw-consent", [], ['Accept' => 'application/json'])->assertStatus(403);
+    }
 }

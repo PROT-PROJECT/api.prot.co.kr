@@ -271,6 +271,7 @@ Route::middleware('trainer')->prefix("/trainer")->group(function () {
     Route::post("/center-trainers", [\App\Http\Controllers\Api\Trainer\CenterTrainerController::class, "store"])->middleware('throttle:join-code');
     Route::delete("/center-trainers/{centerTrainer}", [\App\Http\Controllers\Api\Trainer\CenterTrainerController::class, "destroy"]);
     Route::patch("/centers/{center}/select", [\App\Http\Controllers\Api\Trainer\CenterController::class, "select"]);
+    Route::post("/centers/{center}/withdraw-consent", [\App\Http\Controllers\Api\Trainer\CenterTrainerController::class, "withdrawConsent"])->whereNumber("center");
 
     Route::get("/notifications", [\App\Http\Controllers\Api\Trainer\NotificationController::class, "index"]);
     Route::get("/notifications/summary", [\App\Http\Controllers\Api\Trainer\NotificationController::class, "summary"]);

@@ -246,4 +246,37 @@ class ConversationReportsTest extends BaseTestCase
         $this->assertEquals(['확인하고 조치했습니다.', '다시 확인했습니다.'], [$report->fresh()->result_message, $report->fresh()->appeal_result_message]);
         $this->assertNotNull($report->fresh()->handled_at);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 트레이너는_대화_구간을_고르고_사유를_직접_적어_신고한다()
+    {
+        $send = fn (string $at) => $this->travelTo($at, fn () => $this->conversation->messages()->create([
+            'sender_type' => $this->user->getMorphClass(), 'sender_id' => $this->user->id, 'type' => 'TEXT', 'body' => '안녕하세요',
+        ]));
+        [$first, , $last] = [$send('2027-01-04 10:00:00'), $send('2027-01-04 10:01:00'), $send('2027-01-04 10:02:00')];
+        $this->actingAs($this->kimMinsu);
+        $url = "/api/trainer/conversations/{$this->conversation->id}/reports";
+
+        // 화면은 FormData 로 보내 숫자도 문자열이다
+        $this->post($url, ['reason' => ConversationReportReason::ABUSE, 'detail' => '반복해서 모욕했어요', 'first_message_id' => "{$last->id}", 'last_message_id' => "{$first->id}"], ['Accept' => 'application/json'])->assertStatus(200);
+
+        $report = ConversationReport::query()->sole();
+        $this->assertEquals(
+            ['반복해서 모욕했어요', '2027-01-04 10:00:00', '2027-01-04 10:02:00', 3],
+            [$report->detail, $report->range_started_at, $report->range_ended_at, (int) $report->range_message_count],
+        );
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 다른_대화의_메시지로는_구간을_정할_수_없다()
+    {
+        $other = $this->createOwnerTrainerConversation($this->kimMinsu)->messages()->create([
+            'sender_type' => $this->kimMinsu->getMorphClass(), 'sender_id' => $this->kimMinsu->id, 'type' => 'TEXT', 'body' => '대표님',
+        ]);
+        $this->actingAs($this->kimMinsu);
+
+        $this->json('post', "/api/trainer/conversations/{$this->conversation->id}/reports", ['reason' => ConversationReportReason::ABUSE, 'first_message_id' => $other->id, 'last_message_id' => $other->id])
+            ->assertStatus(403)->assertJsonPath('message', ConversationReport::WRONG_RANGE_MESSAGE);
+        $this->assertSame(0, ConversationReport::query()->count());
+    }
 }

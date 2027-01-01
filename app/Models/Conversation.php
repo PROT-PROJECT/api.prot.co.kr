@@ -217,7 +217,8 @@ class Conversation extends BaseModel
         });
     }
 
-    public function reportBy(User|Trainer $reporter, string $reason): ?string
+    // $detail 은 신고자가 직접 적은 사유, $range 는 신고자가 고른 대화 구간의 처음과 끝 메시지 id 다 (트레이너앱)
+    public function reportBy(User|Trainer $reporter, string $reason, ?string $detail = null, array $range = []): ?string
     {
         if (!$this->isParticipant($reporter)) {
             return self::NOT_PARTICIPANT_MESSAGE;
@@ -225,7 +226,7 @@ class Conversation extends BaseModel
 
         $reporterColumn = $reporter instanceof Trainer ? 'trainer_id' : 'user_id';
 
-        return DB::transaction(function () use ($reporter, $reason, $reporterColumn) {
+        return DB::transaction(function () use ($reporter, $reason, $detail, $range, $reporterColumn) {
             $lockedConversation = static::query()->lockForUpdate()->findOrFail($this->id);
 
             if ($this->reports()->pending()->where($reporterColumn, $reporter->id)->exists()) {
@@ -234,7 +235,25 @@ class Conversation extends BaseModel
 
             $isNewCase = !$this->hasPendingReport();
 
-            $this->reports()->create([$reporterColumn => $reporter->id, 'reason' => $reason]);
+            $rangeColumns = [];
+
+            if ($range !== []) {
+                // 구간의 끝은 이 대화의 메시지여야 한다. 남의 대화 메시지 id 로 시각을 읽지 못하게 한다
+                $ends = $this->messages()->whereKey($range)->pluck('id');
+
+                if ($ends->count() !== count(array_unique($range))) {
+                    return ConversationReport::WRONG_RANGE_MESSAGE;
+                }
+
+                $messages = $this->messages()->whereBetween('id', [min($range), max($range)]);
+                $rangeColumns = [
+                    'range_started_at' => (clone $messages)->min('created_at'),
+                    'range_ended_at' => (clone $messages)->max('created_at'),
+                    'range_message_count' => $messages->count(),
+                ];
+            }
+
+            $this->reports()->create([$reporterColumn => $reporter->id, 'reason' => $reason, 'detail' => $detail, ...$rangeColumns]);
 
             if ($isNewCase && $lockedConversation->assigned_admin_id !== null) {
                 $lockedConversation->update(['assigned_admin_id' => null]);

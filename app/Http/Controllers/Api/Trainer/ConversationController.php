@@ -75,7 +75,8 @@ class ConversationController extends ApiController
     // 대화 머리줄의 신고. 회원앱과 같다 (Conversation::reportBy)
     public function report(ConversationRequest $request, Conversation $conversation)
     {
-        $failedMessage = $conversation->reportBy(auth()->user(), $request->reason);
+        $range = $request->filled('first_message_id') ? [(int) $request->first_message_id, (int) $request->last_message_id] : [];
+        $failedMessage = $conversation->reportBy(auth()->user(), $request->reason, $request->detail, $range);
 
         return $failedMessage === null ? $this->success() : $this->failed($failedMessage);
     }
