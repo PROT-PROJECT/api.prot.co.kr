@@ -8,6 +8,7 @@ use App\Enums\CenterTrainerStatus;
 use App\Enums\LessonStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\PtBookingStatus;
+use App\Models\Admin;
 use App\Models\Center;
 use App\Models\CenterUser;
 use App\Models\CenterTrainer;
@@ -1226,7 +1227,7 @@ class CenterTrainersTest extends BaseTestCase
         $this->assertSame(CenterTrainerStatus::RESIGNED, $this->gangnamCenterTrainer->refresh()->status);
         $this->assertSame($this->seolleung->id, $this->trainer->refresh()->center_id);
         $this->assertNotNull($this->trainer->consentRecords()->where('center_id', $this->gangnam->id)->sole()->withdrawn_at);
-        $this->assertTrue($this->gangnamCenterTrainer->hasWithdrawnConsent());
+        $this->assertNotNull($this->gangnamCenterTrainer->consent_withdrawn_at);
 
         $this->gangnam->owner->update(['center_id' => $this->gangnam->id]);
         $this->actingAs($this->gangnam->owner)->json('patch', "/api/owner/center-trainers/{$this->gangnamCenterTrainer->id}", ['name' => '김민수', 'status' => CenterTrainerStatus::ACTIVE])
@@ -1235,12 +1236,22 @@ class CenterTrainersTest extends BaseTestCase
         // 되돌리는 길: 대표가 목록에서 지우면 트레이너가 코드로 다시 등록한다
         $this->json('delete', "/api/owner/center-trainers/{$this->gangnamCenterTrainer->id}")->assertStatus(200);
         $this->actingAs($this->trainer)->addCenter(['code' => 'KS482'])->assertStatus(200);
-        $this->assertFalse($this->trainer->centerTrainers()->where('center_id', $this->gangnam->id)->sole()->hasWithdrawnConsent());
+        $this->assertNull(CenterTrainer::query()->where('center_id', $this->gangnam->id)->where('trainer_id', $this->trainer->id)->sole()->consent_withdrawn_at);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 소속이_아닌_지점의_동의는_철회할_수_없다()
     {
         $this->post("/api/trainer/centers/{$this->yeoksam->id}/withdraw-consent", [], ['Accept' => 'application/json'])->assertStatus(403);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 지점_동의_기록이_없는_예전_소속도_철회하면_본사가_되돌릴_수_없다()
+    {
+        $this->assertSame(0, $this->trainer->consentRecords()->count());
+        $this->post("/api/trainer/centers/{$this->gangnam->id}/withdraw-consent", [], ['Accept' => 'application/json'])->assertStatus(200);
+
+        $this->actingAs(Admin::factory()->create())->json('patch', "/api/admin/center-trainers/{$this->gangnamCenterTrainer->id}", ['status' => CenterTrainerStatus::ON_LEAVE, 'joined_on' => today()->toDateString()])
+            ->assertStatus(403)->assertJsonPath('message', CenterTrainer::CONSENT_WITHDRAWN_MESSAGE);
     }
 }

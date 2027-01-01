@@ -60,6 +60,11 @@ class DirectLessonController extends ApiController
             // 예약 수락과 같은 순서(트레이너, 명부 행, 이용권)로 잠근다
             $trainer = Trainer::query()->lockForUpdate()->findOrFail(auth()->id());
             $member = CenterUser::query()->lockForUpdate()->findOrFail($member->id);
+
+            // 확인한 뒤 잠그기 전에 동의 철회(퇴사)가 끝났을 수 있다
+            if (!$trainer->canUseCenter($member->center)) {
+                return '담당 회원이 아닙니다.';
+            }
             $ticket = PtTicket::query()->usableFor($member->id, $trainer->id)->lockForUpdate()->find($request->pt_ticket_id);
 
             if (!$ticket) {

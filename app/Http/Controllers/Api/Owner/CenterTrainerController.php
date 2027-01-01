@@ -204,7 +204,7 @@ class CenterTrainerController extends ApiController
                 return self::RESIGNED_TRAINER_NAME_MESSAGE;
             }
 
-            if ($centerTrainer->status === CenterTrainerStatus::RESIGNED && $request->status !== CenterTrainerStatus::RESIGNED && $centerTrainer->hasWithdrawnConsent()) {
+            if ($centerTrainer->status === CenterTrainerStatus::RESIGNED && $request->status !== CenterTrainerStatus::RESIGNED && $centerTrainer->consent_withdrawn_at !== null) {
                 return CenterTrainer::CONSENT_WITHDRAWN_MESSAGE;
             }
 

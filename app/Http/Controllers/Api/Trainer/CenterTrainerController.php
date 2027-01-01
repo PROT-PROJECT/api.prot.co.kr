@@ -144,8 +144,12 @@ class CenterTrainerController extends ApiController
                     }
                 }
 
-                $centerTrainer->update(['status' => CenterTrainerStatus::RESIGNED]);
+                $centerTrainer->status = CenterTrainerStatus::RESIGNED;
             }
+
+            // 지점 동의 기록이 없는 예전 소속도 되돌리지 못하게 소속 행에도 남긴다
+            $centerTrainer->consent_withdrawn_at = now();
+            $centerTrainer->save();
 
             $trainer->withdrawConsent(ConsentDocument::CENTER_THIRD_PARTY, $center);
             CenterTrainer::reassignCurrentCenter($trainer);

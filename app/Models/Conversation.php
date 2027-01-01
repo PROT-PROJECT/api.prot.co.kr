@@ -253,7 +253,8 @@ class Conversation extends BaseModel
                 ];
             }
 
-            $this->reports()->create([$reporterColumn => $reporter->id, 'reason' => $reason, 'detail' => $detail, ...$rangeColumns]);
+            // 직접 입력이 없으면 detail 칸을 쓰지 않는다. 배포 중 마이그레이션 전에도 예전 모양의 신고는 저장된다
+            $this->reports()->create([$reporterColumn => $reporter->id, 'reason' => $reason, ...($detail === null ? [] : ['detail' => $detail]), ...$rangeColumns]);
 
             if ($isNewCase && $lockedConversation->assigned_admin_id !== null) {
                 $lockedConversation->update(['assigned_admin_id' => null]);
