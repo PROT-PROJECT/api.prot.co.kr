@@ -207,6 +207,14 @@ class UserCoupon extends BaseModel
                 'revoked_owner_id' => $owner->id,
             ]);
 
+            // 교환에 실제로 쓴 만큼 돌려준다. 유효기간은 새로 1년. 두 번 돌려주지 않는 것은 위의 잠금과 isAvailable 이 막는다
+            $spentPoint = -(int) PointHistory::query()->where('user_coupon_id', $userCoupon->id)->where('reason', PointReason::COUPON_EXCHANGE)->sum('point');
+
+            if ($spentPoint > 0) {
+                (new PointWallet((int) $userCoupon->user_id, (int) $userCoupon->center_id))
+                    ->earn(PointReason::COUPON_REFUND, $spentPoint, ['user_coupon_id' => $userCoupon->id, 'owner_id' => $owner->id]);
+            }
+
             return $userCoupon;
         });
     }

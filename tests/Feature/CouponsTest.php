@@ -340,7 +340,8 @@ class CouponsTest extends BaseTestCase
         $this->exchange($coupon)->assertStatus(403)->assertJsonPath('message', '이번 달에는 더 교환할 수 없어요. (한 달 1장)');
 
         $this->travelTo(Carbon::parse('2026-06-01 00:00:00'));
-        $this->exchange($coupon)->assertStatus(200)->assertJsonPath('data.balance', 1000);
+        // 회수로 돌려받은 1000 이 남아 있다
+        $this->exchange($coupon)->assertStatus(200)->assertJsonPath('data.balance', 2000);
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -645,7 +646,7 @@ class CouponsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 대표는_쓰지_않은_쿠폰을_사유와_함께_회수하고_포인트는_돌려주지_않는다()
+    public function 대표는_쓰지_않은_쿠폰을_사유와_함께_회수하고_포인트를_한_번만_돌려준다()
     {
         $userCoupon = $this->issueCoupon($this->createCoupon());
         $this->travelTo(Carbon::parse('2026-05-13 15:20:00'));
@@ -657,11 +658,17 @@ class CouponsTest extends BaseTestCase
             ->assertJsonPath('data.revoke_reason', '잘못 교환한 쿠폰')
             ->assertJsonPath('data.revoked_owner_name', '박지훈')
             ->assertJsonPath('data.revoked_at', '2026-05-13 15:20:00');
-        $this->assertEquals(0, $this->getBalance());
+        $this->assertEquals((int) $userCoupon->required_point, $this->getBalance());
+        $refund = PointHistory::query()->where('reason', PointReason::COUPON_REFUND)->sole();
+        $this->assertEquals(
+            [(int) $userCoupon->required_point, '2027-05-13', $userCoupon->id, "{$userCoupon->name} 회수 포인트 반환"],
+            [(int) $refund->point, substr((string) $refund->expires_on, 0, 10), (int) $refund->user_coupon_id, $refund->getReasonLabel()],
+        );
 
         $this->actingAs($this->owner)->json('patch', "/api/owner/user-coupons/{$userCoupon->id}/revoke", ['reason' => '잘못 교환한 쿠폰'])
             ->assertStatus(403)
             ->assertJsonPath('message', '사용 가능한 쿠폰만 회수할 수 있습니다.');
+        $this->assertEquals(1, PointHistory::query()->where('reason', PointReason::COUPON_REFUND)->count());
         $this->storeOrder($userCoupon)->assertStatus(403)->assertJsonPath('message', '센터에서 회수한 쿠폰이에요.');
 
         $yeoksamCoupon = $this->issueCoupon($this->createCoupon(['center_id' => $this->yeoksam->id]));
