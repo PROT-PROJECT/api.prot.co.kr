@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Requests\AdminRequest;
 use App\Http\Resources\AdminResource;
+use App\Models\Admin;
 use App\Models\AdminActivityLog;
 use App\Utils\LoginThrottle;
 
@@ -18,6 +19,18 @@ class AdminController extends ApiController
 
         if ($loginResult->isFailed()) {
             return $this->failed($loginResult->getMessage());
+        }
+
+        // 2단계 인증을 등록한 관리자는 코드까지 맞아야 토큰을 준다
+        $admin = auth('admin')->user();
+        if ($admin->hasTwoFactor()) {
+            if (!$request->filled('code')) {
+                return $this->success(['two_factor_required' => true]);
+            }
+
+            if (!$admin->consumeTotpCode($request->input('code'))) {
+                return $this->failed(Admin::TOTP_LOCKED_MESSAGE);
+            }
         }
 
         AdminActivityLog::recordSignIn(auth('admin')->id());
