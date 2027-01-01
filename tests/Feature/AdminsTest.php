@@ -64,13 +64,13 @@ class AdminsTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
-    public function 관리자_토큰은_30일_동안_쓸_수_있다()
+    public function 관리자_토큰은_12시간_동안_쓸_수_있다()
     {
         $token = $this->adminLogin($this->admin->email, '1234')->assertStatus(200)->json('data.token');
 
-        $this->assertEquals(30 * 24 * 60, $this->getTokenTtlMinutes($token));
+        $this->assertEquals(12 * 60, $this->getTokenTtlMinutes($token));
 
-        $this->travel(30 * 24 * 60 - 1)->minutes();
+        $this->travel(12 * 60 - 1)->minutes();
         $this->forgetLogin();
 
         $this->json('get', '/api/admin/admins/me', [], ['Authorization' => "Bearer {$token}"])->assertStatus(200);

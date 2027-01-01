@@ -18,7 +18,7 @@ class AdminMiddleware extends GuardMiddleware
     protected function isRevokedToken(Authenticatable $account): bool
     {
         // 요청의 토큰으로 관리자를 찾았으면 늘 토큰이 있다. 토큰 없이 로그인한 상태(테스트의 actingAs)는 볼 발급 시각이 없다
-        if ($account->password_changed_at === null || !auth($this->guard)->getToken()) {
+        if (!auth($this->guard)->getToken()) {
             return false;
         }
 

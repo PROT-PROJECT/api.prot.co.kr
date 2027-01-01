@@ -21,7 +21,13 @@ use Tymon\JWTAuth\Contracts\JWTSubject;
  */
 class Admin extends Authenticatable implements JWTSubject
 {
-    use HasFactory, HashesPassword, RevokesTokensOnPasswordChange, SoftDeletes;
+    use HasFactory, HashesPassword, SoftDeletes;
+    use RevokesTokensOnPasswordChange {
+        isTokenIssuedBeforePasswordChange as isIssuedBeforePasswordChange;
+    }
+
+    // 관리자 로그인 유지 시간(분). 회원, 트레이너, 대표(config jwt.ttl)보다 짧다
+    const TOKEN_TTL_MINUTES = 720;
 
     const DUPLICATE_EMAIL_MESSAGE = '이미 등록된 이메일입니다.';
 
@@ -72,6 +78,12 @@ class Admin extends Authenticatable implements JWTSubject
     public function getJWTCustomClaims()
     {
         return [];
+    }
+
+    // 관리자 토큰은 비밀번호를 바꾸기 전에 발급했거나 발급한 지 TOKEN_TTL_MINUTES 가 지났으면 막는다 (토큰의 exp 가 더 길어도)
+    public function isTokenIssuedBeforePasswordChange(int $issuedAt): bool
+    {
+        return $issuedAt <= now()->subMinutes(self::TOKEN_TTL_MINUTES)->timestamp || $this->isIssuedBeforePasswordChange($issuedAt);
     }
 
     public function hasTwoFactor(): bool

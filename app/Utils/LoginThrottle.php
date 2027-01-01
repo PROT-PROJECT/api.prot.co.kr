@@ -2,6 +2,7 @@
 
 namespace App\Utils;
 
+use App\Models\Admin;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -23,7 +24,7 @@ final class LoginThrottle
     public const DECAY_SECONDS = 300;
 
     /*
-     * 이메일, 비밀번호로 가드에 로그인을 시도하고, 성공하면 발급한 토큰(유지 시간 config('jwt.ttl'))을 data 에 담아 돌려준다.
+     * 이메일, 비밀번호로 가드에 로그인을 시도하고, 성공하면 발급한 토큰(관리자는 Admin::TOKEN_TTL_MINUTES, 그 밖에는 config('jwt.ttl'))을 data 에 담아 돌려준다.
      * 막힌 동안은 비밀번호를 확인하지 않고 남은 시간을 담은 안내로 실패한다 (호출하는 쪽이 $this->failed() 로 403 을 낸다).
      * 비밀번호가 틀리면 이메일 칸의 검증 오류(422)를 던진다. 로그인 화면이 이메일 칸 아래에 문구를 띄운다
      */
@@ -37,7 +38,8 @@ final class LoginThrottle
             return Result::failed($lockedMessage);
         }
 
-        $token = auth($guard)->setTTL((int) config('jwt.ttl'))->attempt($request->only('email', 'password'));
+        $ttlMinutes = $guard === 'admin' ? Admin::TOKEN_TTL_MINUTES : (int) config('jwt.ttl');
+        $token = auth($guard)->setTTL($ttlMinutes)->attempt($request->only('email', 'password'));
 
         if (!$token) {
             self::hit($key);

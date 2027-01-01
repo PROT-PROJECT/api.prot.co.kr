@@ -45,7 +45,8 @@ class AccountSuspensionsTest extends BaseTestCase
     // 관리자 화면의 이용 정지(1), 정지 해제(0)
     private function changeSuspension(User|Trainer $account, mixed $isSuspended = 1): TestResponse
     {
-        return $this->actingAs($this->admin, 'admin')
+        // 앞 요청의 토큰이 남아 있으면 actingAs 한 관리자의 발급 시각 대신 읽힌다
+        return $this->forgetLogin()->actingAs($this->admin, 'admin')
             ->json('patch', self::getAdminPath($account) . "/{$account->id}/suspension", ['is_suspended' => $isSuspended]);
     }
 

@@ -296,7 +296,7 @@ class UserWithdrawalsTest extends BaseTestCase
         $withdrawnUser = User::withTrashed()->findOrFail($this->user->id);
 
         // 탈퇴한 계정의 관리자 상세는 404 가 아니다 (라우트 withTrashed)
-        $this->actingAs($this->admin, 'admin')
+        $this->forgetLogin()->actingAs($this->admin, 'admin')
             ->json('get', "/api/admin/users/{$this->user->id}")
             ->assertStatus(200)
             ->assertJsonPath('data.id', $this->user->id)
