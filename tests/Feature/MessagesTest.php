@@ -1127,6 +1127,10 @@ class MessagesTest extends BaseTestCase
             ->assertJsonPath('data.id', $conversation->id);
         $this->getMessages($this->owner, $conversation)->assertStatus(200)->assertJsonCount(1, 'data');
 
+        // 소속 행이 지워져도 보내지 않는다
+        $centerTrainer()->delete();
+        $this->sendMessage($this->owner, $conversation, $body)->assertStatus(403);
+
         $this->assertEquals(1, Message::query()->count());
     }
 }

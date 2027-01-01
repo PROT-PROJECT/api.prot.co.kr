@@ -18,6 +18,15 @@ class CenterTrainer extends BaseModel
     protected $casts = [
     ];
 
+    protected static function booted(): void
+    {
+        static::updating(function (self $centerTrainer) {
+            if ($centerTrainer->isDirty('status') && $centerTrainer->getOriginal('status') === CenterTrainerStatus::RESIGNED) {
+                $centerTrainer->reactivated_at = now()->toDateTimeString();
+            }
+        });
+    }
+
     /*
      * 트레이너 지금 센터 다시 정하기. 소속을 더하거나, 퇴사 처리하거나, 지우거나, 센터의 이용이 끝난 뒤에 부른다 (02, 11, 17).
      * 지금 센터의 소속이 남아 있고 퇴사가 아니고 센터가 지워지지 않았고 이용할 수 있으면 그대로 둔다. 아니면 남은 ACTIVE 소속 중 이용할 수 있고 가장 최근에 더한 센터로 바꾼다.

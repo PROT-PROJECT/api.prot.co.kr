@@ -294,6 +294,11 @@ class CenterUserController extends ApiController
             $this->register($centerUser, $request, $membershipProduct, $ptProduct, $trainer);
 
             if ($isTrainerChanged) {
+                // 코드로 등록했던 예전 담당의 연결이 이용권이 옮겨 간 뒤에도 담당 중으로 세어지지 않게 한다
+                TrainerUser::query()
+                    ->where('trainer_id', $currentPtTicket->trainer_id)
+                    ->where('center_user_id', $centerUser->id)
+                    ->update(['source' => TrainerUserSource::TICKET]);
                 $currentPtTicket->update(['trainer_id' => $trainer->id]);
                 $this->assignTrainer($trainer, $centerUser);
             }

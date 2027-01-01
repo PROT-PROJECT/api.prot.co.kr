@@ -1254,4 +1254,19 @@ class CenterTrainersTest extends BaseTestCase
         $this->actingAs(Admin::factory()->create())->json('patch', "/api/admin/center-trainers/{$this->gangnamCenterTrainer->id}", ['status' => CenterTrainerStatus::ON_LEAVE, 'joined_on' => today()->toDateString()])
             ->assertStatus(403)->assertJsonPath('message', CenterTrainer::CONSENT_WITHDRAWN_MESSAGE);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 대표는_퇴사했다가_되돌린_트레이너의_이름은_바꾸지_못한다()
+    {
+        $trainer = Trainer::factory()->create(['name' => '김민수']);
+        $centerTrainer = $this->addCenterTrainer($trainer, $this->gangnam, CenterTrainerStatus::RESIGNED, 10);
+        $joinedOn = today()->subDays(10)->toDateString();
+
+        $this->updateOwnerTrainer($centerTrainer, ['status' => CenterTrainerStatus::ACTIVE, 'joined_on' => $joinedOn])->assertStatus(200);
+        $this->updateOwnerTrainer($centerTrainer, ['name' => '새 이름', 'status' => CenterTrainerStatus::ACTIVE, 'joined_on' => $joinedOn])
+            ->assertStatus(403)
+            ->assertJsonPath('message', '퇴사한 적이 있는 트레이너의 이름은 바꿀 수 없습니다.');
+
+        $this->assertEquals('김민수', $trainer->fresh()->name);
+    }
 }
