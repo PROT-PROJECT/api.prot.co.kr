@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Admin;
 use App\Utils\Totp;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class AdminTwoFactorTest extends TestCase
@@ -49,6 +51,27 @@ class AdminTwoFactorTest extends TestCase
         $this->postJson('/api/admin/login', $login + ['code' => Totp::code($secret, $step - 1)])->assertStatus(422);
         $this->postJson('/api/admin/login', $login + ['code' => Totp::code($secret, $step)])->assertOk()->assertJsonStructure(['data' => ['token']]);
         $this->postJson('/api/admin/login', $login + ['code' => Totp::code($secret, $step)])->assertStatus(422);
+    }
+
+    public function test_확인하는_사이에_다시_시작하면_켜지지_않는다(): void
+    {
+        $this->freezeTime();
+        $secret = Totp::secret();
+        $admin = Admin::factory()->create(['password' => self::PASSWORD]);
+        $admin->forceFill(['totp_secret' => $secret])->save();
+        // 코드를 받아들인 직후에 다른 창에서 비밀키가 바뀐다
+        $isReplaced = false;
+        DB::listen(function ($query) use ($admin, &$isReplaced) {
+            if (!$isReplaced && str_starts_with($query->sql, 'update') && str_contains($query->sql, 'totp_last_step')) {
+                $isReplaced = true;
+                DB::table('admins')->where('id', $admin->id)->update(['totp_secret' => Crypt::encryptString(Totp::secret())]);
+            }
+        });
+
+        $this->actingAs($admin, 'admin');
+        $this->postJson('/api/admin/two-factor/confirm', ['code' => Totp::code($secret, intdiv(now()->getTimestamp(), 30))])->assertForbidden();
+        $this->assertTrue($isReplaced);
+        $this->assertFalse($admin->fresh()->hasTwoFactor());
     }
 
     public function test_코드는_여러_번_틀리면_잠기고_명령으로_해제한다(): void

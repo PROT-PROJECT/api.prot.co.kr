@@ -16,6 +16,8 @@ class TwoFactorController extends ApiController
 {
     private const ALREADY_MESSAGE = '이미 2단계 인증을 사용 중입니다.';
 
+    private const RESTART_MESSAGE = '등록을 처음부터 다시 해 주세요.';
+
     public function show()
     {
         return $this->success(['enabled' => auth('admin')->user()->hasTwoFactor()]);
@@ -53,14 +55,18 @@ class TwoFactorController extends ApiController
 
         $admin = auth('admin')->user();
         if ($admin->hasTwoFactor() || $admin->totp_secret === null) {
-            return $this->failed($admin->hasTwoFactor() ? self::ALREADY_MESSAGE : '등록을 처음부터 다시 해 주세요.');
+            return $this->failed($admin->hasTwoFactor() ? self::ALREADY_MESSAGE : self::RESTART_MESSAGE);
         }
         if (!$admin->consumeTotpCode($request->input('code'))) {
             return $this->failed(Admin::TOTP_LOCKED_MESSAGE);
         }
 
-        Admin::query()->whereKey($admin->id)->where('totp_secret', $admin->getRawOriginal('totp_secret'))
-            ->toBase()->update(['totp_confirmed_at' => now()]);
+        // 그 사이 다시 시작해 비밀키가 바뀌었으면 켜지지 않는다
+        $isEnabled = Admin::query()->whereKey($admin->id)->where('totp_secret', $admin->getRawOriginal('totp_secret'))
+            ->toBase()->update(['totp_confirmed_at' => now()]) === 1;
+        if (!$isEnabled) {
+            return $this->failed(self::RESTART_MESSAGE);
+        }
 
         return $this->success(['enabled' => true]);
     }
