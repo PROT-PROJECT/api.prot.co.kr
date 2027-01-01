@@ -393,6 +393,24 @@ class CenterUsersTest extends BaseTestCase
         $this->assertEquals(0, CenterUser::query()->where('center_id', $this->gangnam->id)->count());
     }
 
+    public function test_명부를_이을_때_등록_정보를_확인한다()
+    {
+        $centerUser = $this->createUnlinkedCenterUser(['name' => '정태우', 'contact' => self::NEW_CONTACT]);
+        $this->updateCenterUser($centerUser, ['contact' => self::CONTACT])->assertStatus(200);
+        $this->assertNotNull($centerUser->fresh()->contact_changed_at);
+
+        $this->actingAs($this->user);
+        $this->selectCenter($this->gangnam)
+            ->assertStatus(403)
+            ->assertJsonPath('message', '헬스장에 등록된 이름과 달라 연결할 수 없어요. 헬스장에 확인해 주세요.');
+        $this->assertNull($centerUser->fresh()->user_id);
+
+        // 띄어쓰기만 다른 이름은 같은 이름이다
+        $centerUser->fresh()->update(['name' => '박 서연']);
+        $this->selectCenter($this->gangnam)->assertStatus(200)->assertJsonPath('data.center_user.id', $centerUser->id);
+        $this->assertEquals($this->user->id, $centerUser->fresh()->user_id);
+    }
+
     private function createUnlinkedCenterUser(array $attributes = []): CenterUser
     {
         return CenterUser::factory()->unlinked()->create(['center_id' => $this->gangnam->id, ...$attributes]);

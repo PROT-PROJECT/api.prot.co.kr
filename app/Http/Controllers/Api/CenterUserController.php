@@ -19,6 +19,8 @@ class CenterUserController extends ApiController
 
     const THIRD_PARTY_AGREEMENT_REQUIRED_MESSAGE = '헬스장에 개인정보를 제공하는 데 동의해주세요.';
 
+    const NAME_MISMATCH_MESSAGE = '헬스장에 등록된 이름과 달라 연결할 수 없어요. 헬스장에 확인해 주세요.';
+
     /** 회원 센터 고르기 (가입의 센터 선택, 헬스장 변경). 명부 행을 잇거나 만들고 지금 센터로 정한다.
      * 처음 연결하는 센터는 그 센터에 개인정보를 제공하는 데 동의해야 하고, 동의한 시각은 명부 행의 linked_at 이다
      */
@@ -104,6 +106,10 @@ class CenterUserController extends ApiController
             && ($centerUser->withdrawn_user_id === null || (int) $centerUser->withdrawn_user_id === $user->id));
 
         if ($unlinkedCenterUser) {
+            if ($unlinkedCenterUser->isNameMismatch($user->name)) {
+                throw new HttpResponseException($this->failed(self::NAME_MISMATCH_MESSAGE));
+            }
+
             $unlinkedCenterUser->update(['user_id' => $user->id, 'withdrawn_user_id' => null, 'linked_at' => now()->toDateTimeString()]);
 
             return $unlinkedCenterUser;

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\InquiryRequest;
 use App\Http\Resources\InquiryResource;
+use App\Models\Admin;
 use App\Models\Inquiry;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -78,6 +79,11 @@ class InquiryController extends ApiController
         // 내용과 답변은 원문을 열람할 수 있는 담당자만 고친다
         if ($contents !== [] && ($rejectedMessage = $inquiry->getOriginalRejectedMessage(auth()->user()))) {
             return $this->failed($rejectedMessage);
+        }
+
+        // 제목도 원문이라 배정된 담당자만 고친다
+        if ($request->safe()->has('title') && $inquiry->assigned_admin_id !== auth()->id()) {
+            return $this->failed(Admin::NOT_ASSIGNED_MESSAGE);
         }
 
         $updatedInquiry = DB::transaction(function () use ($request, $inquiry, $contents) {

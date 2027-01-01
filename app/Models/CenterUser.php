@@ -41,6 +41,14 @@ class CenterUser extends BaseModel
         $this->attributes['contact'] = StringUtils::extractNumber($contact);
     }
 
+    // 연락처를 바꾼 적 있는 명부는 이름이 같은 계정에만 잇는다 (띄어쓰기, 대소문자 무시). 본인이 철회하고 남긴 행은 보지 않는다
+    public function isNameMismatch(string $accountName): bool
+    {
+        $normalize = fn (string $name) => mb_strtolower(preg_replace('/\s/u', '', $name));
+
+        return $this->contact_changed_at !== null && $this->withdrawn_user_id === null && $normalize($this->name) !== $normalize($accountName);
+    }
+
     public function getUserStatus(): string
     {
         if (!$this->hasAlive()) {
