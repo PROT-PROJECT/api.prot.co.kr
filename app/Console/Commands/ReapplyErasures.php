@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Owner;
 use App\Models\Trainer;
 use App\Models\User;
 use App\Services\ErasureLedger;
@@ -23,9 +24,9 @@ class ReapplyErasures extends Command
         if ($this->option('record')) {
             $failedCount = 0;
 
-            foreach ([User::class, Trainer::class] as $accountClass) {
+            foreach ([User::class, Trainer::class, Owner::class] as $accountClass) {
                 $accountClass::onlyTrashed()->whereNotNull('personal_info_erased_at')
-                    ->eachById(function (User|Trainer $account) use (&$failedCount) {
+                    ->eachById(function (User|Trainer|Owner $account) use (&$failedCount) {
                         $failedCount += ErasureLedger::record($account, (string) $account->personal_info_erased_at) ? 0 : 1;
                     });
             }
@@ -62,6 +63,10 @@ class ReapplyErasures extends Command
                 }
                 if ($deletedAt->lt($account->deleted_at)) {
                     $account->forceFill(['deleted_at' => $deletedAt->format('Y-m-d H:i:s')])->saveQuietly();
+                }
+                // 대표는 직접 탈퇴 표시가 있어야 매일 삭제가 다시 고른다 (신고로 남긴 것이 있으면 처리 뒤에 지운다)
+                if ($account instanceof Owner && $account->withdrawn_at === null) {
+                    $account->forceFill(['withdrawn_at' => $deletedAt->format('Y-m-d H:i:s')])->saveQuietly();
                 }
                 $account->erasePersonalInfo();
             } catch (Throwable $exception) {

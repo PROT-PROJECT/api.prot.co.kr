@@ -15,6 +15,7 @@ use App\Models\Center;
 use App\Models\CenterContract;
 use App\Models\CenterSubscription;
 use App\Models\Notice;
+use App\Models\Owner;
 use App\Models\SubscriptionPayment;
 use Carbon\Carbon;
 use Closure;
@@ -87,7 +88,10 @@ class SubscriptionBilling
     {
         $payment = DB::transaction(function () use ($subscriptionId, $agreedTerms) {
             $subscription = $this->lock($subscriptionId);
-            $rejectedMessage = $subscription->getPaymentRejectedMessage($agreedTerms);
+            // 잠금 읽기를 먼저 해야 아래 확인이 최신 값을 본다. 거절 문구는 구독 상태의 것이 먼저다
+            $isOwnerGone = $this->isNotCurrentOwner($subscription, null);
+            $rejectedMessage = $subscription->getPaymentRejectedMessage($agreedTerms)
+                ?? ($isOwnerGone ? CenterSubscription::NOT_MY_CENTER_MESSAGE : null);
 
             if ($rejectedMessage !== null) {
                 return $rejectedMessage;
@@ -126,8 +130,8 @@ class SubscriptionBilling
 
         $rejectedMessage = DB::transaction(function () use ($subscription, $billing, $agreedTerms, $ownerId) {
             $subscription = $this->lock($subscription->id);
-            // 카드 등록창이 떠 있는 사이 센터 대표가 바뀌었으면 이전 대표의 카드를 받지 않는다 (센터를 잠그지는 않으므로 이관이 이 뒤에 끝나는 경우는 이관 쪽이 카드를 비운다)
-            $rejectedMessage = $ownerId !== null && (int) $subscription->center()->value('owner_id') !== $ownerId
+            // 카드 등록창이 떠 있는 사이 센터 대표가 바뀌었거나 탈퇴했으면 그 카드를 받지 않는다
+            $rejectedMessage = $this->isNotCurrentOwner($subscription, $ownerId)
                 ? CenterSubscription::NOT_MY_CENTER_MESSAGE
                 : $subscription->getCardRejectedMessage($agreedTerms);
 
@@ -370,6 +374,15 @@ class SubscriptionBilling
     private function lock(int $subscriptionId): CenterSubscription
     {
         return CenterSubscription::query()->lockForUpdate()->findOrFail($subscriptionId);
+    }
+
+    // 구독 → 지점 → 대표 순서로 잠그고 읽는다 (대표 탈퇴도 같은 순서로 잠근다). 대표가 탈퇴했거나 $ownerId 가 지금 대표가 아니면 true
+    private function isNotCurrentOwner(CenterSubscription $subscription, ?int $ownerId): bool
+    {
+        $currentOwnerId = $subscription->center()->sharedLock()->value('owner_id');
+
+        return ($ownerId !== null && (int) $currentOwnerId !== $ownerId)
+            || Owner::query()->whereKey($currentOwnerId)->sharedLock()->value('id') === null;
     }
 
     // 토스페이먼츠를 부르기 전에 결제를 확인 중으로 남긴다. 구독 행을 잠근 트랜잭션 안에서 부른다

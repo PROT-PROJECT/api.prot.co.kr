@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\CheckInRetention;
+use App\Models\Owner;
 use App\Models\Trainer;
 use App\Models\User;
 use Illuminate\Console\Command;
@@ -10,22 +11,22 @@ use Illuminate\Database\Eloquent\Builder;
 use Throwable;
 
 /*
- * 탈퇴하고 7일(계정 복구 기간)이 지난 회원, 트레이너 계정의 개인정보를 지운다 (사용자 지시 12-14, 정해야할것 16-7). 매일 돈다 (Console\Kernel)
+ * 탈퇴하고 7일(계정 복구 기간)이 지난 회원, 트레이너, 직접 탈퇴한 대표 계정의 개인정보를 지운다 (사용자 지시 12-14, 정해야할것 16-7). 매일 돈다 (Console\Kernel)
  * 회원앱, 트레이너앱의 탈퇴와 관리자의 탈퇴 처리가 모두 대상이다. 지우는 범위는 ErasesPersonalInfo 에 있다
- * 대표 계정은 앱 탈퇴가 없고 센터를 같이 닫을지 정하지 않아 지우지 않는다 (정해야할것 16-11)
+ * 대표는 직접 탈퇴(withdrawn_at)한 계정만 지운다. 관리자가 지운 대표는 지우지 않는다. 센터와 거래 기록은 남긴다
  */
 class EraseWithdrawnAccounts extends Command
 {
     protected $signature = 'accounts:erase-withdrawn';
 
-    protected $description = '탈퇴하고 7일이 지난 회원, 트레이너 계정의 개인정보를 지운다';
+    protected $description = '탈퇴하고 7일이 지난 회원, 트레이너, 대표 계정의 개인정보를 지운다';
 
     public function handle(): int
     {
         $hasFailed = false;
 
-        foreach ([User::class, Trainer::class] as $accountClass) {
-            $accountClass::query()->wherePersonalInfoErasable()->eachById(function (User|Trainer $account) use (&$hasFailed) {
+        foreach ([User::class, Trainer::class, Owner::class] as $accountClass) {
+            $accountClass::query()->wherePersonalInfoErasable()->eachById(function (User|Trainer|Owner $account) use (&$hasFailed) {
                 // 한 계정에서 난 오류로 다른 계정이 밀리지 않게 기록만 하고 넘어간다. 다 지운 시각이 비어 있어 다음 날 다시 지운다
                 try {
                     $account->erasePersonalInfo();

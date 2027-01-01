@@ -2,15 +2,21 @@
 
 namespace App\Models;
 
+use App\Services\ErasureLedger;
+use App\Services\SubscriptionBilling;
 use App\Traits\CreatesWithUniqueCode;
+use App\Traits\ErasesMedia;
 use App\Traits\HasCurrentCenter;
 use App\Traits\HashesPassword;
 use App\Traits\RevokesTokensOnPasswordChange;
 use App\Traits\JoinsByContact;
 use App\Traits\RecordsConsents;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
 use Tymon\JWTAuth\Contracts\JWTSubject;
 
 /*
@@ -21,7 +27,7 @@ use Tymon\JWTAuth\Contracts\JWTSubject;
 class Owner extends Authenticatable implements JWTSubject
 {
     // CreatesWithUniqueCode 는 가입 때 이메일 unique 위반을 고르는 isUniqueViolationOf 에 쓴다
-    use HasFactory, SoftDeletes, CreatesWithUniqueCode, JoinsByContact, HasCurrentCenter, HashesPassword, RevokesTokensOnPasswordChange, RecordsConsents;
+    use HasFactory, SoftDeletes, CreatesWithUniqueCode, JoinsByContact, HasCurrentCenter, HashesPassword, RevokesTokensOnPasswordChange, RecordsConsents, ErasesMedia;
 
     protected $guarded = ["id"];
 
@@ -49,6 +55,68 @@ class Owner extends Authenticatable implements JWTSubject
     public function canUseCenter(Center $center): bool
     {
         return $center->owner_id === $this->id;
+    }
+
+    /*
+     * 직접 탈퇴한 대표 가운데 복구 기간(REJOIN_BLOCKED_DAYS)이 지났고 아직 다 지우지 않은 계정. 회원, 트레이너와 같은 기간이다.
+     * 관리자가 지운 대표(withdrawn_at 없음)는 지우지 않는다
+     */
+    public function scopeWherePersonalInfoErasable(Builder $query): void
+    {
+        $query->onlyTrashed()
+            ->whereNotNull('withdrawn_at')
+            ->where('deleted_at', '<=', now()->subDays(self::REJOIN_BLOCKED_DAYS))
+            ->whereNull('personal_info_erased_at');
+    }
+
+    /*
+     * 개인정보를 지운다. 계정 행은 센터와 거래 기록이 가리켜서 남기고 이름, 연락처, 이메일, 비밀번호를 지운다. 동의 기록과 센터의 기록(명부, 결제, 정산)은 남긴다.
+     * 직접 쓴 메시지와 본사 문의, 등록한 결제 카드를 지운다. 신고를 처리하기 전인 대화의 메시지와 연락처는 처리한 뒤에 지운다 (회원과 같다)
+     */
+    public function erasePersonalInfo(): void
+    {
+        ErasureLedger::record($this);
+
+        ContactVerification::query()
+            ->where('contact', $this->contact)
+            ->where('account_type', $this->getMorphClass())
+            ->where('updated_at', '<', now()->subMinutes(ContactVerification::VERIFIED_TTL_MINUTES))
+            ->delete();
+
+        DB::transaction(function () {
+            CenterSubscription::query()
+                ->whereIn('center_id', Center::withTrashed()->where('owner_id', $this->id)->pluck('id'))
+                ->orderBy('id')->lockForUpdate()->get()
+                ->each(fn (CenterSubscription $subscription) => app(SubscriptionBilling::class)->stopBilling($subscription));
+        });
+
+        foreach (['notifications', 'notification_settings', 'push_tokens', 'client_errors'] as $table) {
+            DB::table($table)->where('account_type', $this->getMorphClass())->where('account_id', $this->id)->delete();
+        }
+        DB::table('owner_support_inquiries')->where('owner_id', $this->id)->delete();
+
+        $written = fn () => Message::query()->where('sender_type', $this->getMorphClass())->where('sender_id', $this->id);
+
+        DB::table('owners')->where('id', $this->id)->update([
+            'name' => User::ERASED_NAME,
+            'email' => null,
+            'password' => '',
+            'updated_at' => now(),
+        ]);
+
+        $written()->whereDoesntHave('conversation.reports', fn (Builder $reports) => $reports->pending())
+            ->eachById(fn (Message $message) => $this->eraseUnreportedMessage($message));
+
+        // 처리 전 신고가 있는 대화의 메시지가 남았으면 연락처도 남긴다. 메시지를 지운 뒤에 봐야 지우는 사이 접수된 신고를 놓치지 않는다
+        if (!$written()->whereHas('conversation.reports', fn (Builder $reports) => $reports->pending())->exists()) {
+            DB::table('owners')->where('id', $this->id)->update(['contact' => null]);
+        }
+
+        throw_if($this->remainingMediaIds, RuntimeException::class, '저장소에서 지우지 못한 파일이 있습니다. media id: ' . implode(', ', $this->remainingMediaIds));
+
+        if (!$written()->exists()) {
+            DB::table('owners')->where('id', $this->id)->update(['contact' => null, 'personal_info_erased_at' => now()]);
+        }
     }
 
     // 가진 지점

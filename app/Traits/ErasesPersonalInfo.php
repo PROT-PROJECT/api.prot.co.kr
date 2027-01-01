@@ -10,10 +10,7 @@ use App\Services\ErasureLedger;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use RuntimeException;
-use Spatie\MediaLibrary\HasMedia;
-use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /*
  * 탈퇴한 계정 (회원 User, 트레이너 Trainer)의 개인정보 삭제 (사용자 지시 12-14, 정해야할것 16-7).
@@ -26,11 +23,10 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  */
 trait ErasesPersonalInfo
 {
+    use ErasesMedia;
+
     // 개인정보를 지운 계정의 이름. 이름 칸은 비울 수 없고 지난 대화, 수업, 결제 화면에 이 이름이 보인다
     public const ERASED_NAME = '알 수 없음';
-
-    // 저장소에서 지우지 못해 남은 파일의 미디어 id (eraseMedia)
-    protected array $remainingMediaIds = [];
 
     // 계정 종류마다 따로 지우는 값 (회원의 문의, 운동 기록, 트레이너의 프로필 등)
     abstract protected function eraseOwnRecords(): void;
@@ -59,6 +55,7 @@ trait ErasesPersonalInfo
             ->where('updated_at', '<', now()->subMinutes(ContactVerification::VERIFIED_TTL_MINUTES))
             ->delete();
 
+        $contact = $this->contact;
         $this->update(['name' => self::ERASED_NAME, 'contact' => $this->isSuspended() || $this->hasPendingReport() ? $this->contact : null]);
         $this->eraseMedia($this);
 
@@ -72,11 +69,12 @@ trait ErasesPersonalInfo
         // 신고를 처리하기 전인 대화의 메시지는 관리자가 확인할 수 있게 두고 처리한 뒤에 지운다
         $this->writtenMessages()
             ->whereDoesntHave('conversation.reports', fn (Builder $reportQuery) => $reportQuery->pending())
-            ->eachById(function (Message $message) {
-                if ($this->eraseMedia($message)) {
-                    $message->delete();
-                }
-            });
+            ->eachById(fn (Message $message) => $this->eraseUnreportedMessage($message));
+
+        // 지우는 사이 신고가 접수됐으면 위에서 지운 연락처를 되돌려 둔다
+        if ($contact !== null && $this->contact === null && $this->hasPendingReport()) {
+            $this->update(['contact' => $contact]);
+        }
 
         // 파일을 지우지 못해도 나머지 개인정보는 위에서 다 지우고, 끝에서 한 번에 알린다
         throw_if($this->remainingMediaIds, RuntimeException::class, '저장소에서 지우지 못한 파일이 있습니다. media id: ' . implode(', ', $this->remainingMediaIds));
@@ -124,29 +122,6 @@ trait ErasesPersonalInfo
         return $this->writtenMessages()
             ->whereHas('conversation.reports', fn (Builder $reportQuery) => $reportQuery->pending()->whereNull($this->getForeignKey()))
             ->exists();
-    }
-
-    /*
-     * 모델에 올린 파일을 저장소에서 지우고 미디어 행을 지운다. 다 지웠으면 true 다. 지우지 못한 파일은 행을 남겨 다음 날 다시 지운다.
-     * 미디어 라이브러리는 행을 먼저 지우고 파일 삭제 실패를 알리지 않는다. 폴더 목록부터 조회해서, 목록 권한이 없는 S3 키로는 파일이 공개 주소에 그대로 남는다.
-     * 그래서 원본과 경량본의 경로를 직접 지우고, 행은 이벤트 없이 지워 미디어 라이브러리가 다시 지우지 않게 한다
-     */
-    protected function eraseMedia(HasMedia $model): bool
-    {
-        $model->media()->get()->each(function (Media $media) {
-            $conversionPaths = collect($media->getMediaConversionNames())->map(fn (string $conversionName) => $media->getPathRelativeToRoot($conversionName))->all();
-            $isDeleted = Storage::disk($media->disk)->delete($media->getPathRelativeToRoot())
-                && Storage::disk($media->conversions_disk ?? $media->disk)->delete($conversionPaths);
-
-            if (!$isDeleted) {
-                $this->remainingMediaIds[] = $media->id;
-                return;
-            }
-
-            $media->deleteQuietly();
-        });
-
-        return $model->media()->doesntExist();
     }
 
     // 직접 쓴 메시지 (글, 사진, 파일). 수업 안내 카드는 서버가 트레이너 이름으로 만든 것이라 회원이 수업일지를 계속 열 수 있게 뺀다
