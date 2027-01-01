@@ -33,7 +33,8 @@ class AdminInquiryPrivacyTest extends TestCase
         $this->assertSame('기구 소음', $inquiry->fresh()->title);
 
         $this->json('patch', $url, [...$base, 'answer' => '확인'])->assertStatus(403);
-        $this->json('patch', $url, $base)->assertStatus(200);
+        $this->json('patch', $url, ['type' => $inquiry->type, 'title' => '다른 제목'])->assertStatus(403);
+        $this->assertSame('기구 소음', $inquiry->fresh()->title);
         $this->assertSame('벨트에서 소음이 나요', $inquiry->fresh()->description);
         $this->assertNull($inquiry->fresh()->answered_at);
 

@@ -287,6 +287,8 @@ class CenterUserController extends ApiController
                 'contact' => $contact,
                 'email' => $request->email,
                 'joined_on' => $request->joined_on ?? $centerUser->joined_on,
+                // 연락처를 바꾼 명부는 이름이 같은 계정에만 잇는다 (CenterUser::isNameMismatch)
+                ...($isContactChanged ? ['contact_changed_at' => now()->toDateTimeString()] : []),
             ]);
 
             $this->register($centerUser, $request, $membershipProduct, $ptProduct, $trainer);
