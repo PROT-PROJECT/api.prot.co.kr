@@ -45,6 +45,10 @@ class CenterTrainerController extends ApiController
             // 트레이너의 근무 센터 추가, 삭제와 줄을 서게 계정 행을 잡고, 잡은 뒤 다시 읽은 소속과 수업, 신청으로 확인하고 다시 읽은 지금 센터로 다시 정한다
             $trainer = $this->lockTrainer($centerTrainer);
             $centerTrainer = CenterTrainer::query()->findOrFail($centerTrainer->id);
+            if ($centerTrainer->status === CenterTrainerStatus::RESIGNED && $request->status !== CenterTrainerStatus::RESIGNED && $centerTrainer->consent_withdrawn_at !== null) {
+                return CenterTrainer::CONSENT_WITHDRAWN_MESSAGE;
+            }
+
             $isResigning = $request->status === CenterTrainerStatus::RESIGNED && $centerTrainer->status !== CenterTrainerStatus::RESIGNED;
 
             // 대표 퇴사 처리와 같이 예정 수업과 대기 신청이 있으면 막는다 (CenterTrainer::getResignRejectedMessage)

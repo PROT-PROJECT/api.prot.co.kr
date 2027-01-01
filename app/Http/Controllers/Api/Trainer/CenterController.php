@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\Trainer;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Resources\TrainerResource;
 use App\Models\Center;
+use App\Models\Trainer;
+use Illuminate\Support\Facades\DB;
 
 class CenterController extends ApiController
 {
@@ -18,11 +20,22 @@ class CenterController extends ApiController
             return $this->failed(Center::UNUSABLE_MESSAGE);
         }
 
-        if (!$trainer->canUseCenter($center)) {
+        // 동의 철회(퇴사)와 겹쳐 떠난 센터가 지금 센터로 다시 저장되지 않게 계정 행을 잡고 확인한다
+        $isSelected = DB::transaction(function () use ($trainer, $center) {
+            Trainer::query()->lockForUpdate()->findOrFail($trainer->id);
+
+            if (!$trainer->canUseCenter($center)) {
+                return false;
+            }
+
+            $trainer->update(['center_id' => $center->id]);
+
+            return true;
+        });
+
+        if (!$isSelected) {
             return $this->failed('근무 중인 헬스장만 선택할 수 있습니다.');
         }
-
-        $trainer->update(['center_id' => $center->id]);
 
         // 화면이 보낸 예전 센터 대신 고른 센터를 돌려줘 앱이 저장된 내 정보를 고른 센터로 바꾼다
         return $this->success(TrainerResource::make($trainer->ignoreRequestedCenter()->load('center')));

@@ -20,6 +20,10 @@ class ConversationReport extends BaseModel
 
     const ALREADY_REPORTED_MESSAGE = '이미 신고한 대화입니다.';
 
+    const WRONG_RANGE_MESSAGE = '신고할 대화 구간을 다시 선택해 주세요.';
+
+    const DETAIL_MAX_LENGTH = 1000;
+
     const NOTHING_TO_HANDLE_MESSAGE = '처리할 신고가 없습니다.';
 
     const APPEAL_ANSWER_REQUIRED_MESSAGE = '이의제기가 있는 신고는 안내 내용을 적어 주세요.';
