@@ -292,6 +292,18 @@ class MembershipPause extends BaseModel
             ->get();
     }
 
+    // 아직 취소될 수 있는 신청. 트랜잭션 전에 읽는다 (안에서 먼저 읽으면 잠금을 기다리기 전의 값을 보게 된다)
+    public static function getOpenBookingIds(int $centerUserId): array
+    {
+        return PtBooking::query()->where('center_user_id', $centerUserId)->whereIn('status', [PtBookingStatus::PENDING, PtBookingStatus::ACCEPTED])->pluck('id')->all();
+    }
+
+    // 승인 트랜잭션에서 명부보다 먼저 잠근다. 수락, 취소, 반려와 같은 순서(신청 → 명부)라 서로 기다리다 한쪽이 취소되지 않는다
+    public static function lockBookings(array $bookingIds): void
+    {
+        PtBooking::query()->whereKey($bookingIds)->orderBy('id')->lockForUpdate()->pluck('id');
+    }
+
     // 이용권 없는 1회권 신청도 함께 취소한다. 앱에서 결제한 신청은 토스 환불이 걸려 있어 두고, 반려·취소·승인 마감 때 환불하며 끝난다
     private static function getPendingBookings(CenterUser $centerUser, string $startedOn, string $endedOn): Collection
     {

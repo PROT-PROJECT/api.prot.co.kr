@@ -75,7 +75,9 @@ class MembershipPauseController extends ApiController
         ]);
 
         // 거절되면 방금 만든 행까지 남기지 않는다
-        $rejectedMessage = DB::transaction(function () use ($pause) {
+        $bookingIds = MembershipPause::getOpenBookingIds($pause->center_user_id);
+        $rejectedMessage = DB::transaction(function () use ($pause, $bookingIds) {
+            MembershipPause::lockBookings($bookingIds);
             CenterUser::query()->whereKey($pause->center_user_id)->lockForUpdate()->first();
             $message = MembershipPause::getRejectedMessage($pause->centerUser, $pause->started_on, $pause->ended_on);
 
@@ -117,7 +119,9 @@ class MembershipPauseController extends ApiController
             return $this->failed(self::NOT_CURRENT_CENTER_MESSAGE);
         }
 
-        $result = DB::transaction(function () use ($membershipPause, $action) {
+        $bookingIds = MembershipPause::getOpenBookingIds($membershipPause->center_user_id);
+        $result = DB::transaction(function () use ($membershipPause, $action, $bookingIds) {
+            MembershipPause::lockBookings($bookingIds);
             $pause = MembershipPause::query()->lockForUpdate()->findOrFail($membershipPause->id);
 
             if ($pause->status !== MembershipPause::PENDING) {
