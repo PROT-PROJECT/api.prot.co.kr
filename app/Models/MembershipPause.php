@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\CenterTrainerStatus;
 use App\Enums\LessonStatus;
 use App\Enums\NotificationType;
+use App\Enums\PaymentStatus;
 use App\Enums\PtBookingStatus;
 use App\Services\Notifier;
 use Carbon\Carbon;
@@ -291,12 +292,13 @@ class MembershipPause extends BaseModel
             ->get();
     }
 
+    // 이용권 없는 1회권 신청도 함께 취소한다. 앱에서 결제한 신청은 토스 환불이 걸려 있어 두고, 반려·취소·승인 마감 때 환불하며 끝난다
     private static function getPendingBookings(CenterUser $centerUser, string $startedOn, string $endedOn): Collection
     {
         return PtBooking::query()
             ->with('trainer')
             ->where('center_user_id', $centerUser->id)
-            ->whereNotNull('pt_ticket_id')
+            ->where(fn ($query) => $query->whereNotNull('pt_ticket_id')->orWhereDoesntHave('payment', fn ($payment) => $payment->where('status', PaymentStatus::PAID)))
             ->where('status', PtBookingStatus::PENDING)
             ->whereBetween('scheduled_started_at', ["{$startedOn} 00:00:00", "{$endedOn} 23:59:59"])
             ->get();
