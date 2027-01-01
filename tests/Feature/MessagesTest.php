@@ -977,6 +977,26 @@ class MessagesTest extends BaseTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
+    public function 퇴사한_지점의_대화는_트레이너_목록에_나오지_않는다()
+    {
+        $other = $this->createCenterUser($this->seolleung->id, '한지원');
+        $seolleungConversation = $this->createConversation($other, $this->kimMinsu, center: $this->seolleung);
+        $this->createMessage($this->conversation, $this->user);
+        $this->createMessage($seolleungConversation, $other->user);
+        $this->kimMinsu->centerTrainers()->where('center_id', $this->gangnam->id)->update(['status' => CenterTrainerStatus::RESIGNED]);
+
+        // 지금 헬스장이 퇴사한 지점이면 목록을 주지 않는다
+        $this->kimMinsu->update(['center_id' => $this->gangnam->id]);
+        $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/conversations')->assertStatus(403)->assertJsonPath('message', '선택한 헬스장이 없습니다.');
+
+        $this->kimMinsu->update(['center_id' => $this->seolleung->id]);
+        $this->actingAs($this->kimMinsu->fresh())->json('get', '/api/trainer/conversations')->assertStatus(200)
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $seolleungConversation->id)
+            ->assertJsonPath('data.0.unread_count', 1);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너가_보낸_메시지는_회원에게_푸시로_간다()
     {
         $pushToken = $this->createPushToken($this->user);

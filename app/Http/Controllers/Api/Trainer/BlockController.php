@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers\Api\Trainer;
 
+use App\Enums\CenterTrainerStatus;
 use App\Enums\ConversationType;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\Trainer\BlockRequest;
 use App\Http\Resources\TrainerBlockResource;
+use App\Models\CenterTrainer;
 use App\Models\Conversation;
 use App\Models\TrainerBlock;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -19,13 +21,14 @@ class BlockController extends ApiController
 {
     const NOT_CONVERSATION_USER_MESSAGE = '대화한 회원만 차단할 수 있습니다.';
 
-    // 차단 목록. 이름은 대화의 명부 이름이다
+    // 차단 목록. 이름은 근무하는 지점 대화의 명부 이름이고, 그런 대화가 없으면 회원 계정 이름이다
     public function index()
     {
         $conversations = Conversation::query()
             ->with('centerUser')
             ->where('type', ConversationType::USER_TRAINER)
             ->where('trainer_id', auth()->id())
+            ->whereIn('center_id', CenterTrainer::query()->where('trainer_id', auth()->id())->where('status', '!=', CenterTrainerStatus::RESIGNED)->select('center_id'))
             ->orderBy('id')
             ->get()
             ->keyBy(fn (Conversation $conversation) => $conversation->centerUser->user_id);
