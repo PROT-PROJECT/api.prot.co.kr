@@ -18,6 +18,7 @@ class TrainerDetailResource extends JsonResource
         return [
             'id' => $this->id,
             'name' => $this->name,
+            'can_message' => $this->whenHas('can_message'),
             'gender' => $this->gender,
             // 대표 사진. 없으면 프론트가 이름 첫 글자 칸으로 그린다
             'img' => $this->img()->useMedia(),

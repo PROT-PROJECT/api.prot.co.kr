@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\TrainerUser;
+use App\Enums\TrainerUserSource;
 use App\Enums\CenterTrainerStatus;
 use App\Enums\ConversationType;
 use App\Models\Center;
@@ -258,6 +260,8 @@ class CurrentCenterTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_화면이_보낸_센터의_트레이너와_대화를_시작한다()
     {
+        TrainerUser::query()->create(['trainer_id' => $this->parkJungho->id, 'center_user_id' => CenterUser::query()->where('user_id', $this->user->id)->where('center_id', $this->gangnam->id)->sole()->id, 'source' => TrainerUserSource::CODE]);
+
         $conversationId = $this->actingAs($this->user)
             ->json('post', '/api/conversations', ['trainer_id' => $this->parkJungho->id], $this->centerHeader($this->gangnam))
             ->assertStatus(200)

@@ -7,6 +7,7 @@ use App\Http\Resources\TrainerDetailResource;
 use App\Models\Availability;
 use App\Models\Center;
 use App\Models\CenterTrainer;
+use App\Models\Conversation;
 use App\Models\Trainer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -80,10 +81,11 @@ class TrainerController extends ApiController
      */
     public function show(Trainer $trainer)
     {
-        $this->getCurrentCenterUserOrFail();
+        $centerUser = $this->getCurrentCenterUserOrFail();
         $center = $this->getTrainerViewingCenterOrFail($trainer);
+        $trainer->loadTrainerDetail($center->id)->setAttribute('can_message', (int) Conversation::canEnter($trainer->id, $centerUser->id));
 
-        return $this->success(TrainerDetailResource::make($trainer->loadTrainerDetail($center->id)));
+        return $this->success(TrainerDetailResource::make($trainer));
     }
 
     /*

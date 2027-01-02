@@ -64,6 +64,10 @@ class ConversationController extends ApiController
             return $this->failed(Conversation::NOT_CENTER_TRAINER_MESSAGE);
         }
 
+        if (!Conversation::canEnter($trainer->id, $centerUser->id)) {
+            return $this->failed(Conversation::UNASSIGNED_TRAINER_MESSAGE);
+        }
+
         $conversation = Conversation::open($centerUser->center, ConversationType::USER_TRAINER, $centerUser, $trainer);
 
         return $this->success(ConversationResource::make($this->findWithHeader($conversation->id)));
@@ -101,6 +105,7 @@ class ConversationController extends ApiController
             ->withBlockId(auth()->id())
             ->findOrFail($conversationId);
 
-        return $conversation->setAttribute('is_trainer_resigned', (int) $conversation->isTrainerResigned());
+        return $conversation->setAttribute('is_trainer_resigned', (int) $conversation->isTrainerResigned())
+            ->setAttribute('is_unassigned', (int) $conversation->isUnassigned());
     }
 }

@@ -23,6 +23,7 @@ class TrainerUserResource extends JsonResource
             'coaching_memo' => $isOngoing ? $this->coaching_memo : null,
             'is_memo_locked' => $isOngoing ? 0 : 1,
             'memo_updated_at' => $this->memo_updated_at,
+            'can_message' => $this->whenHas('can_message'),
             'created_at' => $this->created_at,
             // 트레이너 기준 UserStatus. withUserStatusValues 로 읽은 응답에만 넣는다
             'status' => $this->whenHas('has_completed_lesson', fn () => $this->getUserStatus()),

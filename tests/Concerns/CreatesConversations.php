@@ -4,12 +4,14 @@ namespace Tests\Concerns;
 
 use App\Enums\CenterTrainerStatus;
 use App\Enums\ConversationType;
+use App\Enums\TrainerUserSource;
 use App\Models\Center;
 use App\Models\CenterUser;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\Owner;
 use App\Models\Trainer;
+use App\Models\TrainerUser;
 use App\Models\User;
 use Carbon\Carbon;
 
@@ -45,11 +47,17 @@ trait CreatesConversations
 
         $this->user->update(['name' => '이지훈', 'center_id' => $this->gangnam->id]);
         $this->leeJihoon = CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'user_id' => $this->user->id]);
+        // 김민수는 이지훈의 담당이다 (트레이너 코드 등록)
+        TrainerUser::query()->create(['trainer_id' => $this->kimMinsu->id, 'center_user_id' => $this->leeJihoon->id, 'source' => TrainerUserSource::CODE]);
     }
 
     // 대화 (기본은 강남점 회원과 트레이너 대화)
     protected function createConversation(?CenterUser $centerUser, ?Trainer $trainer, string $type = ConversationType::USER_TRAINER, ?Center $center = null): Conversation
     {
+        if ($type === ConversationType::USER_TRAINER && $centerUser && $trainer) {
+            TrainerUser::query()->firstOrCreate(['trainer_id' => $trainer->id, 'center_user_id' => $centerUser->id], ['source' => TrainerUserSource::CODE]);
+        }
+
         return Conversation::factory()->create([
             'center_id' => ($center ?? $this->gangnam)->id,
             'type' => $type,

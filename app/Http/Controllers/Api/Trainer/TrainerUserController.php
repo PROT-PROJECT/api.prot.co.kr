@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\Trainer\TrainerUserRequest;
 use App\Http\Resources\TrainerUserResource;
 use App\Models\CenterUser;
+use App\Models\Conversation;
 use App\Models\TrainerUser;
 
 /*
@@ -29,6 +30,7 @@ class TrainerUserController extends ApiController
     {
         $trainerUser = $this->getManagedTrainerUserOrFail($centerUser);
         $trainerUser->setRelation('todayLesson', $trainerUser->getTodayLesson());
+        $trainerUser->setAttribute('can_message', (int) Conversation::canEnter(auth()->id(), $centerUser->id));
 
         return $this->success(TrainerUserResource::make($trainerUser));
     }
