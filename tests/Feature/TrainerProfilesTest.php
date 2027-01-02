@@ -420,8 +420,7 @@ class TrainerProfilesTest extends BaseTestCase
     public function 관리자는_공용_수정으로_트레이너_프로필과_자격증을_바꿀_수_없다()
     {
         /*
-         * 프로필, 자격증에는 목록에서 토글할 칸(0, 1)이 없다. 공용 수정은 검사 없이 넣어서
-         * 트레이너를 옮기거나(프로필 두 개, 남의 자격증), 전문분야를 배열이 아닌 글자로, 인증 시각을 1 로 저장한다
+         * 프로필, 자격증에는 목록에서 토글할 칸(0, 1)이 없다. 공용 수정으로는 어떤 칸도 바꾸지 않는다
          */
         $leeJiwon = $this->createTrainer('이지원', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
         $this->actingAs($this->admin, 'admin');

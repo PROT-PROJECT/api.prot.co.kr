@@ -82,7 +82,7 @@ return [
                     'scheme' => env('REVERB_SCHEME', 'https'),
                     'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
                 ],
-                // 웹소켓을 붙일 수 있는 화면 주소 (쉼표로 나눈 호스트. 예: app.dev.prot.co.kr). 없거나 값이 비어 있으면 모두 받는다 (로컬)
+                // 웹소켓을 붙일 수 있는 화면 주소 (쉼표로 나눈 호스트). 없거나 값이 비어 있으면 모두 받는다 (로컬)
                 'allowed_origins' => explode(',', env('REVERB_ALLOWED_ORIGINS') ?: '*'),
                 'ping_interval' => env('REVERB_APP_PING_INTERVAL', 60),
                 'activity_timeout' => env('REVERB_APP_ACTIVITY_TIMEOUT', 30),

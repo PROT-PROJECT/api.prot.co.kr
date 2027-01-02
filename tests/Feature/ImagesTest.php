@@ -75,7 +75,7 @@ class ImagesTest extends BaseTestCase
     public function 이름_가운데에_막힌_확장자_조각이_있는_이미지도_올리고_추측할_수_없는_이름으로_둔다()
     {
         /*
-         * 미디어 디스크가 공개이고 주소가 {media id}/{저장 이름} 이라 저장 이름을 알 수 있으면 id 를 늘려 가며 남의 파일을 받을 수 있다.
+         * 저장 이름은 올린 이름을 쓰지 않는다.
          * 또 Spatie 는 저장 이름의 첫 점 뒤 모든 조각을 막는 확장자(pl, cgi 등)와 견줘 예외를 던져서, 마지막 확장자 검사를 통과한 IMG.cgi.jpg 가 500 이었다
          */
         $url = $this->upload(UploadedFile::fake()->image('IMG.cgi.jpg'))->assertStatus(200)->json();

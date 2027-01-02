@@ -148,7 +148,7 @@ class TrainerUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_숫자로_보낸_트레이너_코드로_등록할_수_없다()
     {
-        // MySQL 은 숫자로 시작하지 않는 코드를 0 과 같다고 봐서 숫자 0 이 남의 트레이너를 잡는다
+        // trainer_code 는 글자만 받는다
         $this->storeTrainerUser(0)->assertStatus(422)->assertJsonValidationErrors('trainer_code');
         $this->storeTrainerUser(12345)->assertStatus(422)->assertJsonValidationErrors('trainer_code');
 

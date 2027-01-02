@@ -209,15 +209,13 @@ class AdminUtilController extends ApiController
             return $this->failed('대상을 찾을 수 없습니다.');
         }
 
-        // 관리자 계정(admins)은 여기서 고치지 않는다 (확인 없이 다른 관리자의 이메일, 비밀번호까지 바뀐다)
+        // 관리자 계정(admins)은 여기서 고치지 않는다
         if ($model instanceof Admin) {
             return $this->failed('관리자 계정은 이 방법으로 수정할 수 없습니다.');
         }
 
         /*
          * 모델과 칸을 가리지 않는 API 라 모델이 정한 목록 토글 칸(BaseModel::ADMIN_TOGGLE_FIELDS)에 0, 1 만 받는다.
-         * 막을 칸을 하나씩 더하는 방식은 계정을 나누며 이름이 바뀐 칸(센터 대표 owner_id, 기기 토큰과 알림의 account_id)이나
-         * 지금 센터(center_id), 비밀번호처럼 빠진 칸이 검사 없이 들어가 남의 센터, 푸시, 계정을 넘겨받을 수 있었다.
          * 표에 없는 칸(guest_id 등)은 Laravel 이 버리므로 보지 않는다
          */
         $toggleFields = $model instanceof BaseModel ? $model::ADMIN_TOGGLE_FIELDS : [];

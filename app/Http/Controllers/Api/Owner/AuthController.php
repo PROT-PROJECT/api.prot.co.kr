@@ -57,7 +57,7 @@ class AuthController extends ApiController
 
         /*
          * 1단계 확인을 믿지 않고 가입 요청에서 사업자를 다시 확인한다.
-         * 이메일은 사업자 확인 뒤에 본다. 앞에 두면 휴대폰 인증만으로 아무 이메일의 가입 여부를 맞춰 볼 수 있다.
+         * 이메일은 사업자 확인 뒤에 본다.
          * owners.email unique 인덱스가 탈퇴 계정까지 잡아 탈퇴 계정 이메일도 막는다
          */
         $findRejectedMessage = fn () => $checker->getRejectedMessage($data['business_number'])

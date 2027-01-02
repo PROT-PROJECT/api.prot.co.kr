@@ -43,7 +43,7 @@ class VerificationsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 연락처_인증번호를_발송하고_확인하면_소비할_수_있다()
     {
-        // 로컬 판정(APP_CLIENT_URL=localhost)이라 고정 코드가 저장되고 실제 발송은 하지 않는다
+        // 로컬 판정(APP_CLIENT_URL=localhost)이라 실제 발송은 하지 않는다
         $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);
 
         $this->assertEquals('123456', ContactVerification::where('contact', '01012345678')->first()->code);
@@ -368,7 +368,7 @@ class VerificationsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 심사용이_아닌_번호는_운영에서_정해둔_인증번호로_인증할_수_없다()
     {
-        // 운영 인증번호는 100000~999999 라서 0 으로 시작하는 심사용 인증번호와 우연히 같아질 수 없다
+        // 심사용 값은 운영에서 무작위로 만드는 값과 겹치지 않게 고른다
         config(['app.client_url' => 'https://app.prot.co.kr', 'app.review_contacts' => ['01000000001'], 'app.review_code' => '013579']);
 
         $this->json('post', '/api/contact-verifications', ['contact' => '01012345678'])->assertStatus(200);

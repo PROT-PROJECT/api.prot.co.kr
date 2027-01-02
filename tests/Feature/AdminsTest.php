@@ -32,7 +32,7 @@ class AdminsTest extends BaseTestCase
         // 대표 팩토리 이메일(safeEmail)과 겹치지 않게 정한 값을 쓴다
         $this->admin->update(['email' => 'admin@test.com']);
 
-        // 로그인 흐름 검증이라 비로그인 상태에서 시작한다 (팩토리 계정의 비밀번호는 1234)
+        // 로그인 흐름 검증이라 비로그인 상태에서 시작한다
         $this->logout();
     }
 
@@ -85,7 +85,7 @@ class AdminsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자_로그인은_관리자_계정만_받는다()
     {
-        // 대표도 이메일과 비밀번호가 있지만 owners 의 계정이라 관리자 로그인(admins)에서 찾지 않는다. 막지 않으면 대표가 관리자 토큰을 받는다
+        // 대표도 이메일과 비밀번호가 있지만 owners 의 계정이라 관리자 로그인(admins)에서 찾지 않는다.
         Owner::factory()->create(['email' => 'owner@test.com']);
 
         $this->adminLogin('owner@test.com', '1234')
@@ -99,7 +99,7 @@ class AdminsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원_토큰으로는_관리자_API를_쓸_수_없다()
     {
-        // 토큰의 id 만 보고 통과시키면 같은 id 의 관리자로 들어가진다
+        // 같은 id 의 관리자가 있어도 이 토큰은 통하지 않아야 한다
         $this->assertEquals($this->user->id, $this->admin->id);
 
         $this->verifyContact($this->user->contact);

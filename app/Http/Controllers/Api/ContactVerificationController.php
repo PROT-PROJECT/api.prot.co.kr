@@ -44,9 +44,8 @@ class ContactVerificationController extends ApiController
             return $this->failed($rejectedMessage);
         }
 
-        // 로컬과 개발서버는 시험 번호(SMS_TEST_CONTACTS)가 아니면 고정 코드(123456)를 쓰고 실제 발송하지 않는다. 개발서버는 테스트 휴대폰에서 바로 인증하려고 고정한다 (사용자 결정 12-01)
-        //   개발서버 주소를 아는 사람은 아무 번호로나 가입, 로그인할 수 있다. 개발서버에는 테스트 데이터만 둔다
-        // 스토어 심사용 번호는 어느 환경이든 .env 에 정한 인증번호를 쓰고 문자를 보내지 않는다 (사용자 결정 12-02)
+        // 로컬과 개발서버는 시험 번호(SMS_TEST_CONTACTS)가 아니면 문자를 실제 발송하지 않는다 (사용자 결정 12-01)
+        // 스토어 심사용 번호 설정은 ContactVerification::reviewCode (사용자 결정 12-02)
         $reviewCode = ContactVerification::reviewCode($contact);
         $code = $reviewCode ?? ($reaches ? (string) random_int(100000, 999999) : '123456');
 
