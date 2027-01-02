@@ -68,8 +68,7 @@ class ContactVerification extends BaseModel
         return static::verifiedQuery($accountClass, $contact)->exists();
     }
 
-    // 스토어 심사용 번호면 그 번호에 쓰는 고정 인증번호, 아니면 null (config app.review_contacts, app.review_code)
-    // 심사자는 문자를 받을 수 없어 운영에서도 이 번호는 문자를 보내지 않고 이 인증번호로 인증한다
+    // 스토어 심사용 번호 설정 (config app.review_contacts, app.review_code). 해당하지 않으면 null
     public static function reviewCode(string $contact): ?string
     {
         $reviewCode = (string) config('app.review_code');

@@ -634,8 +634,7 @@ class OwnerAuthTest extends BaseTestCase
     public function 숫자로_보낸_헬스장_코드는_받지_않는다()
     {
         /*
-         * string 규칙으로 422. MySQL 은 숫자로 시작하지 않는 코드를 모두 0 과 같다고 봐서 막지 않으면 아무 센터나 잡힌다.
-         * 테스트 DB(SQLite)에서는 그 일치가 재현되지 않아 422 응답만 확인한다
+         * string 규칙으로 422. 422 응답만 확인한다
          */
         $this->createOwner();
 
@@ -684,7 +683,6 @@ class OwnerAuthTest extends BaseTestCase
     {
         /*
          * 실패 횟수는 입력한 코드가 아니라 대표 계정으로 센다 (LoginThrottle).
-         * 코드로 세면 지점이 여럿인 대표는 지점마다 5회씩 같은 계정의 비밀번호를 더 시도할 수 있다
          */
         [$owner] = $this->createOwner();
 

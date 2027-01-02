@@ -9,7 +9,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /*
- * 비밀번호 로그인과 시도 제한 (관리자 이메일 로그인, 대표 헬스장 코드 로그인 공통. 마리오부킹 LoginThrottle 을 옮겼다).
+ * 비밀번호 로그인과 시도 제한 (관리자 이메일 로그인, 대표 헬스장 코드 로그인 공통).
  * 같은 로그인 영역(가드)에서 같은 계정, 같은 IP 로 비밀번호를 MAX_ATTEMPTS 번 틀리면
  * 첫 실패부터 DECAY_SECONDS 가 지날 때까지 그 조합의 로그인을 막는다 (비밀번호 무작위 대입 방지). 틀린 시도만 세고 로그인에 성공하면 비운다.
  * 회원, 트레이너는 휴대폰 인증번호로 로그인해 여기를 쓰지 않는다 (인증번호 입력 횟수는 ContactVerification::MAX_ATTEMPTS 로 막는다)
@@ -78,10 +78,9 @@ final class LoginThrottle
 
     /*
      * 횟수는 입력한 글자가 아니라 계정으로 센다. $account 는 입력한 값($input: 이메일, 헬스장 코드)으로 찾은 계정이다.
-     * 로그인이 계정을 찾는 MySQL 비교(utf8mb4_unicode_ci)는 대소문자뿐 아니라 ā, ａ 같은 글자도 같은 글자로 봐서 ādmin@ 으로도 admin@ 계정에 로그인된다.
-     * 입력한 글자로 세면 잠긴 뒤에도 글자만 바꿔 가며 같은 계정의 비밀번호를 계속 시도할 수 있다 (MySQL 에서 재현, SQLite 테스트로는 재현되지 않는다).
+     * DB 비교는 표기가 조금 다른 입력도 같은 계정으로 찾을 수 있어 찾은 계정을 기준으로 한다.
      * 지점이 여럿인 대표도 어느 지점 코드로 틀려도 같은 계정의 실패로 센다.
-     * 없는 계정은 뚫을 계정이 없으니 입력한 값으로 센다. 대표와 관리자는 id 가 겹칠 수 있어 키에 가드를 넣는다
+     * 없는 계정은 입력한 값으로 센다. 대표와 관리자는 id 가 겹칠 수 있어 키에 가드를 넣는다
      */
     public static function key(string $guard, ?Authenticatable $account, string $input, ?string $ip): string
     {

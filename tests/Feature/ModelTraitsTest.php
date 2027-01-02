@@ -174,7 +174,7 @@ class ModelTraitsTest extends BaseTestCase
     public function 미디어는_추측할_수_없는_저장_이름으로_두고_올린_이름을_보여_준다()
     {
         /*
-         * 미디어 디스크가 공개이고 주소가 {media id}/{저장 이름} 이라 저장 이름을 알 수 있으면(카메라, 이미지 편집 Blob 의 blob.png) id 를 늘려 가며 남의 사진을 받을 수 있다.
+         * 저장 이름은 올린 이름을 쓰지 않는다.
          * 또 Spatie 는 저장 이름의 첫 점 뒤 모든 조각을 막는 확장자(pl, cgi 등)와 견줘 예외(500)를 던져서, 마지막 확장자 검사를 통과한 IMG.cgi.jpg 가 저장되지 않았다
          */
         $center = Center::factory()->create();

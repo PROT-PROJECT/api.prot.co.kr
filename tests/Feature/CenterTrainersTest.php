@@ -371,7 +371,7 @@ class CenterTrainersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_코드에_숫자를_보내면_추가할_수_없다()
     {
-        // MySQL 은 숫자로 시작하지 않는 code 를 0 과 같다고 봐서 아무 센터에나 소속될 수 있다. SQLite 에서는 재현되지 않아 규칙만 확인한다
+        // code 는 글자만 받는다. 규칙만 확인한다
         $this->addCenter(['code' => 0])->assertStatus(422)->assertJsonValidationErrors('code');
         $this->addCenter(['code' => 12345])->assertStatus(422)->assertJsonValidationErrors('code');
 
