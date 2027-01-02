@@ -454,7 +454,6 @@ class ConversationsTest extends BaseTestCase
     {
         /*
          * 대화 상대, 보낸 사람, 읽은 시각, 글, 차단은 회원, 트레이너, 대표와 서버가 정한 값이고 관리자는 대화를 읽기만 한다.
-         * 공용 PATCH /api/admin/update 는 모델과 컬럼을 가리지 않아 막지 않으면 남의 대화로 옮기거나 읽음을 지울 수 있다
          */
         $parkJiyoung = $this->createCenterUser($this->gangnam->id, '박지영');
         $conversation = $this->createConversation($this->leeJihoon, $this->kimMinsu);

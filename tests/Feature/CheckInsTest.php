@@ -317,7 +317,7 @@ class CheckInsTest extends BaseTestCase
     {
         $this->createAliveMembership();
 
-        // JSON 숫자 0 은 string 규칙이 막는다 (MySQL 이 숫자로 시작하지 않는 코드를 0 과 같다고 보지 않게)
+        // JSON 숫자 0 은 string 규칙이 막는다
         $this->checkInWithCode(0)->assertStatus(422)->assertJsonValidationErrors('check_in_code');
 
         // 비콘과 QR 은 하나만 보낸다
