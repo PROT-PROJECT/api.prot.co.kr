@@ -18,18 +18,22 @@ return [
             'hash' => false,
         ],
 
+        // 관리자 로그인. 회원과 같은 비밀키로 토큰을 만들지만 토큰에 모델이 적혀 있어(config/jwt.php 의 lock_subject)
+        // 회원 토큰은 이 가드에서, 관리자 토큰은 api 가드에서 통하지 않는다
         'admin' => [
             'driver' => 'jwt',
             'provider' => 'admins',
             'hash' => false,
         ],
 
+        // 트레이너앱 로그인. 관리자와 같이 토큰에 모델이 적혀 있어(lock_subject) 회원 토큰과 서로 통하지 않는다
         'trainer' => [
             'driver' => 'jwt',
             'provider' => 'trainers',
             'hash' => false,
         ],
 
+        // 대표 웹 로그인. 관리자와 같이 토큰에 모델이 적혀 있어(lock_subject) 회원, 트레이너, 관리자 토큰과 서로 통하지 않는다
         'owner' => [
             'driver' => 'jwt',
             'provider' => 'owners',

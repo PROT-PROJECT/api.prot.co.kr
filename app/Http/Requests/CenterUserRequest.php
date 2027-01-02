@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 class CenterUserRequest extends BaseFormRequest
 {
+    // 관리자 명부 목록. 가입일(joined_on) 기간과 목록 헤더 클릭 정렬
     public function index()
     {
         if ($this->isAdmin) {
@@ -21,6 +22,7 @@ class CenterUserRequest extends BaseFormRequest
         return [];
     }
 
+    // 회원이 고른 센터 (가입의 센터 선택, 헬스장 변경). 처음 연결하는 센터는 개인정보 제공 동의(agrees.third_party)가 있어야 하고, 이미 이어진 센터로 바꿀 때는 받지 않아 컨트롤러가 확인한다
     public function store()
     {
         return [

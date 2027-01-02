@@ -61,8 +61,7 @@ return [
 
     'client_url' => env('APP_CLIENT_URL'),
 
-    // 스토어 심사용 휴대폰 번호(쉼표로 여러 개)와 그 번호에만 쓰는 고정 인증번호. 심사자는 문자를 받을 수 없어 이 번호는 문자 없이 이 인증번호로 인증한다
-    // 둘 중 하나라도 비우면 심사용 번호도 다른 번호처럼 인증번호를 만든다 (ContactVerification::reviewCode)
+    // 스토어 심사용 설정 (ContactVerification::reviewCode). 둘 중 하나라도 비우면 쓰지 않는다. 번호는 쉼표로 여러 개
     'review_contacts' => collect(explode(',', (string) env('REVIEW_CONTACTS', '')))
         ->map(fn ($contact) => preg_replace('/\D/', '', $contact))
         ->filter()

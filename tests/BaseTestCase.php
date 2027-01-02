@@ -142,13 +142,13 @@ class BaseTestCase extends TestCase
         return $this;
     }
 
-    // 관리자 로그인 요청 (팩토리 계정의 비밀번호는 1234)
+    // 관리자 로그인 요청
     protected function adminLogin(string $email, string $password)
     {
         return $this->json('post', '/api/admin/login', ['email' => $email, 'password' => $password]);
     }
 
-    // 이메일 로그인 주소($uri)에 틀린 비밀번호로 $times 번 로그인해 실패 횟수를 쌓는다 (마리오부킹 AuthTest 의 failLogins)
+    // 이메일 로그인 주소($uri)에 틀린 비밀번호로 $times 번 로그인해 실패 횟수를 쌓는다
     protected function failLogins(string $uri, string $email, int $times): void
     {
         for ($i = 0; $i < $times; $i++) {

@@ -89,7 +89,7 @@ class SeedersTest extends BaseTestCase
         $this->assertEquals(16, $gangnam->hours()->count());
         $this->assertEquals(2, $gangnam->owner->ownedCenters()->count());
 
-        // 대표는 owners 에 들어가고 헬스장 코드 KS482 와 owner@naver.com 비밀번호로 대표 웹에 로그인한다. 상태 유지를 끄면 1일, 켜면 30일 토큰이다
+        // 대표는 owners 에 들어가고 헬스장 코드와 비밀번호로 대표 웹에 로그인한다. 상태 유지를 끄면 1일, 켜면 30일 토큰이다
         $this->assertInstanceOf(Owner::class, $gangnam->owner);
         $this->assertEquals('owner@naver.com', $gangnam->owner->email);
 

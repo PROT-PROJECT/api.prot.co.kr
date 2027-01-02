@@ -15,6 +15,11 @@ use App\Utils\Constants;
 use Carbon\Carbon;
 use Tests\BaseTestCase;
 
+/*
+ * 04 회원권과 체크인: 회원앱 회원권 정보 (이용 중인 회원권 카드, 잔여 PT 카드).
+ * 11 회원과 트레이너 관리: 관리자 회원권 API (목록, 상세, 기간 수정, 일괄 삭제)
+ * 회원권 정보 화면 값(2025.10.01 ~ 2026.09.30, 112일 남음)이 맞는 2026년 6월 10일을 오늘로 둔다
+ */
 class MembershipsTest extends BaseTestCase
 {
     private Center $gangnam;
@@ -94,6 +99,7 @@ class MembershipsTest extends BaseTestCase
     {
         $this->getCurrentMembership()->assertStatus(200)->assertJsonPath('data', null);
 
+        // 시작 전인 회원권만 있다
         $this->createMembership('2026-06-11', '2026-09-10');
 
         $this->getCurrentMembership()->assertStatus(200)->assertJsonPath('data', null);
@@ -102,11 +108,13 @@ class MembershipsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_환불한_회원권만_있으면_빈_값을_받는다()
     {
+        // 기간 안이지만 환불한 회원권, 끝났고 환불한 회원권만 있다 (정해야할것 04-K)
         $this->createMembership('2025-10-01', '2026-09-30', ['refunded_at' => '2026-06-01 10:00:00']);
         $this->createMembership('2025-01-01', '2025-03-31', ['refunded_at' => '2025-02-01 10:00:00']);
 
         $this->getCurrentMembership()->assertStatus(200)->assertJsonPath('data', null);
 
+        // 환불하지 않은 회원권이 있으면 환불한 회원권보다 먼저 끝났어도 그것이 온다
         $ended = $this->createMembership('2025-12-01', '2026-02-28');
 
         $this->getCurrentMembership()->assertStatus(200)->assertJsonPath('data.id', $ended->id);
@@ -115,6 +123,7 @@ class MembershipsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_다른_센터_회원권을_조회하지_않는다()
     {
+        // 헬스장을 바꾸기 전 역삼점 명부 행의 기간 안인 회원권
         $yeoksamCenterUser = CenterUser::factory()->create(['center_id' => $this->yeoksam->id, 'user_id' => $this->user->id]);
         $this->createMembership('2026-05-01', '2026-07-31', [], $yeoksamCenterUser);
 
@@ -189,6 +198,7 @@ class MembershipsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_PT_이용권이_여럿이면_남은_횟수가_있고_먼저_끝나는_것을_받는다()
     {
+        // 가장 먼저 끝나지만 1회를 모두 썼다
         $exhausted = $this->createPtTicket('2026-05-01', '2026-06-11', ['lesson_count' => 1]);
         Lesson::factory()->for($exhausted)->completed()->create();
 
@@ -250,6 +260,7 @@ class MembershipsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_회원권_정보_API를_쓸_수_없다()
     {
+        // 트레이너 토큰은 회원 경로의 api 가드, 대표 경로의 owner 가드에서 통하지 않아 401 이다
         $this->actingAs(Trainer::factory()->create(['center_id' => $this->gangnam->id]));
 
         $this->getCurrentMembership()->assertStatus(401);
@@ -266,6 +277,7 @@ class MembershipsTest extends BaseTestCase
         $this->actingAs($this->admin, 'admin');
         $idsOf = fn (array $query) => collect($this->json('get', '/api/admin/memberships', $query)->assertStatus(200)->json('data'))->pluck('id')->all();
 
+        // 최신순, 받는 회원과 센터 이름을 같이 준다
         $this->json('get', '/api/admin/memberships')
             ->assertStatus(200)
             ->assertJsonPath('data.0.center.name', '스트롱핏 역삼점')
@@ -275,6 +287,7 @@ class MembershipsTest extends BaseTestCase
 
         $this->assertEquals([$second->id, $first->id], $idsOf(['center_id' => $this->gangnam->id]));
         $this->assertEquals([$other->id], $idsOf(['center_user_id' => $other->center_user_id]));
+        // 종료일 기간
         $this->assertEquals([$other->id, $second->id], $idsOf(['started_at' => '2026-05-01', 'ended_at' => '2026-06-30']));
         $this->assertEquals([$first->id, $other->id, $second->id], $idsOf(['order_by' => 'ended_on', 'order_direction' => 'asc']));
 
@@ -285,6 +298,7 @@ class MembershipsTest extends BaseTestCase
     public function 관리자는_회원권_상세를_조회할_수_있다()
     {
         $membership = $this->createMembership('2025-10-01', '2026-09-30', ['name' => '헬스장 이용권', 'months' => 12, 'price' => 790000]);
+        // 지운 명부 행의 회원권도 받는 회원 이름이 보인다
         $this->centerUser->delete();
 
         $this->actingAs($this->admin, 'admin')
@@ -314,6 +328,7 @@ class MembershipsTest extends BaseTestCase
             ->assertJsonPath('data.started_on', '2026-06-05')
             ->assertJsonPath('data.ended_on', '2026-07-04');
 
+        // 두 날짜만 바꾼다. 이름, 가격은 산 때의 값이다
         $membership->refresh();
         $this->assertEquals(['2026-06-05', '2026-07-04', '정기 1개월', 89000], [$membership->started_on, $membership->ended_on, $membership->name, $membership->price]);
     }
@@ -344,6 +359,7 @@ class MembershipsTest extends BaseTestCase
             ->json('delete', '/api/admin/memberships', ['ids' => [$first->id, $second->id]])
             ->assertStatus(200);
 
+        // soft delete. 결제는 남고 지운 회원권 이름이 보인다
         $this->assertSoftDeleted($first);
         $this->assertSoftDeleted($second);
         $this->assertNotSoftDeleted($kept);

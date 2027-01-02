@@ -12,6 +12,10 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Support\Collection;
 
+/*
+ * 트레이너 가능시간. 센터마다 요일, 시작, 끝, 반복, 예약 단위, 종료일을 둔다.
+ * 회원 시간표, 예약 일정의 시간 칸, 신청의 시간 확인, 06 트레이너 카드의 예약 가능 시간이 이 모델의 빈 시간 계산을 같이 쓴다 (07 빈 시간 계산)
+ */
 class Availability extends BaseModel
 {
     use HasFactory;
@@ -25,6 +29,10 @@ class Availability extends BaseModel
     protected $casts = [
     ];
 
+    /*
+     * 서버가 정하는 첫 날짜. 매주, 격주는 오늘 또는 오늘 뒤 첫 그 요일, 이번 주만은 이번 주(월 ~ 일)의 그 요일이다.
+     * 이번 주만의 그 요일이 이미 지났으면 오늘보다 앞 날짜가 나온다 (등록에서 막는다)
+     */
     public static function getFirstDate(string $day, string $repeatType): Carbon
     {
         if ($repeatType === AvailabilityRepeat::THIS_WEEK) {
@@ -34,6 +42,7 @@ class Availability extends BaseModel
         return self::nextDateOf($day, today());
     }
 
+    // 그 날짜 또는 그 뒤의 첫 그 요일
     private static function nextDateOf(string $day, Carbon $date): Carbon
     {
         $date = $date->copy()->startOfDay();
@@ -78,6 +87,10 @@ class Availability extends BaseModel
         return intdiv(Carbon::parse($this->started_on)->diffInDays($date->copy()->startOfDay()), 7) % 2 === 0;
     }
 
+    /*
+     * 다른 가능시간과 겹치는지 (등록 막기). 같은 요일이고 시간이 겹치며, 두 기간이 겹친 날 가운데 함께 열리는 날이 있다.
+     * 두 가능시간이 열리는 날은 2주마다 되풀이되어 겹친 기간의 처음 2주만 보면 된다 (격주끼리 쉬는 주가 엇갈리면 함께 열리는 날이 없다)
+     */
     public function overlaps(Availability $other): bool
     {
         $isTimeOverlapped = $this->start_time < $other->end_time && $other->start_time < $this->end_time;
@@ -99,6 +112,7 @@ class Availability extends BaseModel
         return false;
     }
 
+    // 시작 시각(자정부터 분)들. start_time 부터 예약 단위 간격이고, 시작 + 수업 시간이 end_time 을 넘지 않는다
     public function getStartMinutes(int $lessonMinutes): array
     {
         $endMinute = self::toMinutes($this->end_time);
@@ -109,6 +123,7 @@ class Availability extends BaseModel
             ->all();
     }
 
+    // 가능시간 길이(분)
     public function getLengthMinutes(): int
     {
         return self::toMinutes($this->end_time) - self::toMinutes($this->start_time);
@@ -196,6 +211,11 @@ class Availability extends BaseModel
         return $date->gte(today()) && $date->lt(today()->addDays(self::BOOKING_DAYS));
     }
 
+    /*
+     * 그 트레이너의 바쁜 시간 [{started_at, ended_at}] 가운데 이 범위와 겹치는 것. 센터와 상관없이 CANCELED 가 아닌 수업과 대기(PENDING) 신청이다.
+     * 대기 중인 신청도 그 시간을 막아 다른 회원이 같은 시간을 신청할 수 없다 (정해야할것 07-4).
+     * $movingBooking 은 시간을 바꾸는 신청이다. 그 신청과 그 신청으로 생긴 수업은 바쁜 시간에서 뺀다
+     */
     public static function getBusyRanges(int $trainerId, Carbon $from, Carbon $to, ?PtBooking $movingBooking = null): Collection
     {
         $from = $from->format('Y-m-d H:i:s');
@@ -245,12 +265,14 @@ class Availability extends BaseModel
             ->all();
     }
 
+    // 기간(started_on ~ ended_on)이 이 날짜 범위와 겹친다
     public function scopeOpenWithin(Builder $query, Carbon $startedOn, Carbon $endedOn): void
     {
         $query->where($query->qualifyColumn('started_on'), '<=', $endedOn->toDateString())
             ->where($query->qualifyColumn('ended_on'), '>=', $startedOn->toDateString());
     }
 
+    // 'HH:MM' 을 자정부터 분으로 ('24:00' 은 1440)
     public static function toMinutes(string $time): int
     {
         [$hour, $minute] = explode(':', $time);

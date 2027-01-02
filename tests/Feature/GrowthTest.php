@@ -17,14 +17,20 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\Schema;
 use Tests\BaseTestCase;
 
+/*
+ * 회원 성장: 출석으로 쌓는 경험치(XP)와 칭호 (Figma 수정본 경험치와 칭호 안내 1030:3255, 출석, 포인트, 칭호 운영안 477:2582, MemberGrowth)
+ * 2026년 5월 20일(수) 22:00 을 지금으로 둔다. 이번 주는 5월 18일(월)부터다
+ */
 class GrowthTest extends BaseTestCase
 {
     private Center $gangnam;
 
     private Center $yeoksam;
 
+    // 로그인한 회원 이지훈의 강남점 명부 행
     private CenterUser $centerUser;
 
+    // 이지훈의 역삼점 명부 행 (헬스장을 바꾸기 전 다니던 센터)
     private CenterUser $yeoksamCenterUser;
 
     protected function setUp(): void
@@ -54,6 +60,7 @@ class GrowthTest extends BaseTestCase
         }
     }
 
+    // 그 주(월요일 날짜)의 월, 화, 수 세 날 (한 주 달성)
     private function weekDates(string $monday, int $count = 3): array
     {
         return collect(range(0, $count - 1))->map(fn (int $day) => Carbon::parse($monday)->addDays($day)->toDateString())->all();
@@ -186,6 +193,7 @@ class GrowthTest extends BaseTestCase
             $this->attendDays($this->weekDates($monday));
         }
 
+        // 12일 × 10 + 2주 20 + 4주 50. 오늘 얻은 XP 는 출석 10 과 4주 보너스 50 이다
         $this->getGrowth()
             ->assertJsonPath('data.attendance_count', 12)
             ->assertJsonPath('data.xp', 190)

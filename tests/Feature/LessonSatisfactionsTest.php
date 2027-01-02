@@ -26,6 +26,10 @@ use Illuminate\Support\Facades\Http;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesLessons;
 
+/*
+ * 06 수업 만족도: 회원앱 수업 만족도 화면(Figma 1:8275)의 조회와 응답, 트레이너앱 회원 만족도(1:8729)의 만족한 회원 수와 "신규 N", 확인.
+ * 트레이너 카드와 프로필의 만족한 회원 수, 만족 회원 많은순은 TrainersTest 가 본다
+ */
 class LessonSatisfactionsTest extends BaseTestCase
 {
     use CreatesLessons;
@@ -37,6 +41,7 @@ class LessonSatisfactionsTest extends BaseTestCase
         $this->setUpLessonPeople();
     }
 
+    // 그 회원(기본 이지훈)의 그 트레이너(기본 김민수) 끝난 수업 (오늘 08:00 시작, 08:58 종료, 11회차)
     private function createCompletedLesson(array $attributes = [], ?CenterUser $centerUser = null, ?Trainer $trainer = null): Lesson
     {
         return $this->createLesson([
@@ -82,6 +87,7 @@ class LessonSatisfactionsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_끝난_수업의_만족도_화면을_조회할_수_있다()
     {
+        // 화면 위 카드 "PT 11회차 · 수업 완료", "김민수 트레이너"와 지금 응답(아직 없음). 김민수는 지금 센터 트레이너라 응답 완료 모달에 [트레이너 프로필 보기]가 있다
         $lesson = $this->createCompletedLesson();
 
         $data = $this->getSatisfaction($lesson)->assertStatus(200)->json('data');
@@ -98,6 +104,7 @@ class LessonSatisfactionsTest extends BaseTestCase
         $pushToken = PushToken::factory()->for($this->kimMinsu, 'account')->create();
         $lesson = $this->createCompletedLesson();
 
+        // 좋아요: 응답과 응답 시각이 남고 수업 트레이너에게 수업 만족도 알림과 푸시가 간다. 누르면 트레이너 회원 만족도 화면이다 (트레이너앱 push 1:10839)
         $this->respond($lesson, LessonSatisfaction::LIKE)->assertStatus(200)->assertJsonPath('data.lesson.satisfaction', LessonSatisfaction::LIKE);
         $this->assertEquals([LessonSatisfaction::LIKE, '2026-05-12 18:50:00'], [$lesson->fresh()->satisfaction, $lesson->fresh()->satisfaction_responded_at]);
 
@@ -109,14 +116,17 @@ class LessonSatisfactionsTest extends BaseTestCase
         );
         $this->assertEquals('/trainer/mypage/satisfaction', $this->getSentMessages()[$pushToken->token]['data']['url']);
 
+        // 같은 응답을 다시 보내면 바뀌는 것이 없고 알림도 다시 가지 않는다
         $this->travel(10)->minutes();
         $this->respond($lesson, LessonSatisfaction::LIKE)->assertStatus(200);
         $this->assertEquals('2026-05-12 18:50:00', $lesson->fresh()->satisfaction_responded_at);
 
+        // 아쉬워요로 바꾸면 응답 시각이 바뀌고 트레이너에게 알리지 않는다
         $this->respond($lesson, LessonSatisfaction::DISLIKE)->assertStatus(200)->assertJsonPath('data.lesson.satisfaction', LessonSatisfaction::DISLIKE);
         $this->assertEquals([LessonSatisfaction::DISLIKE, '2026-05-12 19:00:00'], [$lesson->fresh()->satisfaction, $lesson->fresh()->satisfaction_responded_at]);
         $this->assertEquals(1, Notification::query()->count());
 
+        // 다시 좋아요로 바꾸면 그때는 알린다
         $this->respond($lesson, LessonSatisfaction::LIKE)->assertStatus(200);
         $this->assertEquals(2, Notification::query()->where('type', NotificationType::SATISFACTION_RECEIVED)->count());
         Http::assertSentCount(2);
@@ -169,6 +179,7 @@ class LessonSatisfactionsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_헬스장을_바꾼_뒤에도_예전_센터_수업에_응답할_수_있다()
     {
+        // 예전 대화의 수업 종료 카드가 남아 있어 응답할 수 있다
         $seolleungCenterUser = CenterUser::factory()->create(['center_id' => $this->seolleung->id, 'user_id' => $this->user->id]);
         $lesson = $this->createCompletedLesson([], $seolleungCenterUser);
 
@@ -189,14 +200,17 @@ class LessonSatisfactionsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 지금_센터에서_볼_수_없는_트레이너면_트레이너_프로필_보기를_두지_않는다()
     {
+        // 응답 완료 모달의 [트레이너 프로필 보기]는 트레이너 프로필(GET /api/trainers/{trainer})과 같은 기준으로 둔다
         $lesson = $this->createCompletedLesson([], null, $this->parkJungho);
         $this->getSatisfaction($lesson)->assertStatus(200)->assertJsonPath('data.is_trainer_viewable', 1);
 
+        // 헬스장을 선릉점으로 바꾸면 강남점에만 있는 박정호의 프로필은 볼 수 없다. 응답은 그대로 남긴다
         $this->user->update(['center_id' => $this->seolleung->id]);
         $this->getSatisfaction($lesson)->assertStatus(200)->assertJsonPath('data.is_trainer_viewable', 0);
         $this->respond($lesson, LessonSatisfaction::LIKE)->assertStatus(200)->assertJsonPath('data.is_trainer_viewable', 0);
         $this->assertEquals(LessonSatisfaction::LIKE, $lesson->fresh()->satisfaction);
 
+        // 강남점으로 돌아와도 박정호가 퇴사했으면 볼 수 없다
         $this->user->update(['center_id' => $this->gangnam->id]);
         CenterTrainer::query()->where('center_id', $this->gangnam->id)->where('trainer_id', $this->parkJungho->id)->update(['status' => CenterTrainerStatus::RESIGNED]);
         $this->getSatisfaction($lesson)->assertStatus(200)->assertJsonPath('data.is_trainer_viewable', 0);
@@ -205,6 +219,7 @@ class LessonSatisfactionsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너와_대표_화면의_수업에는_회원별_만족도가_없다()
     {
+        // 트레이너에게는 누가 어떻게 응답했는지 보이지 않는다 (Figma "회원 프로필에는 이 숫자만 표시돼요.")
         $lesson = $this->createCompletedLesson(['satisfaction' => LessonSatisfaction::DISLIKE, 'satisfaction_responded_at' => '2026-05-12 09:00:00']);
 
         $data = $this->actingAs($this->kimMinsu)->json('get', "/api/trainer/lessons/{$lesson->id}")->assertStatus(200)->json('data');
@@ -496,21 +511,25 @@ class LessonSatisfactionsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_만족한_회원_수와_신규_좋아요_수를_조회할_수_있다()
     {
+        // 이지훈은 두 번, 박지영은 한 번 좋아요라 만족한 회원 2명. 아쉬워요와 다른 트레이너 좋아요는 세지 않는다
         $this->createCompletedLesson(['satisfaction' => LessonSatisfaction::LIKE, 'satisfaction_responded_at' => '2026-05-10 09:00:00']);
         $this->createCompletedLesson(['satisfaction' => LessonSatisfaction::LIKE, 'satisfaction_responded_at' => '2026-05-11 09:00:00']);
         $this->createCompletedLesson(['satisfaction' => LessonSatisfaction::LIKE, 'satisfaction_responded_at' => '2026-05-12 09:00:00'], $this->parkJiyoung);
         $this->createCompletedLesson(['satisfaction' => LessonSatisfaction::DISLIKE, 'satisfaction_responded_at' => '2026-05-12 10:00:00'], $this->parkJiyoung);
         $this->createCompletedLesson(['satisfaction' => LessonSatisfaction::LIKE, 'satisfaction_responded_at' => '2026-05-12 10:00:00'], null, $this->parkJungho);
 
+        // 회원 만족도 화면을 연 적이 없으면 지금까지 들어온 좋아요가 모두 신규다
         $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/satisfaction')
             ->assertStatus(200)
             ->assertJsonPath('data.satisfied_user_count', 2)
             ->assertJsonPath('data.new_count', 3);
 
+        // 화면을 열면 신규가 0 이 되고, 그 뒤 들어온 좋아요만 신규로 센다
         $this->json('patch', '/api/trainer/satisfaction/check')->assertStatus(200);
         $this->assertEquals('2026-05-12 18:50:00', $this->kimMinsu->trainerProfile->fresh()->satisfaction_checked_at);
         $this->json('get', '/api/trainer/satisfaction')->assertJsonPath('data.new_count', 0);
 
+        // 박지영이 다른 수업에 다시 좋아요: 만족한 회원은 그대로 2명이고 신규는 1
         $this->travel(5)->minutes();
         $this->respond($this->createCompletedLesson([], $this->parkJiyoung), LessonSatisfaction::LIKE, $this->other)->assertStatus(200);
 
@@ -522,6 +541,7 @@ class LessonSatisfactionsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 끝난_수업이_아니게_된_수업의_좋아요는_만족한_회원_수와_신규에_세지_않는다()
     {
+        // 관리자가 끝난 수업을 취소나 진행 중으로 되돌리면 응답 칸은 남지만 회원은 그 응답을 바꿀 수 없다. 박지영의 두 좋아요는 세지 않는다
         $this->createCompletedLesson(['satisfaction' => LessonSatisfaction::LIKE, 'satisfaction_responded_at' => '2026-05-12 09:00:00']);
         $this->createCompletedLesson(['status' => LessonStatus::CANCELED, 'satisfaction' => LessonSatisfaction::LIKE, 'satisfaction_responded_at' => '2026-05-12 09:10:00'], $this->parkJiyoung);
         $this->createCompletedLesson(['status' => LessonStatus::IN_PROGRESS, 'ended_at' => null, 'satisfaction' => LessonSatisfaction::LIKE, 'satisfaction_responded_at' => '2026-05-12 09:20:00'], $this->parkJiyoung);
@@ -531,6 +551,7 @@ class LessonSatisfactionsTest extends BaseTestCase
             ->assertJsonPath('data.satisfied_user_count', 1)
             ->assertJsonPath('data.new_count', 1);
 
+        // 회원 트레이너 프로필의 만족한 회원 수도 같은 기준이다
         $this->actingAs($this->user)->json('get', "/api/trainers/{$this->kimMinsu->id}")
             ->assertStatus(200)
             ->assertJsonPath('data.satisfied_user_count', 1);

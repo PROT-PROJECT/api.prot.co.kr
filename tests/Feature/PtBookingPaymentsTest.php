@@ -29,6 +29,12 @@ use Illuminate\Support\Facades\Http;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesTrainers;
 
+/*
+ * 회원앱 PT 예약 신청 때의 토스페이먼츠 결제 (사용자 지시 11-30, 정해야할것 00-5, 07-9):
+ * 결제 주문, 결제 승인, 수락 때 결제에 이용권 잇기, 반려와 회원 취소의 전액 환불, 대표 결제 내역 환불, 관리자 신청 삭제, 센터 토스페이먼츠 키 (사용자 결정 12-11).
+ * 운영서버 기준으로 본다 (센터가 등록한 키로 결제). 로컬과 개발서버가 .env 키로 결제하는 것은 따로 본다 (사용자 지시 12-11).
+ * 토스 API 는 Http::fake 로 바꾼다. 2026년 5월 13일(수) 10시를 지금으로 둔다. 김민수 강남점 가능시간은 수 ~ 금 08:00 ~ 12:00 이다
+ */
 class PtBookingPaymentsTest extends BaseTestCase
 {
     use CreatesTrainers;
@@ -63,10 +69,12 @@ class PtBookingPaymentsTest extends BaseTestCase
         $this->gangnam = Center::factory()->create(['owner_id' => $this->owner->id, 'name' => '스트롱핏 강남점']);
         $this->owner->update(['center_id' => $this->gangnam->id]);
 
+        // 강남점은 토스페이먼츠 키를 등록해 결제 상품을 신청 때 결제한다
         $this->gangnamTossKey = CenterTossKey::factory()->create(['center_id' => $this->gangnam->id, 'client_key' => 'live_gck_gangnam', 'secret_key' => 'live_gsk_gangnam']);
 
         $this->kimMinsu = $this->createTrainer('김민수', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
 
+        // 회원 이지훈(로그인한 user)은 강남점을 다닌다
         $this->user->update(['name' => '이지훈', 'center_id' => $this->gangnam->id]);
         $this->leeJihoon = CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'user_id' => $this->user->id, 'name' => '이지훈']);
 
@@ -78,6 +86,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         $this->trial = $this->createProduct(['type' => PtProductType::TRIAL, 'name' => 'PT 무료 체험', 'lesson_count' => 1, 'price' => 0, 'valid_months' => 1]);
     }
 
+    // 김민수 강남점 상품 (1회 60분)
     private function createProduct(array $attributes = []): PtProduct
     {
         return PtProduct::factory()->create([
@@ -122,6 +131,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         ]);
     }
 
+    // 토스 결제 승인이 성공하는 가짜 응답. 할부는 3개월이다
     private function fakeTossConfirmed(): void
     {
         Http::fake(['api.tosspayments.com/v1/payments/confirm' => fn (HttpRequest $request) => Http::response([
@@ -135,6 +145,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         ])]);
     }
 
+    // 결제 주문과 결제 승인으로 만든 이지훈의 1회 PT권 대기 신청
     private function createPaidBooking(): PtBooking
     {
         $orderId = $this->storeOrder()->assertStatus(200)->json('data.order_id');
@@ -143,6 +154,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         return PtBooking::query()->findOrFail($this->confirm($orderId, 60000)->assertStatus(200)->json('data.id'));
     }
 
+    // 승인, 조회, 취소를 주소로 나눠 답하는 가짜 토스. 가짜 응답은 쌓이면 먼저 넣은 것이 쓰여서 한 번만 넣고 각 처리 안에서 바꾼다
     private function fakeToss(callable $confirm, callable $find, callable $cancel): void
     {
         Http::fake(function (HttpRequest $request) use ($confirm, $find, $cancel) {
@@ -154,6 +166,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         });
     }
 
+    // 토스 결제 객체 응답
     private function tossPaymentResponse(string $paymentKey, string $status, string $method = '카드')
     {
         return Http::response(['paymentKey' => $paymentKey, 'status' => $status, 'method' => $method, 'approvedAt' => '2026-05-13T10:00:05+09:00']);
@@ -164,16 +177,19 @@ class PtBookingPaymentsTest extends BaseTestCase
         throw new ConnectionException('timed out');
     }
 
+    // 토스 요청이 이 시크릿 키의 Basic 인증인지 (시크릿 키를 사용자 이름으로, 비밀번호는 비운다)
     private function isAuthorizedWith(HttpRequest $request, string $secretKey): bool
     {
         return $request->hasHeader('Authorization', 'Basic ' . base64_encode("{$secretKey}:"));
     }
 
+    // 대표가 대표 웹 설정에서 지금 센터(강남점)의 토스페이먼츠 키를 등록한다
     private function registerTossKey(string $clientKey, string $secretKey)
     {
         return $this->actingAs($this->owner)->json('patch', '/api/owner/center/toss-key', ['client_key' => $clientKey, 'secret_key' => $secretKey]);
     }
 
+    // 토스 결제 취소가 성공하는 가짜 응답
     private function fakeTossCanceled(): void
     {
         Http::fake(['api.tosspayments.com/v1/payments/*/cancel' => Http::response(['status' => 'CANCELED'])]);
@@ -199,6 +215,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         $data = $this->storeOrder()->assertStatus(200)->json('data');
 
         $this->assertMatchesRegularExpression('/^PT[0-9A-Z]{26}$/', $data['order_id']);
+        // 결제창은 센터 키의 클라이언트 키로 띄운다. 시크릿 키는 내려주지 않는다
         $this->assertEquals(['1회 PT권', 60000, $this->gangnamTossKey->client_key], [$data['order_name'], $data['amount'], $data['client_key']]);
         $this->assertArrayNotHasKey('secret_key', $data);
 
@@ -207,6 +224,7 @@ class PtBookingPaymentsTest extends BaseTestCase
             [$this->gangnam->id, $this->gangnamTossKey->id, $this->leeJihoon->id, $this->kimMinsu->id, $this->singlePt->id, 60000, '2026-05-14', '08:00', ['DIET'], '무릎이 조금 아파요', null, null],
             [$order->center_id, $order->center_toss_key_id, $order->center_user_id, $order->trainer_id, $order->pt_product_id, $order->amount, Carbon::parse($order->date)->toDateString(), $order->start_time, $order->purposes, $order->description, $order->pt_booking_id, $order->confirmed_at]
         );
+        // 결제 주문은 신청을 만들지 않는다
         $this->assertEquals(0, PtBooking::query()->count());
     }
 
@@ -216,6 +234,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         $this->storeOrder(['pt_product_id' => $this->trial->id])->assertStatus(403)->assertJsonPath('message', '결제하지 않고 신청하는 상품입니다.');
         $this->storeOrder(['start_time' => '13:00'])->assertStatus(403)->assertJsonPath('message', PtBooking::NOT_FREE_TIME_MESSAGE);
         $this->storeOrder(['pt_product_id' => $this->createProduct(['is_visible' => 0])->id])->assertStatus(403)->assertJsonPath('message', PtBooking::NOT_BOOKABLE_PRODUCT_MESSAGE);
+        // 주문은 상품만 받는다 (이용권 신청은 결제가 없다)
         $this->storeOrder(['pt_ticket_id' => 1])->assertStatus(422);
 
         $this->assertEquals(0, PtBookingOrder::query()->count());
@@ -229,6 +248,7 @@ class PtBookingPaymentsTest extends BaseTestCase
 
         $data = $this->confirm($orderId, 60000)->assertStatus(200)->json('data');
 
+        // 토스에는 센터 시크릿 키 Basic 인증으로 서버 주문 금액을 보낸다
         Http::assertSent(fn (HttpRequest $request) => $request->url() === 'https://api.tosspayments.com/v1/payments/confirm'
             && $this->isAuthorizedWith($request, 'live_gsk_gangnam')
             && $request['orderId'] === $orderId
@@ -259,6 +279,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         $this->confirm($orderId, 100)->assertStatus(403)->assertJsonPath('message', PtBookingOrder::AMOUNT_MISMATCH_MESSAGE);
         $this->confirm($orderId, 60000, $this->other)->assertStatus(403)->assertJsonPath('message', PtBookingOrder::NOT_FOUND_MESSAGE);
         $this->confirm('PT_NOT_EXISTS', 60000)->assertStatus(403)->assertJsonPath('message', PtBookingOrder::NOT_FOUND_MESSAGE);
+        // 주문번호는 글자로만 받는다 (숫자 0 이 다른 주문과 같다고 비교되지 않게)
         $this->actingAs($this->user)->json('post', '/api/pt-bookings/orders/confirm', ['payment_key' => 'tgen', 'order_id' => 0, 'amount' => 60000])->assertStatus(422);
 
         Http::assertNothingSent();
@@ -302,6 +323,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         $this->confirm($priceChangedOrderId, 60000)->assertStatus(403)->assertJsonPath('message', PtBookingOrder::PRICE_CHANGED_MESSAGE);
         $this->singlePt->update(['price' => 60000]);
 
+        // 주문한 사이 다른 회원이 같은 시각을 신청했다
         $closedOrderId = $this->storeOrder()->json('data.order_id');
         PtBooking::factory()->startingAt(Carbon::parse('2026-05-14 08:00:00'))->create([
             'center_user_id' => CenterUser::factory()->create(['center_id' => $this->gangnam->id])->id,
@@ -310,6 +332,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         ]);
         $this->confirm($closedOrderId, 60000)->assertStatus(403)->assertJsonPath('message', PtBooking::NOT_FREE_TIME_MESSAGE);
 
+        // 승인하지 않아 돈이 빠져나가지 않는다
         Http::assertNothingSent();
         $this->assertEquals(0, Payment::query()->count());
     }
@@ -399,6 +422,7 @@ class PtBookingPaymentsTest extends BaseTestCase
 
         $this->actingAs($this->user)->json('patch', "/api/pt-bookings/{$ptBooking->id}/cancel")->assertStatus(200);
 
+        // 이용권이 생겨 제때 취소한 횟수는 이용권에 돌아오고, 환불은 대표가 결제 내역에서 한다
         Http::assertNotSent(fn (HttpRequest $request) => str_ends_with($request->url(), '/cancel'));
         $this->assertEquals(PaymentStatus::PAID, Payment::query()->sole()->status);
     }
@@ -477,6 +501,7 @@ class PtBookingPaymentsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자는_반려로_환불된_결제_신청을_지울_수_있다()
     {
+        // 결제 주문이 신청을 가리켜도 지운다 (주문의 신청 칸만 비운다)
         $ptBooking = $this->createPaidBooking();
         $this->fakeTossCanceled();
         $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/pt-bookings/{$ptBooking->id}/reject")->assertStatus(200);
@@ -485,6 +510,7 @@ class PtBookingPaymentsTest extends BaseTestCase
 
         $this->assertDatabaseMissing('pt_bookings', ['id' => $ptBooking->id]);
         $this->assertNull(PtBookingOrder::query()->sole()->pt_booking_id);
+        // payments.pt_booking_id 는 있던 표에 더한 외래 키라 SQLite 테스트 DB 에는 걸리지 않는다 (MySQL 은 nullOnDelete 로 비운다)
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -501,6 +527,7 @@ class PtBookingPaymentsTest extends BaseTestCase
     public function 결제한_신청은_수락할_때_결제한_때의_상품_값으로_이용권을_만든다()
     {
         $ptBooking = $this->createPaidBooking();
+        // 결제한 뒤 수락 전에 트레이너가 상품을 PT 10회로 고쳤다
         $this->singlePt->update(['name' => 'PT 10회', 'lesson_count' => 10, 'lesson_minutes' => 50, 'price' => 500000, 'valid_months' => 3]);
 
         $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/pt-bookings/{$ptBooking->id}/accept")->assertStatus(200);
@@ -516,6 +543,7 @@ class PtBookingPaymentsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 같은_주문의_승인을_다시_부르면_만든_신청을_돌려준다()
     {
+        // 첫 승인 응답을 받지 못한 화면이 같은 값으로 다시 부른다
         $orderId = $this->storeOrder()->json('data.order_id');
         $this->fakeTossConfirmed();
         $ptBookingId = $this->confirm($orderId, 60000)->assertStatus(200)->json('data.id');
@@ -529,6 +557,7 @@ class PtBookingPaymentsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 승인_요청이_연결_오류면_결제를_조회해_승인된_결제로_신청을_만든다()
     {
+        // 토스는 승인했지만 응답을 받지 못했다
         $orderId = $this->storeOrder()->json('data.order_id');
         $this->fakeToss(
             fn () => $this->throwConnectionError(),
@@ -556,6 +585,7 @@ class PtBookingPaymentsTest extends BaseTestCase
 
             $this->confirm($orderId, 60000)->assertStatus(403)->assertJsonPath('message', PtBookingOrder::NOT_APPROVED_MESSAGE);
 
+            // 돈이 오가지 않아 취소하지 않는다. 끝낸 주문은 다시 승인하지 않는다
             Http::assertNotSent(fn (HttpRequest $request) => str_ends_with($request->url(), '/cancel'));
             $this->assertNotNull(PtBookingOrder::query()->where('order_id', $orderId)->sole()->closed_at);
             $this->confirm($orderId, 60000)->assertStatus(403)->assertJsonPath('message', PtBookingOrder::CLOSED_MESSAGE);
@@ -598,16 +628,20 @@ class PtBookingPaymentsTest extends BaseTestCase
 
         $this->confirm($orderId, 60000)->assertStatus(403)->assertJsonPath('message', PtBookingOrder::UNKNOWN_RESULT_MESSAGE);
 
+        // 승인 요청 전에 남긴 결제 키로 어느 결제인지 찾을 수 있다
         $order = PtBookingOrder::query()->sole();
         $this->assertEquals(["tgen_{$orderId}", null, null], [$order->toss_payment_key, $order->confirmed_at, $order->closed_at]);
 
+        // 막 고친 주문은 승인 중일 수 있어 보지 않는다
         $isTossDown = false;
         $this->artisan('payments:close-unconfirmed-orders')->assertSuccessful();
         $this->assertNull($order->refresh()->closed_at);
 
+        // 10분 뒤 토스에 물어 승인된 결제를 취소한다
         $this->travel(PtBookingOrder::UNCONFIRMED_GRACE_MINUTES)->minutes();
         $this->artisan('payments:close-unconfirmed-orders')->assertSuccessful();
 
+        // 주문을 결제한 센터 키로 묻고 취소한다
         Http::assertSent(fn (HttpRequest $request) => $request->url() === "https://api.tosspayments.com/v1/payments/tgen_{$orderId}/cancel"
             && $request['cancelReason'] === Payment::BOOKING_NOT_SAVED_REFUND_REASON
             && $this->isAuthorizedWith($request, 'live_gsk_gangnam'));
@@ -628,9 +662,11 @@ class PtBookingPaymentsTest extends BaseTestCase
             fn () => Http::response(['status' => 'CANCELED']),
         );
 
+        // 승인한 주문은 보지 않는다
         $confirmedOrderId = $this->storeOrder()->json('data.order_id');
         $this->confirm($confirmedOrderId, 60000)->assertStatus(200);
 
+        // 결과를 모르는 주문: 승인 전(READY), 그만둔 결제(ABORTED), 가상계좌 입금 대기(승인된 결제라 취소한다)
         $createUnknownOrder = function (string $status, string $startTime) use (&$statuses) {
             $order = PtBookingOrder::query()->where('order_id', $this->storeOrder(['start_time' => $startTime])->json('data.order_id'))->sole();
             $order->update(['toss_payment_key' => "tgen_{$order->order_id}"]);
@@ -652,6 +688,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         Http::assertNotSent(fn (HttpRequest $request) => $request->url() === "https://api.tosspayments.com/v1/payments/{$abortedOrder->toss_payment_key}/cancel");
         $this->assertNull(PtBookingOrder::query()->where('order_id', $confirmedOrderId)->sole()->closed_at);
 
+        // 승인 전 결제는 한 시간이 지나면 끝낸다 (토스가 만료한다)
         $this->travel(PtBookingOrder::WAITING_EXPIRE_MINUTES)->minutes();
         $this->artisan('payments:close-unconfirmed-orders')->assertSuccessful();
         $this->assertNotNull($readyOrder->refresh()->closed_at);
@@ -678,6 +715,7 @@ class PtBookingPaymentsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 승인을_기다리는_사이_시간이_마감되면_토스_결제를_취소한다()
     {
+        // 승인을 기다리는 사이 다른 회원이 같은 시각을 신청했다
         $orderId = $this->storeOrder()->json('data.order_id');
         Http::fake([
             'api.tosspayments.com/v1/payments/confirm' => function (HttpRequest $request) {
@@ -707,6 +745,7 @@ class PtBookingPaymentsTest extends BaseTestCase
 
         $this->confirm($failingOrderId, 60000)->assertStatus(403)->assertJsonPath('message', '결제를 저장하지 못해 결제를 취소했습니다. 다시 예약해주세요.');
         Http::assertSent(fn (HttpRequest $request) => $request->url() === "https://api.tosspayments.com/v1/payments/tgen_{$failingOrderId}/cancel");
+        // 신청과 주문 승인 표시도 롤백되고 결제 키는 주문에 남는다
         $this->assertEquals([0, 0], [PtBooking::query()->count(), Payment::query()->count()]);
         $this->assertEquals("tgen_{$failingOrderId}", PtBookingOrder::query()->sole()->toss_payment_key);
         $this->assertNull(PtBookingOrder::query()->where('order_id', $failingOrderId)->sole()->confirmed_at);
@@ -715,6 +754,7 @@ class PtBookingPaymentsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 완료되지_않았거나_받지_않는_수단의_결제는_취소하고_신청을_만들지_않는다()
     {
+        // 가짜 응답은 쌓이면 먼저 넣은 것이 쓰여서 한 번만 넣고 경우마다 응답 값을 바꾼다
         $case = null;
         Http::fake([
             'api.tosspayments.com/v1/payments/confirm' => function (HttpRequest $request) use (&$case) {
@@ -768,11 +808,13 @@ class PtBookingPaymentsTest extends BaseTestCase
     {
         $getOptions = fn () => $this->actingAs($this->user)->json('get', "/api/trainers/{$this->kimMinsu->id}/booking-options")->assertStatus(200)->json('data');
 
+        // 키를 등록한 센터는 결제 상품에 결제창을 띄운다. 무료 체험은 결제하지 않는다
         $this->assertEquals([1, 0], [$getOptions()['products'][0]['requires_payment'], $getOptions()['trial_products'][0]['requires_payment']]);
 
         $this->actingAs($this->owner)->json('delete', '/api/owner/center/toss-key')->assertStatus(200);
         $this->assertEquals([0, 0], [$getOptions()['products'][0]['requires_payment'], $getOptions()['trial_products'][0]['requires_payment']]);
 
+        // 결제 주문은 받지 않고 예약 신청으로 결제 없이 대기 신청이 생긴다. 값은 센터에서 받는다
         $this->storeOrder()->assertStatus(403)->assertJsonPath('message', '결제하지 않고 신청하는 상품입니다.');
         $this->actingAs($this->user)->json('post', '/api/pt-bookings', [
             'trainer_id' => $this->kimMinsu->id,
@@ -791,6 +833,7 @@ class PtBookingPaymentsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 결제하는_사이_대표가_키를_해제해도_주문의_키로_승인한다()
     {
+        // 결제창은 주문의 클라이언트 키로 떴다
         $orderId = $this->storeOrder()->assertStatus(200)->json('data.order_id');
         $this->actingAs($this->owner)->json('delete', '/api/owner/center/toss-key')->assertStatus(200);
         $this->fakeTossConfirmed();
@@ -813,12 +856,14 @@ class PtBookingPaymentsTest extends BaseTestCase
         Http::assertSent(fn (HttpRequest $request) => str_ends_with($request->url(), '/cancel') && $this->isAuthorizedWith($request, 'live_gsk_gangnam'));
         $this->assertEquals(PaymentStatus::REFUNDED, Payment::query()->sole()->status);
 
+        // 새 결제 주문은 바꾼 키로 결제창을 띄운다
         $this->assertEquals('live_gck_newshop', $this->storeOrder(['start_time' => '09:00'])->assertStatus(200)->json('data.client_key'));
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 같은_상점의_시크릿_키를_다시_등록하면_전에_받은_결제도_새_시크릿_키로_환불한다()
     {
+        // 토스는 시크릿 키를 재발급하면 7일 뒤 예전 시크릿 키를 만료한다
         $ptBooking = $this->createPaidBooking();
         $this->registerTossKey($this->gangnamTossKey->client_key, 'live_gsk_reissued')->assertStatus(200);
         $this->fakeTossCanceled();
@@ -832,6 +877,7 @@ class PtBookingPaymentsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 센터_키_기능_전에_만든_주문의_결제는_env_시크릿_키로_환불한다()
     {
+        // 운영서버에서 센터 키 기능(12-11) 전에 만든 주문은 키가 없고 .env 의 TOSS_SECRET_KEY 로 결제했다
         $ptBooking = $this->createPaidBooking();
         PtBookingOrder::query()->update(['center_toss_key_id' => null]);
         config(['services.toss.secret_key' => 'test_gsk_legacy']);
@@ -847,12 +893,15 @@ class PtBookingPaymentsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 로컬과_개발서버는_센터_키와_상관없이_env_키로_결제한다()
     {
+        // 대표가 등록한 키(라이브 키)로 결제하면 실제로 결제되어, 로컬과 개발서버는 .env 의 토스 문서 테스트 키로 결제한다 (사용자 지시 12-11)
         config(['app.client_url' => self::DEV_CLIENT_URL, 'services.toss.secret_key' => 'test_gsk_env']);
 
+        // 주문에 센터 키를 남기지 않고 클라이언트 키도 내려주지 않는다. 회원앱은 .env 의 NEXT_PUBLIC_TOSS_CLIENT_KEY 로 결제창을 띄운다
         $orderData = $this->storeOrder()->assertStatus(200)->json('data');
         $this->assertNull($orderData['client_key']);
         $this->assertNull(PtBookingOrder::query()->sole()->center_toss_key_id);
 
+        // 승인과 회원 취소의 환불은 .env 의 시크릿 키로 한다. 가짜 응답을 다시 넣으면 보낸 요청 기록이 비어서 단계마다 본다
         $this->fakeTossConfirmed();
         $ptBookingId = $this->confirm($orderData['order_id'], 60000)->assertStatus(200)->json('data.id');
         Http::assertSentCount(1);
@@ -864,6 +913,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         Http::assertSent(fn (HttpRequest $request) => str_ends_with($request->url(), '/cancel') && $this->isAuthorizedWith($request, 'test_gsk_env'));
         $this->assertEquals(PaymentStatus::REFUNDED, Payment::query()->sole()->status);
 
+        // 키를 등록하지 않은 센터도 결제 상품은 결제한다
         $this->actingAs($this->owner)->json('delete', '/api/owner/center/toss-key')->assertStatus(200);
         $this->assertEquals(1, $this->actingAs($this->user)->json('get', "/api/trainers/{$this->kimMinsu->id}/booking-options")->assertStatus(200)->json('data.products.0.requires_payment'));
         $this->storeOrder(['start_time' => '09:00'])->assertStatus(200)->assertJsonPath('data.client_key', null);
@@ -874,6 +924,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         Http::fake(['api.tosspayments.com/v1/payments/tgen_*' => Http::response(['status' => 'DONE', 'method' => '카드', 'card' => ['approveNo' => '00012345'], 'transfer' => null, 'cashReceipt' => null, 'receipt' => $receipt, ...$tossPayment])]);
     }
 
+    // 대표가 하나 있는 결제의 영수증 주소를 받는다
     private function getReceipt(?Owner $owner = null)
     {
         return $this->actingAs($owner ?? $this->owner)->json('get', '/api/owner/payments/' . Payment::query()->sole()->id . '/receipt');
@@ -886,6 +937,7 @@ class PtBookingPaymentsTest extends BaseTestCase
         $payment = Payment::query()->sole();
         $this->fakeTossReceipt(['url' => 'https://dashboard.tosspayments.com/receipt/redirection?transactionId=tx1']);
 
+        // 결제 내역 표가 영수증 출력을 보여줄 결제인지 안다
         $this->actingAs($this->owner)->json('get', '/api/owner/payments')->assertStatus(200)->assertJsonPath('data.0.is_toss_payment', 1);
 
         $this->getReceipt()
@@ -929,6 +981,7 @@ class PtBookingPaymentsTest extends BaseTestCase
     {
         $this->createPaidBooking();
 
+        // 가짜 응답은 쌓이면 먼저 넣은 것이 쓰여서 차례로 답하게 한 번에 넣는다
         Http::fake(['api.tosspayments.com/v1/payments/tgen_*' => Http::sequence()
             ->push(['status' => 'DONE', 'method' => '간편결제', 'receipt' => null])
             ->push(['code' => 'UNAUTHORIZED_KEY', 'message' => '인증되지 않은 시크릿 키 혹은 클라이언트 키 입니다.'], 401)
@@ -936,9 +989,11 @@ class PtBookingPaymentsTest extends BaseTestCase
 
         $this->getReceipt()->assertStatus(403)->assertJsonPath('message', '토스페이먼츠에 발급된 영수증이 없습니다.');
         $this->getReceipt()->assertStatus(403)->assertJsonPath('message', '인증되지 않은 시크릿 키 혹은 클라이언트 키 입니다.');
+        // 토스 문구가 없는 실패에 이미 끝난 결제를 처리하지 못했다고 하지 않는다
         $this->getReceipt()->assertStatus(403)->assertJsonPath('message', '토스페이먼츠에서 결제 정보를 조회하지 못했습니다. 잠시 뒤 다시 시도해주세요.');
     }
 
+    // 토스 영수증 주소는 인증 화면이 먼저 나와서, 대표가 거기에 넣을 값을 같이 내려준다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 카드_결제의_영수증은_승인번호를_같이_내려준다()
     {
@@ -970,6 +1025,7 @@ class PtBookingPaymentsTest extends BaseTestCase
             ->assertJsonPath('data.cash_receipt_number', 'G12345678');
     }
 
+    // 간편결제 머니로 결제하면 카드 정보가 없고, 인증 화면이 결제기관(간편결제사)을 묻는다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 간편결제의_영수증은_간편결제사를_같이_내려준다()
     {

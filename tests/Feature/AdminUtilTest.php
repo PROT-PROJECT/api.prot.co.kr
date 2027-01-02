@@ -18,8 +18,6 @@ use Tests\Models\OrderedItem;
  * 관리자 목록 부품(AdminIndex)이 모델과 무관하게 쓰는 공용 엔드포인트.
  * 순서 위/아래(PATCH /admin/sequence)와 목록의 체크박스 토글이 쓰는 필드 직접 수정(PATCH /admin/update).
  * 필드 직접 수정은 모델과 컬럼을 가리지 않으므로 모델이 정한 목록 토글 칸(ADMIN_TOGGLE_FIELDS)에 0, 1 만 받고 관리자 계정은 고치지 않는다.
- * 관리자 토큰이 새면 이 API 하나로 비밀번호, 소유 계정, 센터 대표, 기기 토큰을 바꿔 다른 계정을 넘겨받을 수 있다
- * (마리오부킹에서 먼저 막은 것을 옮겼고, 막을 칸을 나열하던 것을 받을 칸을 정하는 방식으로 바꿨다)
  */
 class AdminUtilTest extends BaseTestCase
 {
@@ -208,7 +206,7 @@ class AdminUtilTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 기기_토큰과_알림을_다른_계정으로_옮길_수_없다()
     {
-        // 옮기면 남의 푸시와 알림이 그 계정으로 간다 (push_tokens, notifications 의 account_type, account_id)
+        // 계정을 가리키는 칸은 바뀌지 않아야 한다 (push_tokens, notifications 의 account_type, account_id)
         $trainer = Trainer::factory()->create();
         $pushToken = PushToken::factory()->for($this->user, 'account')->create();
         $notification = Notification::factory()->for($this->user, 'account')->create();

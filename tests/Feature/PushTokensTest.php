@@ -62,7 +62,7 @@ class PushTokensTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_글자가_아닌_토큰을_보낼_수_없다()
     {
-        // 숫자 0 이 통과하면 MySQL 이 숫자로 시작하지 않는 모든 토큰을 0 과 같다고 봐서 지우기에서 남의 토큰이 잡힌다
+        // token 은 글자만 받는다
         foreach ([0, ['token']] as $token) {
             $this->json('post', '/api/push-tokens', ['token' => $token])->assertStatus(422)->assertJsonValidationErrors('token');
             $this->json('delete', '/api/push-tokens', ['token' => $token])->assertStatus(422)->assertJsonValidationErrors('token');
