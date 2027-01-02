@@ -15,6 +15,9 @@ use Carbon\Carbon;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesTrainers;
 
+/*
+ * 06 트레이너 프로필과 리뷰의 리뷰: 회원 리뷰 전체보기와 프로필 최근 리뷰, 트레이너 리뷰 관리(요약, 분류 탭, 답글, 나만 보기), 관리자 리뷰.
+ */
 class ReviewsTest extends BaseTestCase
 {
     use CreatesTrainers;
@@ -27,6 +30,7 @@ class ReviewsTest extends BaseTestCase
 
     private Trainer $leeJiwon;
 
+    // 로그인한 회원 이지훈의 강남점 명부 행
     private CenterUser $leeJihoon;
 
     private CenterUser $leeDoyoon;
@@ -69,6 +73,7 @@ class ReviewsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_트레이너의_리뷰_목록을_조회할_수_있다()
     {
+        // 김민수가 받은 리뷰 셋 (선릉점 리뷰 포함, 최근 것부터). 이지원 리뷰는 나오지 않는다
         $oldReview = $this->createReview($this->kimMinsu, $this->leeJihoon, ['created_at' => '2026-05-01 12:00:00']);
         $seolleungCenterUser = $this->createCenterUser($this->seolleung->id, '정태우');
         $seolleungReview = $this->createReview($this->kimMinsu, $seolleungCenterUser, ['created_at' => '2026-05-05 12:00:00']);
@@ -79,8 +84,10 @@ class ReviewsTest extends BaseTestCase
         $this->assertEquals([$recentReview->id, $seolleungReview->id, $oldReview->id], collect($response->json('data'))->pluck('id')->all());
         $this->assertEquals($seolleungReview->center_id, $this->seolleung->id);
 
+        // 프로필 최근 리뷰는 2개
         $this->getUserReviews($this->kimMinsu, ['per_page' => 2])->assertStatus(200)->assertJsonCount(2, 'data')->assertJsonPath('meta.total', 3);
 
+        // 회원 경로에는 답글과 나만 보기 값이 같이 나간다 (리뷰 카드는 답글을 그리지 않는다)
         $this->assertArrayHasKey('reply', $response->json('data.0'));
     }
 
@@ -102,6 +109,7 @@ class ReviewsTest extends BaseTestCase
 
         $this->getUserReviews($jungDoyun)->assertStatus(403)->assertJsonPath('message', '이 헬스장의 트레이너가 아닙니다.');
 
+        // 휴직 트레이너도 이어지지 않았으면 볼 수 없다 (트레이너 프로필 조회와 같은 조건)
         $noSumin = $this->createTrainer('노수민', [$this->gangnam->id => CenterTrainerStatus::ON_LEAVE]);
         $this->getUserReviews($noSumin)->assertStatus(403)->assertJsonPath('message', '이 헬스장의 트레이너가 아닙니다.');
     }
@@ -110,10 +118,12 @@ class ReviewsTest extends BaseTestCase
     public function 데이터에서_가린_작성자_이름을_조회할_수_있다()
     {
         $this->createReview($this->kimMinsu, $this->leeDoyoon, ['created_at' => '2026-05-10 12:00:00']);
+        // 탈퇴하고 명부에서도 지워진 회원의 리뷰
         $withdrawn = $this->createCenterUser($this->gangnam->id, '박민지');
         $this->createReview($this->kimMinsu, $withdrawn, ['created_at' => '2026-05-09 12:00:00']);
         $withdrawn->user->delete();
         $withdrawn->delete();
+        // 한 글자 이름
         $this->createReview($this->kimMinsu, $this->createCenterUser($this->gangnam->id, '현'), ['created_at' => '2026-05-08 12:00:00']);
 
         $names = collect($this->getUserReviews($this->kimMinsu)->assertStatus(200)->json('data'))->pluck('author_name')->all();
@@ -181,6 +191,7 @@ class ReviewsTest extends BaseTestCase
     {
         $mine = $this->createReview($this->kimMinsu, $this->leeJihoon, ['created_at' => '2026-05-10 12:00:00']);
         $this->createReview($this->kimMinsu, $this->leeDoyoon, ['created_at' => '2026-05-09 12:00:00']);
+        // 다른 센터 명부 행으로 쓴 리뷰도 내 계정이 쓴 리뷰다
         $seolleungMine = CenterUser::factory()->create(['center_id' => $this->seolleung->id, 'user_id' => $this->user->id]);
         $this->createReview($this->kimMinsu, $seolleungMine, ['created_at' => '2026-05-08 12:00:00']);
 
@@ -188,6 +199,7 @@ class ReviewsTest extends BaseTestCase
         $this->assertEquals([$mine->id, 1], [$rows[0]['id'], $rows[0]['is_mine']]);
         $this->assertEquals([0, 1], [$rows[1]['is_mine'], $rows[2]['is_mine']]);
 
+        // 트레이너 경로에는 나가지 않는다
         $this->assertArrayNotHasKey('is_mine', $this->getTrainerReviews()->assertStatus(200)->json('data.0'));
     }
 
@@ -208,6 +220,7 @@ class ReviewsTest extends BaseTestCase
     {
         $review = $this->createReview($this->kimMinsu, $this->leeJihoon);
         $other = $this->createReview($this->kimMinsu, $this->leeDoyoon);
+        // 다른 회원이 신고한 기록도 같이 지워진다
         ReviewReport::query()->create(['review_id' => $review->id, 'user_id' => $this->parkJiyoung->user_id]);
         ReviewReport::query()->create(['review_id' => $other->id, 'user_id' => $this->parkJiyoung->user_id]);
 
@@ -228,10 +241,12 @@ class ReviewsTest extends BaseTestCase
         $this->actingAs($this->user)->json('post', "/api/reviews/{$review->id}/reports")->assertStatus(200);
         $this->assertEquals([[$review->id, $this->user->id]], ReviewReport::query()->get()->map(fn (ReviewReport $report) => [$report->review_id, $report->user_id])->all());
 
+        // 같은 리뷰는 한 번만 신고한다
         $this->json('post', "/api/reviews/{$review->id}/reports")
             ->assertStatus(403)
             ->assertJsonPath('message', ReviewReport::ALREADY_REPORTED_MESSAGE);
 
+        // 다른 회원은 따로 신고한다
         $this->actingAs($this->parkJiyoung->user)->json('post', "/api/reviews/{$review->id}/reports")->assertStatus(200);
         $this->assertEquals(2, $review->reports()->count());
     }
@@ -255,6 +270,7 @@ class ReviewsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자는_신고된_리뷰를_거르고_신고_수를_볼_수_있다()
     {
+        // 신고 수 정렬이 만든 순서(작성일, 만든 순서와 반대)를 보려고 신고 없는 리뷰를 먼저, 최근에 만든다
         $clean = $this->createReview($this->kimMinsu, $this->parkJiyoung, ['created_at' => '2026-05-10 12:00:00']);
         $reported = $this->createReview($this->kimMinsu, $this->leeDoyoon, ['created_at' => '2026-05-09 12:00:00']);
         ReviewReport::query()->create(['review_id' => $reported->id, 'user_id' => $this->user->id]);
@@ -275,6 +291,7 @@ class ReviewsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자_신고_수는_트레이너_신고도_같이_센다()
     {
+        // 트레이너 신고는 회원 신고와 같은 표에 쌓여 신고 수, 신고 거르기에 같이 들어간다 (사용자 지시 12-02)
         $clean = $this->createReview($this->kimMinsu, $this->parkJiyoung);
         $trainerReported = $this->createReview($this->kimMinsu, $this->leeDoyoon);
         $bothReported = $this->createReview($this->kimMinsu, $this->leeJihoon);
@@ -291,6 +308,7 @@ class ReviewsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_받은_리뷰_목록을_조회할_수_있다()
     {
+        // 모든 센터 리뷰와 나만 보기도 나온다. 다른 트레이너 리뷰는 나오지 않는다
         $private = $this->createReview($this->kimMinsu, $this->parkJiyoung, ['is_private' => 1, 'created_at' => '2026-04-27 12:00:00']);
         $seolleungReview = $this->createReview($this->kimMinsu, $this->createCenterUser($this->seolleung->id, '정태우'), ['created_at' => '2026-05-01 12:00:00']);
         $recent = $this->createReview($this->kimMinsu, $this->leeJihoon, ['created_at' => '2026-05-10 12:00:00']);
@@ -299,8 +317,10 @@ class ReviewsTest extends BaseTestCase
         $response = $this->getTrainerReviews()->assertStatus(200)->assertJsonPath('meta.total', 3);
         $this->assertEquals([$recent->id, $seolleungReview->id, $private->id], collect($response->json('data'))->pluck('id')->all());
 
+        // 내 프로필 최근 리뷰는 per_page 2 이고 meta.total 이 "리뷰 N개" 다
         $this->getTrainerReviews(['per_page' => 2])->assertStatus(200)->assertJsonCount(2, 'data')->assertJsonPath('meta.total', 3);
 
+        // 지금 센터가 없어도 받은 리뷰를 본다
         $this->kimMinsu->update(['center_id' => null]);
         $this->getTrainerReviews()->assertStatus(200)->assertJsonPath('meta.total', 3);
     }
@@ -314,6 +334,7 @@ class ReviewsTest extends BaseTestCase
 
         $idsOf = fn (string $tab) => collect($this->getTrainerReviews(['tab' => $tab])->assertStatus(200)->json('data'))->pluck('id')->sort()->values()->all();
 
+        // 나만 보기 리뷰도 답글이 없으면 답글 대기다
         $this->assertEquals([$waiting->id, $private->id], $idsOf('waiting'));
         $this->assertEquals([$replied->id], $idsOf('replied'));
         $this->assertEquals([$private->id], $idsOf('private'));
@@ -324,10 +345,12 @@ class ReviewsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_트레이너_리뷰_관리_API를_쓸_수_없다()
     {
+        // 회원, 대표 토큰은 trainer 가드에서 통하지 않아 401 이다 (TrainerMiddleware)
         $this->actingAs($this->user)->json('get', '/api/trainer/reviews')
             ->assertStatus(401)
             ->assertJsonPath('message', Constants::UNAUTHORIZED_MESSAGE);
 
+        // 트레이너 리뷰 신고도 같다. 회원은 회원 경로(POST /api/reviews/{review}/reports)로 신고한다
         $review = $this->createReview($this->kimMinsu, $this->leeDoyoon);
         $this->actingAs($this->user)->json('post', "/api/trainer/reviews/{$review->id}/reports")->assertStatus(401);
         $this->assertEquals(0, ReviewReport::query()->count());
@@ -336,21 +359,25 @@ class ReviewsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_받은_리뷰를_신고할_수_있다()
     {
+        // 트레이너앱 리뷰 카드 점 세 개 메뉴의 신고하기 (사용자 지시 12-02 Apple 1.2 심사 대응). 나만 보기 리뷰도 트레이너에게 보여서 신고한다
         $review = $this->createReview($this->kimMinsu, $this->leeDoyoon);
         $private = $this->createReview($this->kimMinsu, $this->parkJiyoung, ['is_private' => 1]);
 
         $this->actingAs($this->kimMinsu)->json('post', "/api/trainer/reviews/{$review->id}/reports")->assertStatus(200);
         $this->json('post', "/api/trainer/reviews/{$private->id}/reports")->assertStatus(200);
 
+        // 신고한 사람 칸은 트레이너만 채운다
         $this->assertEquals(
             [[$review->id, null, $this->kimMinsu->id], [$private->id, null, $this->kimMinsu->id]],
             ReviewReport::query()->orderBy('id')->get()->map(fn (ReviewReport $report) => [$report->review_id, $report->user_id, $report->trainer_id])->all(),
         );
 
+        // 같은 리뷰는 한 번만 신고한다
         $this->json('post', "/api/trainer/reviews/{$review->id}/reports")
             ->assertStatus(403)
             ->assertJsonPath('message', ReviewReport::ALREADY_REPORTED_MESSAGE);
 
+        // 트레이너가 신고한 리뷰도 회원은 따로 신고한다 (unique 가 서로의 행을 막지 않는다)
         $this->actingAs($this->user)->json('post', "/api/reviews/{$review->id}/reports")->assertStatus(200);
         $this->assertEquals(2, $review->reports()->count());
     }
@@ -370,6 +397,7 @@ class ReviewsTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너가_신고한_리뷰를_지워도_신고_기록은_남는다()
     {
+        // 신고는 리뷰 외래 키 cascade 로 같이 지워진다 (review_reports 의 user_id 를 비울 수 있게 바꾼 뒤에도 그대로인지 본다)
         $review = $this->createReview($this->kimMinsu, $this->leeDoyoon);
         ReviewReport::query()->create(['review_id' => $review->id, 'trainer_id' => $this->kimMinsu->id]);
 
@@ -406,6 +434,7 @@ class ReviewsTest extends BaseTestCase
         $this->assertEquals([13, 1, 12, 2, 92], [$summary['total'], $summary['waiting_count'], $summary['replied_count'], $summary['private_count'], $summary['reply_rate']]);
         $this->assertArrayNotHasKey('tag_counts', $summary);
 
+        // 받은 후기가 없으면 답글률 0
         $newTrainer = $this->createTrainer('박정호', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
         $this->assertEquals([0, 0], [$this->getSummary($newTrainer)['total'], $this->getSummary($newTrainer)['reply_rate']]);
     }
@@ -425,6 +454,7 @@ class ReviewsTest extends BaseTestCase
         $after = $this->getSummary();
         $this->assertEquals([$before['waiting_count'] - 1, $before['replied_count'] + 1], [$after['waiting_count'], $after['replied_count']]);
 
+        // 500자까지다
         $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/reviews/{$review->id}/reply", ['reply' => str_repeat('가', 501)])->assertStatus(422)->assertJsonValidationErrors('reply');
         $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/reviews/{$review->id}/reply", ['reply' => ''])->assertStatus(422)->assertJsonValidationErrors('reply');
     }
@@ -463,6 +493,7 @@ class ReviewsTest extends BaseTestCase
             ->assertJsonPath('data.reply', null)
             ->assertJsonPath('data.replied_at', null);
 
+        // 답글 대기 탭에 다시 나온다
         $this->assertEquals([$review->id], collect($this->getTrainerReviews(['tab' => 'waiting'])->json('data'))->pluck('id')->all());
     }
 
@@ -498,8 +529,10 @@ class ReviewsTest extends BaseTestCase
             ->assertStatus(200)
             ->assertJsonPath('data.is_private', 1);
 
+        // 회원 리뷰 목록에서 빠진다
         $this->getUserReviews($this->kimMinsu)->assertStatus(200)->assertJsonPath('meta.total', 1);
 
+        // 0 으로 바꾸면 다시 들어간다
         $this->actingAs($this->kimMinsu)->json('patch', "/api/trainer/reviews/{$review->id}/private", ['is_private' => 0])->assertStatus(200)->assertJsonPath('data.is_private', 0);
         $this->getUserReviews($this->kimMinsu)->assertStatus(200)->assertJsonPath('meta.total', 2);
 
@@ -582,9 +615,11 @@ class ReviewsTest extends BaseTestCase
         $this->assertEquals([$privateReview->id], $idsOf(['trainer_id' => $this->leeJiwon->id]));
         $this->assertEquals([$privateReview->id], $idsOf(['is_private' => 1]));
         $this->assertEquals([$gangnamReview->id], $idsOf(['word' => '스쿼트']));
+        // 끝 날짜는 그날 23:59:59 까지다
         $this->assertEquals([$gangnamReview->id, $privateReview->id], $idsOf(['started_at' => '2026-05-01', 'ended_at' => '2026-05-10']));
         $this->assertEquals([$seolleungReview->id, $privateReview->id, $gangnamReview->id], $idsOf(['order_by' => 'created_at', 'order_direction' => 'asc']));
 
+        // 관리자에게는 이름 그대로와 트레이너가 나간다
         $row = $this->json('get', '/api/admin/reviews')->json('data.0');
         $this->assertEquals(['이*훈', '김민수'], [$row['author_name'], $row['trainer']['name']]);
 
@@ -620,6 +655,7 @@ class ReviewsTest extends BaseTestCase
             $review->content, $review->reply, $review->replied_at, $review->is_private, $review->center_user_id,
         ]);
 
+        // 답글을 비우면 답글 대기로 돌아간다
         $this->json('patch', "/api/admin/reviews/{$review->id}", ['content' => '관리자가 고친 글', 'reply' => null, 'is_private' => 0])->assertStatus(200);
         $this->assertEquals([null, null, 0], [$review->fresh()->reply, $review->fresh()->replied_at, $review->fresh()->is_private]);
 
@@ -668,6 +704,7 @@ class ReviewsTest extends BaseTestCase
             $review->center_user_id, $review->trainer_id, $review->reply, $review->created_at->format('Y-m-d H:i:s'), $review->is_private,
         ]);
 
+        // 목록의 나만 보기 토글은 받는다
         $this->json('patch', '/api/admin/update', ['model_url' => "/api/admin/reviews/{$review->id}", 'is_private' => 1])->assertStatus(200);
         $this->assertEquals(1, $review->fresh()->is_private);
     }

@@ -15,6 +15,7 @@ class ReviewRequest extends BaseFormRequest
                 'is_private' => ['nullable', 'boolean'],
                 'is_reported' => ['nullable', 'boolean'],
                 'word' => ['nullable', 'string', 'max:500'],
+                // 쓴 날(created_at) 기준. 끝 날짜는 그날 23:59:59 까지다
                 'started_at' => ['nullable', 'date'],
                 'ended_at' => ['nullable', 'date', 'after_or_equal:started_at'],
                 'order_by' => ['nullable', 'in:id,report_count,created_at'],

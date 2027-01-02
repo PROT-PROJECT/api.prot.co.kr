@@ -48,9 +48,12 @@ return [
         '*.log',
         '**/*.log',
 
+        // You can include paths to other log types as well, such as apache, nginx, and more.
+        // This key => value pair can be used to rename and group multiple paths into one folder in the UI.
         '/var/log/httpd/*' => 'Apache',
         '/var/log/nginx/*' => 'Nginx',
 
+        // MacOS Apple Silicon logs
         '/opt/homebrew/var/log/nginx/*',
         '/opt/homebrew/var/log/httpd/*',
         '/opt/homebrew/var/log/php-fpm.log',
@@ -60,6 +63,7 @@ return [
     ],
 
     'exclude_files' => [
+        // 'my_secret.log'
     ],
 
     'hide_unknown_files' => true,
@@ -83,18 +87,25 @@ return [
     'defaults' => [
         'use_local_storage' => true,
 
+        // Method to sort the folders. Other options: `Alphabetical`, `ModifiedTime`
         'folder_sorting_method' => SortingMethod::ModifiedTime,
 
+        // Order to sort the folders. Other options: `Ascending`, `Descending`
         'folder_sorting_order' => SortingOrder::Descending,
 
+        // Method for sorting log-files into directories. Other options: `Alphabetical`, `ModifiedTime`
         'file_sorting_method' => SortingMethod::ModifiedTime,
 
+        // Order to sort the logs. Other options: `Ascending`, `Descending`
         'log_sorting_order' => SortingOrder::Descending,
 
+        // Number of results per page. Must be one of the above `per_page_options` values
         'per_page' => 25,
 
+        // Color scheme for the Log Viewer. Other options: `System`, `Light`, `Dark`
         'theme' => Theme::System,
 
+        // Whether to enable `Shorter Stack Traces` option by default
         'shorter_stack_traces' => false,
 
     ],

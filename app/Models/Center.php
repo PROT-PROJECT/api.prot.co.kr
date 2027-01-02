@@ -130,16 +130,24 @@ class Center extends BaseModel implements HasMedia
         return !$this->processing_agreement_required || $this->processing_agreed_at !== null;
     }
 
+    // 이용요금을 결제하지 않아 쓸 수 없는 센터 (isUsable). 회원과 트레이너가 이 센터를 고르거나 문의, 메시지, 예약 변경을 할 때
     const UNUSABLE_MESSAGE = '지금 이용할 수 없는 헬스장입니다.';
 
+    // 화면이 보고 있는 센터 id 를 싣는 요청 헤더. 회원, 트레이너, 대표 API 는 이 센터로 일한다 (00 공통 규칙 지금 센터, HasCurrentCenter)
     const REQUEST_HEADER = 'X-Center-Id';
 
+    // 하버사인 식의 지구 반지름(km)
     const EARTH_RADIUS_KM = 6371;
 
+    // 요청 위치에서 이 센터까지 거리(km). 응답에만 쓰는 값이라 컬럼이 아닌 속성으로 두고 컨트롤러가 distanceFrom 으로 채운다
     public ?float $distance = null;
 
+    // 체크인 QR 코드 값의 길이. 찍은 사진을 보고 다른 값을 맞히지 못하게 길게 둔다
     const CHECK_IN_CODE_LENGTH = 32;
 
+    // 센터를 만들면 운영 시간과 상담 시간을 처음 값으로 같이 만든다. 시간 줄이 없는 센터가 생기지 않게 가입, 시더, 팩토리 모두 여기를 거친다
+    // 체크인 QR 코드도 만들 때 정한다 (비콘이 없는 센터의 QR 체크인, 사용자 지시 11-30, 12-11)
+    // 이용요금 구독 행도 같이 만든다 (센터마다 한 행, 고객 답 12-14)
     protected static function booted(): void
     {
         static::creating(function (Center $center) {
@@ -172,22 +180,27 @@ class Center extends BaseModel implements HasMedia
         return $this;
     }
 
+    // 겹치지 않는 헬스장 가입 코드. 지운 센터의 코드도 다시 주지 않는다
     public static function generateCode(): string
     {
         // 헬스장 코드와 초대 코드는 서로 겹치지 않는다 (트레이너가 넣은 값이 한 센터만 가리키게)
         return StringUtils::uniqueCode(fn (string $code) => static::withTrashed()->where(fn ($query) => $query->where('code', $code)->orWhere('trainer_invite_code', $code))->exists());
     }
 
+    // 체크인 QR 코드 값. 센터 체크인 QR 이 담는 주소(/check-in?check_in_code=)에 들어가서 주소에 그대로 쓸 수 있는 영문, 숫자로 만든다
+    // 32자 무작위 값이라 겹칠 일이 거의 없고, 겹치면 unique 인덱스가 막는다
     public static function generateCheckInCode(): string
     {
         return Str::random(static::CHECK_IN_CODE_LENGTH);
     }
 
+    // 센터를 만든다. 헬스장 가입 코드는 여기서 정한다 (동시 가입이 같은 코드를 골라도 새 코드로 다시 만든다)
     public static function createWithCode(array $attributes): static
     {
         return static::createWithUniqueCode('code', fn () => static::generateCode(), $attributes);
     }
 
+    // OPERATION, CONSULTATION 마다 CenterHour::DEFAULT_HOURS 8줄
     public function createDefaultHours(): void
     {
         $rows = collect(CenterHourType::getValues())
@@ -196,6 +209,10 @@ class Center extends BaseModel implements HasMedia
         $this->hours()->createMany($rows->all());
     }
 
+    /*
+     * 요청 위치에서 가까운 순. 좌표가 없는 센터는 뒤로 보내고, 같으면 이름순이다.
+     * (위도 차)^2 + (경도 차 x cos(요청 위도))^2 로 견주고 cos 는 PHP 에서 구해 넣는다. SQL 에 삼각함수를 쓰지 않아 테스트 DB(SQLite)에서도 돈다
+     */
     public function scopeNearest(Builder $query, float $latitude, float $longitude): void
     {
         $latitudeColumn = $query->qualifyColumn('latitude');
@@ -211,6 +228,7 @@ class Center extends BaseModel implements HasMedia
             ->orderBy($query->qualifyColumn('id'));
     }
 
+    // 요청 위치에서 이 센터까지 거리(km, 소수 첫째 자리). 위치나 센터 좌표가 없으면 null
     public function distanceFrom(?float $latitude, ?float $longitude): ?float
     {
         if ($latitude === null || $longitude === null || $this->latitude === null || $this->longitude === null) {
@@ -231,21 +249,28 @@ class Center extends BaseModel implements HasMedia
         $this->attributes['contact'] = StringUtils::extractNumber($contact);
     }
 
+    /*
+     * 회원, 트레이너, 대표가 지금 이 센터를 쓸 수 있는지. 프로티에 내는 이용요금을 결제한 기간이거나 결제 없이 이용하는 센터다 (CenterSubscription::isUsable).
+     * 회원과 트레이너는 쓸 수 없는 센터를 지금 센터로 두지 못하고(canUseCenter), 대표는 요금 결제만 할 수 있다 (UsableCenterMiddleware)
+     */
     public function isUsable(): bool
     {
         return $this->subscription->isUsable();
     }
 
+    // 지금 쓸 수 있는 센터 (isUsable 과 같은 기준)
     public function scopeWhereUsable(Builder $query): void
     {
         $query->whereHas('subscription', fn (Builder $subscriptionQuery) => $subscriptionQuery->whereUsable());
     }
 
+    // 프로티에 내는 이용요금의 구독 (센터마다 한 행)
     public function subscription()
     {
         return $this->hasOne(CenterSubscription::class);
     }
 
+    // 센터를 가진 대표
     public function owner()
     {
         return $this->belongsTo(Owner::class)->withTrashed();
@@ -266,6 +291,10 @@ class Center extends BaseModel implements HasMedia
         return $this->hasMany(CenterHour::class)->where('type', CenterHourType::CONSULTATION);
     }
 
+    /*
+     * 오늘 운영 시간 줄. 오늘이 공휴일이면 HOLIDAY 줄, 아니면 오늘 요일 줄이다 (00 공통 규칙 공휴일).
+     * with 로 실으면 공휴일 확인이 목록 전체에 한 번만 돈다
+     */
     public function todayOperationHour()
     {
         return $this->hasOne(CenterHour::class)
@@ -305,11 +334,16 @@ class Center extends BaseModel implements HasMedia
         return $this->hasMany(PtProduct::class);
     }
 
+    // 센터 보유 기구. 운동 라이브러리에서 이 센터가 가진 운동이고 트레이너앱 운동추가에 보인다 (center_exercises, 정해야할것 09-A)
     public function exercises()
     {
         return $this->belongsToMany(Exercise::class, 'center_exercises', 'center_id', 'exercise_id')->withTimestamps();
     }
 
+    /*
+     * 보유 기구에 운동을 더한다 (트레이너 기구 라이브러리에서 가져오기, 대표 보유 기구 탭). 이미 있는 운동은 그대로 둔다.
+     * 같은 운동을 두 트레이너가 같이 가져와도 오류 없이 한 행만 남게 겹치는 행은 넣지 않는다 (center_id, exercise_id 유니크). 지운 운동인지는 부르는 쪽이 먼저 본다
+     */
     public function addExercises(Collection $exerciseIds): void
     {
         $now = now();
@@ -324,6 +358,7 @@ class Center extends BaseModel implements HasMedia
         );
     }
 
+    // 대표가 등록한 토스페이먼츠 키 (지우지 않은 행 하나). 운영서버는 없으면 회원앱에서 결제를 받지 않는다 (receivesAppPayment, CenterTossKey)
     public function tossKey()
     {
         return $this->hasOne(CenterTossKey::class);
@@ -334,6 +369,7 @@ class Center extends BaseModel implements HasMedia
         return $this->hasMany(CheckIn::class);
     }
 
+    // 이 센터에서 연 트레이너 가능시간 (07)
     public function availabilities()
     {
         return $this->hasMany(Availability::class);
@@ -344,26 +380,35 @@ class Center extends BaseModel implements HasMedia
         return $this->hasMany(PtBooking::class);
     }
 
+    // 이 센터에 들어온 상담 신청 (05)
     public function consultations()
     {
         return $this->hasMany(Consultation::class);
     }
 
+    // 이 센터에서 연 대화 (12). 대표 쪽 대화는 이 센터의 대표가 쓴다
     public function conversations()
     {
         return $this->hasMany(Conversation::class);
     }
 
+    // 이 센터의 공지, 이벤트 (13)
     public function notices()
     {
         return $this->hasMany(Notice::class);
     }
 
+    // 이 센터가 받은 회원 문의 (14)
     public function inquiries()
     {
         return $this->hasMany(Inquiry::class);
     }
 
+    /*
+     * 회원앱에서 값을 받는 PT 상품을 토스페이먼츠로 결제받는지 (PtProduct::requiresAppPayment).
+     * 운영서버는 대표가 토스페이먼츠 키를 등록한 센터만 받고, 키가 없는 센터는 결제 없이 신청받아 값은 센터에서 받는다 (사용자 결정 12-11).
+     * 로컬과 개발서버는 센터 키와 상관없이 모든 센터가 .env 의 토스 테스트 키로 받는다 (사용자 지시 12-11)
+     */
     public function receivesAppPayment(): bool
     {
         return !Environment::isProd() || $this->tossKey !== null;
@@ -384,11 +429,17 @@ class Center extends BaseModel implements HasMedia
         return Environment::isProd() ? $this->tossKey->id : null;
     }
 
+    // 체크인 비콘이 있는 센터인지. 비콘 UUID 가 있어야 비콘으로 체크인한다 (정해야할것 04-G, 사용자 지시 11-30)
     public function hasBeacon(): bool
     {
         return $this->beacon_uuid !== null;
     }
 
+    /*
+     * 회원앱이 감지한 비콘이 이 센터 비콘이 아닌 까닭. 이 센터 비콘이면 null
+     * UUID 는 기기마다 대소문자가 달라 대소문자를 무시한다. 비콘 번호(major)를 넣은 센터는 번호까지 같아야 하고, 비운 센터는 그 UUID 비콘이면 모두 받는다
+     * minor 는 보지 않는다 (한 센터에 비콘 여러 대)
+     */
     public function getBeaconRejectedMessage(string $beaconUuid, ?int $beaconMajor): ?string
     {
         if (!$this->hasBeacon()) {
@@ -405,6 +456,11 @@ class Center extends BaseModel implements HasMedia
         return null;
     }
 
+    /*
+     * 다른 센터(지운 센터 포함)와 체크인 비콘이 겹치는지. 겹치면 한 비콘으로 두 센터에 체크인된다
+     * UUID 가 같고 비콘 번호가 같거나 한쪽이 번호를 비웠으면(그 UUID 비콘 모두) 겹친다. 같은 제조사 기본 UUID 를 쓰는 센터는 번호로 나눠야 한다
+     * beaconUuid 는 대문자로 바꾼 값이다
+     */
     public static function isBeaconTaken(?string $beaconUuid, ?int $beaconMajor, int $exceptCenterId): bool
     {
         if ($beaconUuid === null) {

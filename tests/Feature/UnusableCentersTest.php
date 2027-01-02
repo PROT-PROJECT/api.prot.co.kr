@@ -46,6 +46,11 @@ use Tests\BaseTestCase;
 use Tests\Concerns\CreatesSubscriptions;
 use Tests\Concerns\CreatesTrainers;
 
+/*
+ * 이용요금을 결제하지 않아 이용할 수 없는 센터를 막는다 (고객 답 12-14, 설계서 17 이용요금.md).
+ * 회원과 트레이너는 그 센터로 일하지 못하고 예약 알림도 받지 않지만 지난 기록은 보고 예약은 취소한다. 대표는 요금 결제에 필요한 API 만 쓴다.
+ * 2027년 1월 5일(화) 15시가 지금이고, 이지훈과 김민수의 지금 센터는 12월 20일에 첫 결제를 한 강남점이다
+ */
 class UnusableCentersTest extends BaseTestCase
 {
     use CreatesSubscriptions, CreatesTrainers;
@@ -71,6 +76,7 @@ class UnusableCentersTest extends BaseTestCase
 
         $this->subscription = $this->createActiveSubscription('2026-12-20');
         $this->gangnam = $this->subscription->center;
+        // 결제 없이 이용하는 다른 대표의 센터
         $this->yeoksam = Center::factory()->create(['name' => '짐무드 역삼점']);
 
         $this->user->update(['name' => '이지훈', 'center_id' => $this->gangnam->id]);
@@ -80,9 +86,11 @@ class UnusableCentersTest extends BaseTestCase
         $this->ptTicket = PtTicket::factory()->create(['center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->kimMinsu->id, 'lesson_count' => 10]);
     }
 
+    // 강남점의 이용이 끝났다
     private function endGangnam(): void
     {
         $this->subscription->update(['status' => SubscriptionStatus::ENDED, 'next_charge_on' => null, 'ended_at' => now()->format('Y-m-d H:i:s')]);
+        // 모델이 들고 있던 예전 값으로 요청하지 않게 계정을 다시 읽는다
         $this->user = User::query()->findOrFail($this->user->id);
         $this->kimMinsu = Trainer::query()->findOrFail($this->kimMinsu->id);
     }
@@ -111,6 +119,7 @@ class UnusableCentersTest extends BaseTestCase
 
         $this->endGangnam();
 
+        // 화면이 강남점을 보내도 같다
         foreach ([[], [Center::REQUEST_HEADER => (string) $this->gangnam->id]] as $headers) {
             $this->actingAs($this->user)->json('get', '/api/users/me', [], $headers)->assertStatus(200)
                 ->assertJsonPath('data.center_id', null)
@@ -122,6 +131,7 @@ class UnusableCentersTest extends BaseTestCase
 
         $this->json('post', '/api/check-ins', ['check_in_code' => $this->gangnam->check_in_code])->assertStatus(403);
         $this->assertSame(0, $this->leeJihoon->checkIns()->count());
+        // 저장된 지금 센터는 그대로 둔다
         $this->assertSame($this->gangnam->id, $this->user->fresh()->center_id);
 
         $this->subscription->update(['status' => SubscriptionStatus::ACTIVE]);
@@ -148,6 +158,7 @@ class UnusableCentersTest extends BaseTestCase
         $this->json('get', '/api/trainer/users')->assertStatus(403)->assertJsonPath('message', Center::NOT_SELECTED_MESSAGE);
         $this->json('get', "/api/trainer/lessons/{$lesson->id}")->assertStatus(403);
         $this->json('patch', "/api/trainer/pt-bookings/{$ptBooking->id}/accept")->assertStatus(403)->assertJsonPath('message', Center::NOT_SELECTED_MESSAGE);
+        // 홈은 지금 센터가 없는 트레이너처럼 빈 값이고, 내 프로필의 소속 센터에도 지금 센터가 없다
         $this->json('get', '/api/trainer/home')->assertStatus(200)->assertJsonPath('data.next_lesson', null);
         $this->json('get', '/api/trainer/profile')->assertStatus(200)->assertJsonPath('data.centers.0.is_current', 0);
 
@@ -223,6 +234,7 @@ class UnusableCentersTest extends BaseTestCase
     {
         $this->endGangnam();
 
+        // 이미 이어진 회원도, 처음 고르는 회원도 고를 수 없다
         foreach ([$this->user, $this->other] as $user) {
             $this->actingAs($user)->json('post', '/api/center-users', ['center_id' => $this->gangnam->id, 'agrees' => ['third_party' => true]])
                 ->assertStatus(403)->assertJsonPath('message', Center::UNUSABLE_MESSAGE);
@@ -256,6 +268,7 @@ class UnusableCentersTest extends BaseTestCase
         $this->json('post', '/api/trainer/center-trainers', ['agrees' => ['third_party' => true], 'code' => $this->yeoksam->code])->assertStatus(200);
         $usableByName = collect($this->json('get', '/api/trainer/center-trainers')->assertStatus(200)->json('data'))->pluck('center.is_usable', 'center.name')->all();
         $this->assertEquals(['스트롱핏 강남점' => 0, '짐무드 역삼점' => 1], $usableByName);
+        // 이용 가능한 센터를 더하면 그 센터가 지금 센터가 된다
         $this->assertSame($this->yeoksam->id, $this->kimMinsu->fresh()->center_id);
     }
 
@@ -282,6 +295,7 @@ class UnusableCentersTest extends BaseTestCase
         $start()->assertStatus(200)->assertJsonPath('data.status', LessonStatus::IN_PROGRESS);
     }
 
+    // 트레이너가 이용이 끝난 센터의 수업을 끝낼 수 없어, 막으면 그 센터를 근무 센터에서 영영 지우지 못한다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 이용이_끝난_센터는_예정된_수업이_남아_있어도_근무_센터에서_삭제한다()
     {
@@ -296,6 +310,7 @@ class UnusableCentersTest extends BaseTestCase
         $this->assertSame([0, null], [$this->kimMinsu->centerTrainers()->count(), $this->kimMinsu->fresh()->center_id]);
     }
 
+    // PROT 이용이 끝나도 헬스장에서는 예정대로 수업할 수 있다. 같은 시간에 다른 센터의 예약을 받지 않고, 수업하지 않게 되면 회원이 예약을 취소한다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 이용이_끝난_센터의_예정된_수업은_취소하기_전까지_다른_센터의_예약_시간을_막는다()
     {
@@ -318,6 +333,7 @@ class UnusableCentersTest extends BaseTestCase
         $this->assertSame(['10:00', '11:00'], $getSlots());
     }
 
+    // 지금 센터의 이용이 끝날 때는 옮겨 갈 센터가 없었다. 나중에 열린 소속 센터로 옮기지 않으면 홈에 근무 센터가 없다고 나오고 고를 수도 없다
     #[\PHPUnit\Framework\Attributes\Test]
     public function 이용할_수_없는_센터에_머물던_트레이너는_다른_소속_센터가_열리면_그_센터로_옮긴다()
     {
@@ -400,6 +416,7 @@ class UnusableCentersTest extends BaseTestCase
         ]);
         $this->endGangnam();
 
+        // 토스페이먼츠에 승인을 요청하지 않아 돈이 빠져나가지 않는다
         $this->actingAs($this->user)->json('post', '/api/pt-bookings/orders/confirm', ['payment_key' => 'tgen_1', 'order_id' => $order->order_id, 'amount' => 60000])
             ->assertStatus(403)->assertJsonPath('message', Center::NOT_SELECTED_MESSAGE);
 
@@ -454,6 +471,7 @@ class UnusableCentersTest extends BaseTestCase
         $sendAll();
         $this->assertSame(0, Notification::query()->count());
 
+        // 이용할 수 있는 센터면 모두 보낸다 (위 준비가 알림을 만드는 조건을 갖췄는지 확인한다)
         $this->subscription->update(['status' => SubscriptionStatus::ACTIVE]);
         $sendAll();
         $this->assertSame(
@@ -479,12 +497,14 @@ class UnusableCentersTest extends BaseTestCase
 
         Carbon::setTestNow('2027-01-08 18:00:00');
         $this->artisan('notices:push')->assertSuccessful();
+        // 이지훈만 받는다 (전체 회원 공지)
         $this->assertSame(['다시 결제한 뒤의 공지'], Notification::query()->where('type', NotificationType::NOTICE_PUBLISHED)->pluck('title')->all());
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
     public function 이용_중인_센터의_정기결제는_아직_보내지_않은_공지를_건드리지_않는다()
     {
+        // 밤에 게시돼 아침에 보내려고 남긴 이벤트
         $event = Notice::factory()->event()->scheduledAt(Carbon::parse('2027-01-19 22:00:00'))->create(['center_id' => $this->gangnam->id, 'is_push' => 1]);
 
         $this->runChargesOn('2027-01-20');
@@ -515,6 +535,7 @@ class UnusableCentersTest extends BaseTestCase
         $this->json('patch', '/api/owner/center', ['name' => '이름 변경'])->assertStatus(403)->assertJsonPath('message', UsableCenterMiddleware::PAYMENT_REQUIRED_MESSAGE);
         $this->assertSame('스트롱핏 강남점', $this->gangnam->fresh()->name);
 
+        // 이용할 수 있는 다른 지점은 그대로 쓴다
         $this->json('get', '/api/owner/dashboard', [], [Center::REQUEST_HEADER => (string) $seocho->id])->assertStatus(200);
         $this->json('patch', "/api/owner/centers/{$seocho->id}/select")->assertStatus(200);
     }
