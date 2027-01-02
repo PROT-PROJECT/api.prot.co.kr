@@ -15,8 +15,15 @@ use App\Models\Trainer;
 use App\Services\Notifier;
 use Illuminate\Support\Facades\DB;
 
+/*
+ * 회원앱 수업 만족도 (Figma 수업 만족도 · 응답 1:8275). 대화의 수업 종료, 수업일지 도착 카드의 [만족도 응답]으로 들어온다.
+ * 끝난 내 수업에 좋아요, 아쉬워요 중 하나로 응답하고 다시 들어와 바꿀 수 있다. 트레이너 프로필에는 좋아요를 고른 회원 수만 보인다.
+ * 헬스장을 바꾼 뒤에도 예전 센터 수업에 응답할 수 있다 (예전 대화의 카드가 남는다)
+ */
 class LessonSatisfactionController extends ApiController
 {
+    /** 화면 위 카드 ("PT 11회차 · 수업 완료", "김민수 트레이너")와 지금 응답
+     */
     public function show(Lesson $lesson)
     {
         $rejectedMessage = self::getRejectedMessage($lesson);
@@ -28,6 +35,8 @@ class LessonSatisfactionController extends ApiController
         return $this->respondWithLesson($lesson);
     }
 
+    /** 응답 저장. 좋아요로 바뀌면 수업 트레이너에게 수업 만족도 응답 알림이 간다 (트레이너앱 push 1:10839). 아쉬워요는 트레이너에게 알리지 않는다
+     */
     public function update(LessonSatisfactionRequest $request, Lesson $lesson)
     {
         $rejectedMessage = self::getRejectedMessage($lesson);
@@ -113,6 +122,10 @@ class LessonSatisfactionController extends ApiController
         ]);
     }
 
+    /*
+     * 수업(lesson)과 지금 센터에서 그 수업 트레이너의 프로필을 볼 수 있는지(is_trainer_viewable 0, 1).
+     * 응답 완료 모달(1:6582)의 [트레이너 프로필 보기]는 볼 수 있을 때만 둔다. 퇴사한 트레이너, 헬스장을 바꾼 뒤의 예전 센터 트레이너는 프로필이 막혀서다
+     */
     private function respondWithLesson(Lesson $lesson)
     {
         $lesson->load(['trainer', 'review']);
@@ -126,6 +139,7 @@ class LessonSatisfactionController extends ApiController
         ]);
     }
 
+    // 응답할 수 없는 수업이면 그 문구. 다른 회원의 수업, 끝나지 않은 수업(예정, 진행 중, 취소)은 응답할 수 없다
     private static function getRejectedMessage(Lesson $lesson): ?string
     {
         if (!$lesson->isTakenBy(auth()->user())) {

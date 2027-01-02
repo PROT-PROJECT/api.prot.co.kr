@@ -153,16 +153,19 @@ return [
     ],
 
     'attributes' => [
+        // 공통
         'ids' => '선택 항목',
         'ids.*' => '선택 항목',
         'word' => '검색어',
         'link_url' => '링크 주소',
+        // 지난 수업 일지 작성의 운동 추가 (운동추가, 세트 설정)
         'exercises' => '운동',
         'exercises.*.exercise_id' => '운동',
         'exercises.*.sets' => '세트',
         'exercises.*.sets.*.weight' => '무게',
         'exercises.*.sets.*.reps' => '횟수',
 
+        // 회원 (가입, 로그인, 수정, 탈퇴)
         'email' => '이메일',
         'password' => '비밀번호',
         'contact' => '연락처',
@@ -180,6 +183,7 @@ return [
         'role' => '역할',
         'center_id' => '헬스장',
 
+        // 대표 센터 가입, 로그인 (헬스장 코드는 Owner\AuthRequest 가 code 이름을 바꾼다)
         'center_name' => '헬스장 이름',
         'business_number' => '사업자 등록번호',
         'address' => '주소',
@@ -187,11 +191,13 @@ return [
         'longitude' => '경도',
         'keep_login' => '로그인 상태 유지',
 
+        // 대표 웹 설정 요금 결제의 카드 등록
         'auth_key' => '카드 인증 정보',
         'customer_key' => '구매자 정보',
         'agreed_amount' => '동의한 결제 금액',
         'agreed_billing_day' => '동의한 결제일',
 
+        // 관리자 센터의 이용요금과 이용요금 결제의 환불
         'monthly_price' => '월 이용요금',
         'is_exempt' => '결제 없이 이용',
         'usage_started_on' => '이용 시작일',
@@ -211,6 +217,7 @@ return [
         'client_key' => '클라이언트 키',
         'secret_key' => '시크릿 키',
 
+        // 관리자 수정 (센터, 명부, 체크인, 공휴일). 트레이너 소속의 입사일은 CenterTrainerRequest 가 이름을 바꾼다
         'beacon_uuid' => '비콘 UUID',
         'beacon_major' => '비콘 번호',
         'introduction' => '소개',
@@ -223,8 +230,10 @@ return [
         'acquired_year' => '취득연도',
         'career_started_year' => '경력 시작 연도',
 
+        // 인증번호 (연락처)
         'code' => '인증번호',
 
+        // 여러 모델의 등록, 목록 화면이 같이 쓰는 칸
         'type' => '유형',
         'status' => '상태',
         'title' => '제목',
@@ -239,8 +248,10 @@ return [
         'thumbnail_img' => '썸네일',
         'document_files' => '첨부파일',
 
+        // 이미지 업로드 (에디터)
         'file' => '파일',
 
+        // 클라이언트 에러 로그
         'url' => 'URL',
         'message' => '메시지',
 

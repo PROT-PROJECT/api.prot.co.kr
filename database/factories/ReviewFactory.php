@@ -5,6 +5,10 @@ namespace Database\Factories;
 use App\Models\Lesson;
 use App\Models\Review;
 
+/*
+ * 기본은 완료 수업의 공개 리뷰, 답글 대기다. 센터, 쓴 회원, 받은 트레이너는 수업 값을 따른다 (12 후기 등록과 같다).
+ * 수업 하나에 후기 하나라 lesson_id 를 주지 않으면 완료 수업을 새로 만든다
+ */
 class ReviewFactory extends BaseFactory
 {
     protected $model = Review::class;
@@ -38,6 +42,7 @@ class ReviewFactory extends BaseFactory
         ];
     }
 
+    // 트레이너가 답글을 단 리뷰
     public function replied(): static
     {
         return $this->state(fn () => [
@@ -46,6 +51,7 @@ class ReviewFactory extends BaseFactory
         ]);
     }
 
+    // 나만 보기 리뷰 (회원 쪽 목록, 리뷰 수에서 빠진다)
     public function private(): static
     {
         return $this->state(['is_private' => 1]);

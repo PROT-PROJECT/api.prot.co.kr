@@ -11,8 +11,12 @@ use App\Models\MembershipPause;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 
+// 회원 체크인 화면 (출석 달력, 최근 출석)과 입장. 퇴장은 회원이 운동을 끝낸 시각으로 남고(CenterUser::checkOutAfterWorkout, 사용자 결정 12-15),
+// 운동을 끝내지 않은 출석은 입장 6시간 뒤 check-ins:close-open 명령이 남긴다 (사용자 지시 12-09)
 class CheckInController extends ApiController
 {
+    /** 지금 센터 출석 목록. 최신 입장부터 온다
+     */
     public function index(CheckInRequest $request)
     {
         $centerUser = $this->getCurrentCenterUserOrFail();
@@ -20,6 +24,7 @@ class CheckInController extends ApiController
         $checkIns = CheckIn::query()
             ->where('center_user_id', $centerUser->id)
             ->when($request->filled('month'), function (Builder $query) use ($request) {
+                // createFromFormat('Y-m') 은 비운 날을 오늘 날짜로 채워 31일에 4월을 열면 5월 1일로 넘어간다. 1일로 읽는다
                 $month = Carbon::parse("{$request->month}-01");
 
                 $query->whereBetween('checked_in_on', [$month->toDateString(), $month->copy()->endOfMonth()->toDateString()]);
@@ -29,6 +34,7 @@ class CheckInController extends ApiController
             ->latest('id')
             ->paginate($request->per_page ?? 10);
 
+        // 최근 출석 행의 그날 운동 부위, 유형과 운동 시간 (Figma 수정본 1:5858)
         CheckIn::loadDayWorkouts($checkIns->getCollection());
 
         return CheckInResource::collection($checkIns);
@@ -47,10 +53,12 @@ class CheckInController extends ApiController
 
         $method = $request->filled('check_in_code') ? CheckInMethod::QR : CheckInMethod::BEACON;
 
+        // 비콘이 있는 센터는 비콘으로만 체크인한다. 체크인 QR 은 비콘이 없는 센터에서만 쓴다 (사용자 지시 12-11)
         if ($method === CheckInMethod::QR && $centerUser->center->hasBeacon()) {
             return $this->failed('이 헬스장은 앱에서 비콘으로 체크인합니다.');
         }
 
+        // 다른 센터의 QR 이거나 다시 발급하기 전 QR 이다. 시간 차로 값을 맞혀 보지 못하게 hash_equals 로 비교한다
         if ($method === CheckInMethod::QR && !hash_equals($centerUser->center->check_in_code, $request->check_in_code)) {
             return $this->failed('지금 헬스장의 체크인 QR 코드가 아닙니다.');
         }
@@ -77,6 +85,7 @@ class CheckInController extends ApiController
             return $this->failed(CheckIn::NO_MEMBERSHIP_MESSAGE);
         }
 
+        // 감지한 비콘의 minor 와 신호 세기는 비콘 체크인만 남긴다. QR 체크인은 같이 보내도 남기지 않는다 (CheckInRequest)
         $isBeaconCheckIn = $method === CheckInMethod::BEACON;
         $checkIn = $centerUser->checkIn(
             $method,

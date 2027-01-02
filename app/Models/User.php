@@ -21,6 +21,10 @@ use Laravel\Sanctum\HasApiTokens;
 use Spatie\MediaLibrary\HasMedia;
 use Tymon\JWTAuth\Contracts\JWTSubject;
 
+/*
+ * 회원 계정. 휴대폰 인증으로 회원앱에 로그인한다 (기본 가드 api). 트레이너(Trainer), 대표(Owner), 관리자(Admin)는 표와 가드를 따로 쓴다.
+ * 휴대폰 중복은 이 표 안에서만 본다 (JoinsByContact)
+ */
 class User extends Authenticatable implements HasMedia, JWTSubject
 {
     use HasApiTokens, HasFactory, UseMedia, SoftDeletes, JoinsByContact, ReceivesNotifications, HasCurrentCenter, ErasesPersonalInfo, SuspendsAccount, RecordsConsents;
@@ -50,11 +54,21 @@ class User extends Authenticatable implements HasMedia, JWTSubject
         return $this->getKey();
     }
 
+    /**
+     * Return a key-value array, containing any custom claims to be added to the JWT.
+     *
+     * @return array
+     */
     public function getJWTCustomClaims()
     {
         return [];
     }
 
+    /**
+     * The attributes that should be cast.
+     *
+     * @var array
+     */
     protected $casts = [
     ];
 
@@ -69,6 +83,7 @@ class User extends Authenticatable implements HasMedia, JWTSubject
         return $this;
     }
 
+    // 계정을 복구할 수 있는 마지막 시각 (계정복구 모달)
     public function getRestorableUntil(): string
     {
         return Carbon::parse($this->deleted_at)->addDays(self::REJOIN_BLOCKED_DAYS)->toDateTimeString();
@@ -102,9 +117,15 @@ class User extends Authenticatable implements HasMedia, JWTSubject
     public function withdraw(?string $reason): void
     {
         $this->update(['withdraw_reason' => $reason]);
+        // 기기 토큰은 deleted 이벤트가 지운다 (ReceivesNotifications)
         $this->delete();
     }
 
+    /*
+     * 탈퇴 7일 뒤 지우는 회원의 값: 닉네임, 문의(사진 포함), 리뷰, 운동 기록, 예약과 상담의 요청 사항 글, 차단.
+     * 글은 명부 행으로 남아 있어서 센터를 옮기기 전 명부 행과 대표가 지운 명부 행의 것도 같이 지운다.
+     * 명부 행과 계정 연결(center_users.user_id)은 남긴다. 다시 가입하면 탈퇴한 계정과 이어진 행을 지우고 새 행을 만든다 (정해야할것 01-F)
+     */
     protected function eraseOwnRecords(): void
     {
         $this->update(['nickname' => null, 'nickname_changed_at' => null]);
@@ -161,6 +182,10 @@ class User extends Authenticatable implements HasMedia, JWTSubject
         return $this->hasMany(CenterUser::class);
     }
 
+    /*
+     * 출석 기록으로 누적 XP 와 누적 출석일을 다시 세어 남긴다 (MemberGrowth). 칭호를 얻은 회원 수를 셀 때 쓴다
+     * 출석이 생기거나(체크인) 바뀌거나(관리자 수정, 삭제) 시더가 출석을 만든 뒤 부른다
+     */
     public function refreshGrowth(): void
     {
         // 개인정보를 지운 계정은 남아 있는 헬스장 출석 기록으로 다시 세지 않는다
@@ -179,11 +204,17 @@ class User extends Authenticatable implements HasMedia, JWTSubject
         return $this->hasMany(XpHistory::class);
     }
 
+    /*
+     * 지금 센터로 쓸 수 있는지. 저장된 지금 센터(가입, 헬스장 변경에서 고른 센터)는 그대로 쓰고,
+     * 다른 센터는 이 계정과 이어진 명부 행이 있어야 쓴다 (다른 기기에서 헬스장을 바꾼 뒤 이 기기가 보던 센터. 대표가 지운 명부 행은 빠진다).
+     * 이용요금 결제가 끝난 센터는 쓸 수 없다 (고객 답 12-14, Center::isUsable)
+     */
     public function canUseCenter(Center $center): bool
     {
         return $center->isUsable() && ($center->id === $this->center_id || $this->centerUsers()->where('center_id', $center->id)->exists());
     }
 
+    // 회원이 트레이너를 차단한 행 (12 채팅 설정)
     public function blocks()
     {
         return $this->hasMany(Block::class);

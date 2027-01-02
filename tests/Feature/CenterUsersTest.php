@@ -38,12 +38,17 @@ use Illuminate\Support\Facades\Http;
 use Tests\BaseTestCase;
 use Tests\Concerns\CreatesTrainers;
 
+/*
+ * 01 가입과 로그인: 회원 센터 고르기 (가입의 센터 선택, 헬스장 변경. POST /api/center-users)
+ * 11 회원과 트레이너 관리: 대표 웹 회원 관리 (숫자 카드, 회원 표, 회원 추가와 수정 모달, 삭제, 일괄 연동)와 관리자 명부 API
+ */
 class CenterUsersTest extends BaseTestCase
 {
     use CreatesTrainers;
 
     const CONTACT = '01055663344';
 
+    // 대표가 회원 추가 모달에 넣는 회원 (정태우)
     const NEW_CONTACT = '01012345678';
 
     private Owner $owner;
@@ -62,6 +67,7 @@ class CenterUsersTest extends BaseTestCase
 
     private PtProduct $trial;
 
+    // 문자 발송을 바꾼 가짜. 받은 [번호, 글] 을 sentMessages 에 모은다
     private Sms $sms;
 
     protected function setUp(): void
@@ -73,6 +79,7 @@ class CenterUsersTest extends BaseTestCase
         $this->yeoksam = Center::factory()->create(['owner_id' => $this->owner->id, 'name' => '스트롱핏 역삼점']);
         $this->owner->update(['center_id' => $this->gangnam->id]);
 
+        // 대표 회원 등록에 쓰는 강남점 상품. 김민수 PT 15회는 800,000 원, 15회, 6개월, 60분이다 (00 PtProduct SEEDER)
         $this->kimMinsu = $this->createTrainer('김민수', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
         $this->oneMonth = MembershipProduct::factory()->create(['center_id' => $this->gangnam->id, 'name' => '정기 1개월', 'months' => 1, 'price' => 89000]);
         $this->threeMonths = MembershipProduct::factory()->create(['center_id' => $this->gangnam->id, 'name' => '정기 3개월', 'months' => 3, 'price' => 240000]);
@@ -99,6 +106,7 @@ class CenterUsersTest extends BaseTestCase
         };
         $this->app->instance(Sms::class, $this->sms);
 
+        // 가입 직후라 지금 센터가 없는 회원
         $this->user = User::factory()->create(['name' => '박서연', 'contact' => self::CONTACT, 'center_id' => null]);
         $this->actingAs($this->user);
     }
@@ -144,6 +152,7 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 처음_연결하는_센터는_개인정보_제공에_동의해야_고를_수_있다()
     {
+        // 대표가 추가해 앱과 이어지지 않은 행이 있어도 동의 없이는 잇지 않는다
         $unlinked = CenterUser::factory()->unlinked()->create(['center_id' => $this->gangnam->id, 'contact' => self::CONTACT]);
 
         foreach ([[], ['agrees' => ['third_party' => false]]] as $agreeForm) {
@@ -172,6 +181,7 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원이_고른_센터에_같은_번호의_이어지지_않은_명부_행이_있으면_그_행에_이어진다()
     {
+        // 대표가 추가해 앱과 이어지지 않은 행 (대표 웹 연동필요)
         $unlinked = CenterUser::factory()->unlinked()->create([
             'center_id' => $this->gangnam->id,
             'name' => '박서연 (대표 등록)',
@@ -190,6 +200,7 @@ class CenterUsersTest extends BaseTestCase
         $this->assertEquals($this->user->id, $unlinked->user_id);
         $this->assertEquals(now()->toDateTimeString(), $unlinked->linked_at);
 
+        // 대표가 넣은 값은 그대로다
         $this->assertEquals('박서연 (대표 등록)', $unlinked->name);
         $this->assertEquals('seoyeon@gmail.com', $unlinked->email);
         $this->assertEquals(today()->subDays(100)->toDateString(), $unlinked->joined_on);
@@ -240,6 +251,7 @@ class CenterUsersTest extends BaseTestCase
         $this->assertEquals(1, CenterUser::query()->where('center_id', $this->gangnam->id)->count());
         $this->assertEquals($this->gangnam->id, $this->user->fresh()->center_id);
 
+        // 처음 이어진 시각이 그대로다
         $this->assertEquals($gangnamRow->linked_at, $gangnamRow->fresh()->linked_at);
     }
 
@@ -267,11 +279,14 @@ class CenterUsersTest extends BaseTestCase
         $this->assertEquals(1, CenterUser::query()->where('center_id', $this->gangnam->id)->count());
     }
 
+    // 메서드 이름이 숫자로 시작할 수 없어 test_ 를 붙였다
     public function test_7일이_지나_새로_가입한_회원은_예전_계정의_명부_행에_잇지_않는다()
     {
+        // 탈퇴한 지 6일째는 같은 번호로 새로 가입할 수 없어 예전 계정과 행이 그대로다. 8일째 새로 가입한 계정이 센터를 고르면 예전 행에 잇지 않는다 (정해야할것 00-10, 01-F)
         $contact = '01077778888';
         $oldAccount = User::factory()->withdrawn(6)->create(['contact' => $contact]);
         $oldRow = CenterUser::factory()->create(['center_id' => $this->gangnam->id, 'user_id' => $oldAccount->id, 'contact' => $contact]);
+        // 휴대폰 인증은 30분 안에 마친 것만 받아 가입할 때마다 새로 인증한다
         $signUp = function () use ($contact) {
             $this->logout();
             ContactVerification::query()->where('contact', $contact)->delete();
@@ -290,6 +305,7 @@ class CenterUsersTest extends BaseTestCase
 
         $response = $this->selectCenter($this->gangnam)->assertStatus(200);
 
+        // 예전 계정과 이어진 행은 지운 채로 남고, 같은 센터의 같은 번호 행은 새 행 하나다 (정해야할것 01-F)
         $oldRow = $oldRow->fresh();
         $this->assertTrue($oldRow->trashed());
         $this->assertEquals($oldAccount->id, $oldRow->user_id);
@@ -320,6 +336,11 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 같은_센터를_동시에_두_번_골라도_명부_행이_하나만_생긴다()
     {
+        /*
+         * users 행 lockForUpdate 로 같은 회원의 두 요청이 줄을 서고, 뒤 요청은 앞 요청이 이은 행을 찾는다.
+         * 테스트 DB(SQLite)는 행 잠금이 없어 잠금 경합은 재현되지 않는다. 여기서는 앞 요청이 끝난 뒤의 요청이 새 행을 만들지 않는 것만 본다.
+         * 잠금은 MySQL 에서 같은 토큰으로 두 요청을 동시에 보내 명부 행이 하나인지로 확인한다
+         */
         $firstRowId = $this->selectCenter($this->gangnam)->assertStatus(200)->json('data.center_user.id');
 
         $this->selectCenter($this->gangnam)
@@ -332,6 +353,8 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원은_센터를_고를_때_같은_번호_명부_행을_센터_행보다_먼저_잡는다()
     {
+        // 잠그는 순서는 회원 계정, 명부 행, 센터다 (00 공통 규칙). 교착은 SQLite 테스트 DB 로 재현되지 않아 잡는 순서만 본다
+        // 같은 번호의 이어지지 않은 행에 잇는 경우
         $unlinked = CenterUser::factory()->unlinked()->create(['center_id' => $this->gangnam->id, 'contact' => self::CONTACT]);
         $lockOrder = $this->recordLockOrder(['회원 계정' => $this->user, '같은 번호 명부 행' => $unlinked, '센터' => $this->gangnam]);
 
@@ -339,6 +362,7 @@ class CenterUsersTest extends BaseTestCase
 
         $this->assertEquals(['회원 계정', '같은 번호 명부 행', '센터'], $lockOrder->all());
 
+        // 탈퇴한 예전 계정과 이어진 같은 번호 행을 지우고 새 행을 만드는 경우 (정해야할것 01-F)
         $oldRow = CenterUser::factory()->create([
             'center_id' => $this->yeoksam->id,
             'user_id' => User::factory()->withdrawn(40)->create(['contact' => self::CONTACT])->id,
@@ -354,6 +378,10 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원이_센터_잠금을_기다리는_사이_대표가_같은_번호로_추가한_회원에_이어진다()
     {
+        /*
+         * 센터 행을 잡기 전에 읽은 같은 번호 행만 보면, 잠금을 기다리는 사이 대표가 같은 번호로 추가한 행을 놓쳐 같은 번호 행이 둘 생긴다 (단위 13 점검).
+         * 센터 행을 잡은 때 대표 추가가 먼저 끝난 순서를 흉내 낸다. 실제 동시 요청과 MySQL 스냅샷은 SQLite 테스트 DB 로 재현되지 않는다
+         */
         $ownerAdded = null;
         $this->changeWhenLocked($this->gangnam, function () use (&$ownerAdded) {
             $ownerAdded = CenterUser::factory()->unlinked()->create(['center_id' => $this->gangnam->id, 'contact' => self::CONTACT]);
@@ -370,6 +398,7 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 회원이_센터를_고르는_사이_관리자가_센터를_지우면_명부_행을_만들지_않는다()
     {
+        // 센터를 확인한 뒤 센터 행을 잡기 전에 관리자 센터 삭제가 먼저 끝난 순서를 흉내 낸다 (회원 계정 행을 잡은 때 지운다)
         $this->changeWhenLocked($this->user, fn () => $this->gangnam->delete());
 
         $this->selectCenter($this->gangnam)
@@ -383,6 +412,7 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 트레이너는_회원_센터_고르기를_할_수_없다()
     {
+        // 트레이너 토큰은 회원 경로의 api 가드, 대표 경로의 owner 가드에서 통하지 않아 401 이다
         $trainer = Trainer::factory()->create(['center_id' => null]);
 
         $this->actingAs($trainer)
@@ -411,11 +441,13 @@ class CenterUsersTest extends BaseTestCase
         $this->assertEquals($this->user->id, $centerUser->fresh()->user_id);
     }
 
+    // 강남점 명부 행. 대표가 추가해 앱과 이어지지 않은 회원이다
     private function createUnlinkedCenterUser(array $attributes = []): CenterUser
     {
         return CenterUser::factory()->unlinked()->create(['center_id' => $this->gangnam->id, ...$attributes]);
     }
 
+    // 회원 추가 모달. 이름과 연락처는 늘 보낸다
     private function storeCenterUser(array $data = [])
     {
         return $this->actingAs($this->owner)->json('post', '/api/owner/center-users', [
@@ -425,6 +457,7 @@ class CenterUsersTest extends BaseTestCase
         ]);
     }
 
+    // 회원 수정 모달. 지금 이름과 연락처를 같이 보낸다 (모달이 지금 값으로 시작한다)
     private function updateCenterUser(CenterUser $centerUser, array $data = [])
     {
         return $this->actingAs($this->owner)->json('patch', "/api/owner/center-users/{$centerUser->id}", [
@@ -449,6 +482,7 @@ class CenterUsersTest extends BaseTestCase
         return $this->actingAs($this->owner)->json('post', '/api/owner/center-users/link-requests', ['ids' => $ids]);
     }
 
+    // 김민수 PT 이용권. 완료 수업 $completedCount 개를 같이 만든다
     private function createKimMinsuTicket(CenterUser $centerUser, int $completedCount = 0, array $attributes = []): PtTicket
     {
         $ptTicket = PtTicket::factory()->for($centerUser)->create(['trainer_id' => $this->kimMinsu->id, ...$attributes]);
@@ -457,6 +491,7 @@ class CenterUsersTest extends BaseTestCase
         return $ptTicket;
     }
 
+    // 다섯 가지 경우의 회원 (만료, 만료 임박, 휴면, 이용중, 지운 행)
     private function createStatusCenterUsers(): array
     {
         $expired = $this->createUnlinkedCenterUser(['name' => '김재현']);
@@ -490,11 +525,13 @@ class CenterUsersTest extends BaseTestCase
         $centerUsers = $this->createStatusCenterUsers();
         $centerUsers[UserStatus::EXPIRED]->update(['joined_on' => '2026-10-31']);
 
+        // 다른 센터 회원은 세지 않는다
         $yeoksamCenterUser = CenterUser::factory()->unlinked()->create(['center_id' => $this->yeoksam->id]);
         PtTicket::factory()->for($yeoksamCenterUser)->create();
 
         $this->getCenterUserSummary()
             ->assertJsonPath('data.total_count', 4)
+            // 이번 달 1일 ~ 오늘 가입: 정태우, 유다인 (오늘). 조현우는 20일 전(10월 30일), 김재현은 지난달 말일이다
             ->assertJsonPath('data.joined_this_month_count', 2)
             ->assertJsonPath('data.pt_active_count', 1)
             ->assertJsonPath('data.re_registration_rate', null)
@@ -509,8 +546,10 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_재등록률을_조회할_수_있다()
     {
+        // 끝난 NORMAL 이용권이 없으면 null
         $this->getCenterUserSummary()->assertJsonPath('data.re_registration_rate', null);
 
+        // 끝난 NORMAL 이용권 회원 4명 (만료, 환불, 횟수 다 씀, 만료) 중 NORMAL 이용권 2개 이상 3명
         $reRegistered = $this->createUnlinkedCenterUser();
         PtTicket::factory()->for($reRegistered)->expired()->create(['trainer_id' => $this->kimMinsu->id]);
         $this->createKimMinsuTicket($reRegistered);
@@ -526,10 +565,12 @@ class CenterUsersTest extends BaseTestCase
         $notReRegistered = $this->createUnlinkedCenterUser();
         PtTicket::factory()->for($notReRegistered)->expired()->create(['trainer_id' => $this->kimMinsu->id]);
 
+        // 무료 체험만 끝나고 NORMAL 하나를 산 회원은 분모에 들어가지 않는다
         $trialOnly = $this->createUnlinkedCenterUser();
         PtTicket::factory()->for($trialOnly)->expired()->create(['trainer_id' => $this->kimMinsu->id, 'type' => PtProductType::TRIAL, 'lesson_count' => 1, 'price' => 0]);
         $this->createKimMinsuTicket($trialOnly);
 
+        // 이용 중인 NORMAL 이용권만 있는 회원도 분모에 들어가지 않는다
         $this->createKimMinsuTicket($this->createUnlinkedCenterUser());
 
         $this->getCenterUserSummary()->assertJsonPath('data.re_registration_rate', 75);
@@ -542,6 +583,7 @@ class CenterUsersTest extends BaseTestCase
         $sameDayFirst = $this->createUnlinkedCenterUser(['name' => '정태우', 'joined_on' => today()->toDateString()]);
         $sameDaySecond = $this->createUnlinkedCenterUser(['name' => '한지원', 'joined_on' => today()->toDateString()]);
 
+        // 가입일 최근순, 같으면 id 역순
         $response = $this->getCenterUsers(['per_page' => 2])->assertStatus(200);
 
         $this->assertEquals([$sameDaySecond->id, $sameDayFirst->id], collect($response->json('data'))->pluck('id')->all());
@@ -561,6 +603,7 @@ class CenterUsersTest extends BaseTestCase
             $this->assertEquals([$centerUser->id], collect($rows)->pluck('id')->all(), $status);
         }
 
+        // 대표 회원 관리에는 신규 탭이 없다
         $this->getCenterUsers(['status' => UserStatus::NEW])->assertStatus(422);
     }
 
@@ -618,6 +661,7 @@ class CenterUsersTest extends BaseTestCase
             ->assertJsonPath('data.contact', self::NEW_CONTACT)
             ->assertJsonPath('data.status', UserStatus::EXPIRED);
 
+        // 가입일을 비우면 오늘이다. 상품 없이 보내면 회원권, 이용권, 결제가 생기지 않는다
         $this->storeCenterUser(['name' => '한지원', 'contact' => '01087654321'])->assertStatus(200);
 
         $hanJiwon = CenterUser::query()->where('contact', '01087654321')->sole();
@@ -655,6 +699,7 @@ class CenterUsersTest extends BaseTestCase
     {
         $this->travelTo(Carbon::parse('2026-11-19 10:00:00'));
 
+        // 김민수와 id 가 같은 회원 계정. 알림이 그 계정에 생기지 않는다 (회원과 트레이너는 id 가 겹친다)
         $sameIdUser = User::query()->find($this->kimMinsu->id) ?? User::factory()->create(['id' => $this->kimMinsu->id]);
 
         $response = $this->storeCenterUser([
@@ -681,6 +726,7 @@ class CenterUsersTest extends BaseTestCase
         $trainerUser = TrainerUser::query()->sole();
         $this->assertEquals([$this->kimMinsu->id, $ptTicket->center_user_id, TrainerUserSource::TICKET], [$trainerUser->trainer_id, $trainerUser->center_user_id, $trainerUser->source]);
 
+        // 김민수 트레이너 계정에 담당 회원 등록 알림 하나. 같은 id 의 회원 계정에는 생기지 않는다
         $notification = Notification::query()->where('type', NotificationType::USER_ASSIGNED)->sole();
         $this->assertEquals(
             [$this->kimMinsu->getMorphClass(), $this->kimMinsu->id, '정태우', '담당 회원으로 등록됐어요', 'trainer_user', $trainerUser->id],
@@ -701,6 +747,10 @@ class CenterUsersTest extends BaseTestCase
         $this->assertEquals(1, CenterUser::query()->where('contact', self::NEW_CONTACT)->count());
         $this->assertEquals(0, Membership::query()->count() + Payment::query()->count());
 
+        /*
+         * 센터 행 lockForUpdate 뒤 같은 번호 행을 잠그는 조회로 다시 읽어 확인한다. 동시에 두 요청이 오는 경우는 SQLite 테스트로 재현되지 않아
+         * MySQL 에서 같은 연락처 두 요청을 동시에 보내 하나만 생기는지 확인한다. 다른 센터의 같은 번호는 막지 않는다
+         */
         CenterUser::factory()->unlinked()->create(['center_id' => $this->yeoksam->id, 'contact' => '01087654321']);
         $this->storeCenterUser(['contact' => '01087654321'])->assertStatus(200);
     }
@@ -708,6 +758,7 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_추가가_센터_잠금을_기다리는_사이_같은_번호_회원이_생기면_추가하지_않는다()
     {
+        // 같은 번호 두 요청 가운데 뒤 요청이 센터 행을 잡은 때 앞 요청이 끝나 있던 순서를 흉내 낸다. 센터 행을 잡은 뒤 다시 읽어 막는다
         $this->changeWhenLocked($this->gangnam, fn () => $this->createUnlinkedCenterUser(['contact' => self::NEW_CONTACT]));
 
         $this->storeCenterUser()
@@ -720,6 +771,8 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_회원을_추가할_때_트레이너_같은_번호_명부_행_센터_순서로_잡는다()
     {
+        // 잠그는 순서는 트레이너, 명부 행, 센터다 (00 공통 규칙). 교착은 SQLite 테스트 DB 로 재현되지 않아 잡는 순서만 본다
+        // 같은 번호 행이 있어 막히는 경우. 같은 번호 행을 잡는 단계가 트레이너와 센터 사이에 있다
         $sameContact = $this->createUnlinkedCenterUser(['contact' => self::NEW_CONTACT]);
         $lockOrder = $this->recordLockOrder(['트레이너' => $this->kimMinsu, '같은 번호 명부 행' => $sameContact, '센터' => $this->gangnam], [CenterUser::class, PtTicket::class, Payment::class, TrainerUser::class]);
 
@@ -728,6 +781,7 @@ class CenterUsersTest extends BaseTestCase
             ->assertJsonPath('message', '이미 등록된 연락처입니다.');
         $this->assertEquals(['트레이너', '같은 번호 명부 행', '센터'], $lockOrder->all());
 
+        // 만드는 경우. 새 명부 행, 이용권, 결제, 연결은 센터 행을 잡은 뒤에 넣는다 (넣을 때 외래 키가 센터 행을 공유 잠금으로 잡는다)
         $sameContact->delete();
         $lockOrder = $this->recordLockOrder(['트레이너' => $this->kimMinsu, '센터' => $this->gangnam], [CenterUser::class, PtTicket::class, Payment::class, TrainerUser::class]);
 
@@ -760,6 +814,7 @@ class CenterUsersTest extends BaseTestCase
                 ->assertJsonPath('message', '헬스장 상품을 찾을 수 없습니다.');
         }
 
+        // 숨긴 상품은 고를 수 있다 (정해야할것 04-B)
         $this->oneMonth->update(['is_visible' => 0]);
         $this->storeCenterUser(['membership_product_id' => $this->oneMonth->id, 'method' => PaymentMethod::CARD])->assertStatus(200);
 
@@ -773,6 +828,7 @@ class CenterUsersTest extends BaseTestCase
         $onLeave = $this->createTrainer('노수민', [$this->gangnam->id => CenterTrainerStatus::ON_LEAVE]);
         $resigned = $this->createTrainer('조현우', [$this->gangnam->id => CenterTrainerStatus::RESIGNED]);
         $otherCenter = $this->createTrainer('도현', [$this->yeoksam->id => CenterTrainerStatus::ACTIVE]);
+        // 관리자 탈퇴 처리는 계정 행만 지워 소속 행이 ACTIVE 로 남는다 (정해야할것 16-10)
         $withdrawn = $this->createTrainer('박민수', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
         $withdrawn->delete();
 
@@ -782,6 +838,7 @@ class CenterUsersTest extends BaseTestCase
                 ->assertJsonPath('message', '활동중인 소속 트레이너만 고를 수 있습니다.');
         }
 
+        // 상품의 담당 트레이너가 휴직, 탈퇴했을 때도 같다
         foreach ([$onLeave, $withdrawn] as $productTrainer) {
             $product = PtProduct::factory()->create(['center_id' => $this->gangnam->id, 'trainer_id' => $productTrainer->id]);
 
@@ -817,6 +874,7 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_PT_이용권_등록이_잠금을_기다리는_사이_트레이너가_휴직으로_바뀌면_등록하지_않는다()
     {
+        // 대표 퇴사, 휴직 처리(트레이너 행을 잡고 소속 상태를 바꾼다)가 먼저 끝난 순서를 흉내 낸다. 트레이너 행을 잡은 뒤 소속 상태를 본다
         $this->changeWhenLocked($this->kimMinsu, fn () => CenterTrainer::query()->where('trainer_id', $this->kimMinsu->id)->update(['status' => CenterTrainerStatus::ON_LEAVE]));
 
         $this->storeCenterUser(['pt_product_id' => $this->pt15->id, 'method' => PaymentMethod::CARD])
@@ -829,6 +887,10 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_담당_트레이너_칸을_비우면_상품의_담당_트레이너로_PT_이용권을_등록한다()
     {
+        /*
+         * PT 상품은 담당 트레이너가 비지 않는다(pt_products.trainer_id 필수, 00 PtProduct). 그래서 설계의 "상품 trainer_id 와 요청 trainer_id 가 모두 비면" 은 생기지 않고,
+         * 담당 트레이너 칸을 비우면 상품의 담당 트레이너로 등록되어 담당 트레이너가 빈 이용권이 만들어지지 않는다
+         */
         $this->storeCenterUser(['pt_product_id' => $this->pt15->id, 'method' => PaymentMethod::CARD])->assertStatus(200);
 
         $this->assertEquals([$this->kimMinsu->id], PtTicket::query()->pluck('trainer_id')->all());
@@ -844,6 +906,7 @@ class CenterUsersTest extends BaseTestCase
             ->assertStatus(403)
             ->assertJsonPath('message', '이 상품의 담당 트레이너와 다릅니다.');
 
+        // 상품의 담당 트레이너와 같으면 된다
         $this->storeCenterUser(['pt_product_id' => $this->pt15->id, 'trainer_id' => $this->kimMinsu->id, 'method' => PaymentMethod::CARD])->assertStatus(200);
         $this->assertEquals(1, PtTicket::query()->count());
     }
@@ -865,6 +928,7 @@ class CenterUsersTest extends BaseTestCase
             ->assertStatus(403)
             ->assertJsonPath('message', '결제 방식을 골라 주세요.');
 
+        // 0원 상품과 같이 골라도 유료 상품이 있으면 막는다
         $this->storeCenterUser(['membership_product_id' => $this->oneMonth->id, 'pt_product_id' => $this->trial->id])
             ->assertStatus(403)
             ->assertJsonPath('message', '결제 방식을 골라 주세요.');
@@ -883,6 +947,7 @@ class CenterUsersTest extends BaseTestCase
                 ->assertJsonPath('message', '할부는 카드 결제만 고를 수 있습니다.');
         }
 
+        // 할부는 0(일시불) 또는 2 ~ 12 개월이다 (정해야할것 11-N)
         foreach ([1, 13] as $installmentMonths) {
             $this->storeCenterUser(['membership_product_id' => $this->oneMonth->id, 'method' => PaymentMethod::CARD, 'installment_months' => $installmentMonths])->assertStatus(422);
         }
@@ -896,6 +961,7 @@ class CenterUsersTest extends BaseTestCase
     {
         $centerUser = $this->createUnlinkedCenterUser();
         $usedTrial = PtTicket::factory()->for($centerUser)->create(['trainer_id' => $this->kimMinsu->id, 'type' => PtProductType::TRIAL, 'lesson_count' => 1, 'price' => 0]);
+        // 지운 무료 체험 이용권도 센다 (정해야할것 00-14)
         $usedTrial->delete();
 
         $this->updateCenterUser($centerUser, ['pt_product_id' => $this->trial->id])
@@ -904,6 +970,7 @@ class CenterUsersTest extends BaseTestCase
 
         $this->assertEquals(0, PtTicket::query()->count());
 
+        // 무료 체험을 하지 않은 회원은 등록된다
         $this->updateCenterUser($this->createUnlinkedCenterUser(), ['pt_product_id' => $this->trial->id])->assertStatus(200);
         $this->assertEquals(1, PtTicket::query()->count());
     }
@@ -929,6 +996,7 @@ class CenterUsersTest extends BaseTestCase
             ->assertJsonPath('data.name', '정태호')
             ->assertJsonPath('data.contact', '01087654321');
 
+        // 가입일은 보냈을 때만 바꾼다 (수정 모달의 가입일 칸이 비어서 시작한다). 상품을 보내지 않으면 회원권, 이용권, 결제는 그대로다
         $centerUser->refresh();
         $this->assertEquals(['정태호', '01087654321', 'taeho@naver.com', '2025-01-18'], [$centerUser->name, $centerUser->contact, $centerUser->email, $centerUser->joined_on]);
         $this->assertEquals(0, Membership::query()->count() + PtTicket::query()->count() + Payment::query()->count());
@@ -957,12 +1025,14 @@ class CenterUsersTest extends BaseTestCase
             ->assertJsonPath('data.pt_ticket.name', 'PT 15회')
             ->assertJsonPath('data.status', UserStatus::ACTIVE);
 
+        // 기존 행은 그대로이고 회원권, 이용권, 결제가 하나씩 늘었다 (정해야할것 11-I)
         $this->assertEquals(2, Membership::query()->count());
         $this->assertEquals(2, PtTicket::query()->count());
         $this->assertEquals(3, Payment::query()->count());
         $this->assertNotNull($oldMembership->fresh());
         $this->assertNotNull($oldTicket->fresh());
 
+        // 트레이너 코드로 이미 이어진 담당 트레이너는 연결이 그대로이고 담당 회원 등록 알림을 보내지 않는다
         $this->assertEquals(TrainerUserSource::CODE, $codeLink->fresh()->source);
         $this->assertEquals(1, TrainerUser::query()->count());
         $this->assertEquals(0, Notification::query()->count());
@@ -975,6 +1045,7 @@ class CenterUsersTest extends BaseTestCase
 
         $centerUser = $this->createUnlinkedCenterUser();
         Membership::factory()->for($centerUser)->create(['started_on' => '2026-11-01', 'ended_on' => '2026-11-30']);
+        // 환불한 회원권과 끝난 회원권은 잇지 않는다
         Membership::factory()->for($centerUser)->refunded()->create(['started_on' => '2026-11-01', 'ended_on' => '2027-10-31']);
         Membership::factory()->for($centerUser)->create(['started_on' => '2026-08-01', 'ended_on' => '2026-10-31']);
 
@@ -983,6 +1054,7 @@ class CenterUsersTest extends BaseTestCase
         $registered = Membership::query()->latest('id')->firstOrFail();
         $this->assertEquals(['2026-12-01', '2027-02-28'], [$registered->started_on, $registered->ended_on]);
 
+        // 시작 전 재등록분이 있으면 그 끝 다음 날부터다 (잇따라 등록해도 기간이 겹치지 않는다)
         $this->updateCenterUser($centerUser, ['membership_product_id' => $this->oneMonth->id, 'method' => PaymentMethod::CARD])->assertStatus(200);
 
         $nextRegistered = Membership::query()->latest('id')->firstOrFail();
@@ -996,6 +1068,7 @@ class CenterUsersTest extends BaseTestCase
         $centerUser = $this->createUnlinkedCenterUser(['name' => '유다인']);
         TrainerUser::factory()->create(['trainer_id' => $this->kimMinsu->id, 'center_user_id' => $centerUser->id]);
 
+        // 지금 PT 이용권은 살아 있는 것 중 만료일이 가장 이른 것이다 (00)
         $current = $this->createKimMinsuTicket($centerUser, 3, ['expired_on' => today()->addMonth()->toDateString()]);
         $later = $this->createKimMinsuTicket($centerUser, 0, ['expired_on' => today()->addMonths(3)->toDateString()]);
         $payment = Payment::factory()->create(['center_user_id' => $centerUser->id, 'pt_ticket_id' => $current->id, 'trainer_id' => $this->kimMinsu->id]);
@@ -1008,14 +1081,18 @@ class CenterUsersTest extends BaseTestCase
         $this->assertEquals($parkJungho->id, $current->fresh()->trainer_id);
         $this->assertEquals($this->kimMinsu->id, $later->fresh()->trainer_id);
 
+        // 새 트레이너와 PT 이용권 경로로 이어지고, 이전 트레이너 연결은 그대로다
         $this->assertEquals(TrainerUserSource::TICKET, TrainerUser::query()->where('trainer_id', $parkJungho->id)->where('center_user_id', $centerUser->id)->sole()->source);
         $this->assertTrue(TrainerUser::query()->where('trainer_id', $this->kimMinsu->id)->where('center_user_id', $centerUser->id)->exists());
 
+        // 알림은 새 트레이너 계정에만 생긴다
         $notification = Notification::query()->sole();
         $this->assertEquals([NotificationType::USER_ASSIGNED, $parkJungho->getMorphClass(), $parkJungho->id], [$notification->type, $notification->account_type, $notification->account_id]);
 
+        // 그 이용권의 지난 결제 트레이너는 바꾸지 않는다 (정산은 수업의 trainer_id 로 센다)
         $this->assertEquals($this->kimMinsu->id, $payment->fresh()->trainer_id);
 
+        // 지금 담당과 같으면 아무것도 바뀌지 않는다
         $this->updateCenterUser($centerUser, ['trainer_id' => $parkJungho->id])->assertStatus(200);
         $this->assertEquals(1, Notification::query()->count());
         $this->assertEquals(2, TrainerUser::query()->count());
@@ -1024,6 +1101,7 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_활동중이_아닌_트레이너로_담당_트레이너를_바꿀_수_없다()
     {
+        // 휴직, 퇴사, 다른 센터 소속, 관리자가 탈퇴 처리한 트레이너(소속 행은 ACTIVE 로 남는다), 없는 trainers id
         $onLeave = $this->createTrainer('노수민', [$this->gangnam->id => CenterTrainerStatus::ON_LEAVE]);
         $resigned = $this->createTrainer('조현우', [$this->gangnam->id => CenterTrainerStatus::RESIGNED]);
         $otherCenter = $this->createTrainer('도현', [$this->yeoksam->id => CenterTrainerStatus::ACTIVE]);
@@ -1069,6 +1147,7 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_대기_중인_예약_신청이_있는_PT_이용권의_담당_트레이너를_바꿀_수_없다()
     {
+        // 신청한 트레이너가 그 이용권으로 수업을 만들어, 담당을 바꾼 뒤 수락하면 담당이 아닌 트레이너의 수업이 생긴다 (설계에 없어 더한 거절)
         $parkJungho = $this->createTrainer('박정호', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
         $centerUser = $this->createUnlinkedCenterUser();
         $ptTicket = $this->createKimMinsuTicket($centerUser);
@@ -1085,6 +1164,7 @@ class CenterUsersTest extends BaseTestCase
             ->assertStatus(403)
             ->assertJsonPath('message', '대기 중인 예약 신청이 있어 담당 트레이너를 바꿀 수 없습니다.');
 
+        // 예약 시각이 지난 대기 신청은 수락할 수 없어 막지 않는다 (정해야할것 07-6)
         $ptBooking->update([
             'scheduled_started_at' => today()->subDay()->setTime(19, 0)->format('Y-m-d H:i:s'),
             'scheduled_ended_at' => today()->subDay()->setTime(20, 0)->format('Y-m-d H:i:s'),
@@ -1113,6 +1193,10 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_담당_트레이너를_바꾸는_사이_이용권을_환불하면_바꾸지_않는다()
     {
+        /*
+         * 대표 환불(결제 행, 이용권 순으로 잡는다)이 명부 행을 잡은 때 먼저 끝나 있던 순서를 흉내 낸다. 지금 PT 이용권은 명부 행을 잡은 뒤에 고르고,
+         * 고른 뒤 이용권 행을 잡을 때 환불이 끝난 경우는 잡은 이용권 행의 값으로 다시 본다 (그 사이는 SQLite 테스트 DB 로 재현되지 않는다)
+         */
         $parkJungho = $this->createTrainer('박정호', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
         $centerUser = $this->createUnlinkedCenterUser();
         $ptTicket = $this->createKimMinsuTicket($centerUser);
@@ -1128,6 +1212,7 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_회원을_수정할_때_트레이너_명부_행_같은_번호_명부_행_이용권_센터_순서로_잡는다()
     {
+        // 잠그는 순서는 트레이너, 명부 행, 이용권, 센터다 (00 공통 규칙). 교착은 SQLite 테스트 DB 로 재현되지 않아 잡는 순서만 본다
         $parkJungho = $this->createTrainer('박정호', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
         $centerUser = $this->createUnlinkedCenterUser(['contact' => self::NEW_CONTACT]);
         $ptTicket = $this->createKimMinsuTicket($centerUser);
@@ -1138,6 +1223,7 @@ class CenterUsersTest extends BaseTestCase
             'method' => PaymentMethod::CARD,
         ];
 
+        // 바꿀 번호의 같은 번호 행이 있어 막히는 경우. 고칠 명부 행 다음, 이용권 앞에서 같은 번호 행을 잡는다
         $sameContact = $this->createUnlinkedCenterUser(['contact' => '01087654321']);
         $lockOrder = $this->recordLockOrder(['트레이너' => $parkJungho, '고칠 명부 행' => $centerUser, '같은 번호 명부 행' => $sameContact, '이용권' => $ptTicket, '센터' => $this->gangnam]);
 
@@ -1147,6 +1233,7 @@ class CenterUsersTest extends BaseTestCase
         $this->assertEquals(['트레이너', '고칠 명부 행', '같은 번호 명부 행', '이용권', '센터'], $lockOrder->all());
         $this->assertEquals($this->kimMinsu->id, $ptTicket->fresh()->trainer_id);
 
+        // 같은 번호 행이 없으면 바뀐다. 새 회원권, 결제, 연결은 센터 행을 잡은 뒤에 넣는다
         $sameContact->delete();
         $lockOrder = $this->recordLockOrder(['트레이너' => $parkJungho, '고칠 명부 행' => $centerUser, '이용권' => $ptTicket, '센터' => $this->gangnam], [Membership::class, Payment::class, TrainerUser::class]);
 
@@ -1168,6 +1255,7 @@ class CenterUsersTest extends BaseTestCase
 
         $this->assertEquals(self::NEW_CONTACT, $centerUser->fresh()->contact);
 
+        // 자기 행의 연락처 그대로는 겹치는 것이 아니다
         $this->updateCenterUser($centerUser, ['name' => '정태호'])->assertStatus(200);
     }
 
@@ -1182,6 +1270,7 @@ class CenterUsersTest extends BaseTestCase
 
         $this->assertNotEquals('01087654321', $linked->fresh()->contact);
 
+        // 이름, 이메일은 바꿀 수 있다
         $this->updateCenterUser($linked, ['name' => '이지훈 (센터)', 'email' => 'jihoon@gmail.com'])->assertStatus(200);
         $this->assertEquals('이지훈 (센터)', $linked->fresh()->name);
     }
@@ -1210,12 +1299,14 @@ class CenterUsersTest extends BaseTestCase
 
         $this->actingAs($this->owner)->json('delete', "/api/owner/center-users/{$centerUser->id}")->assertStatus(200);
 
+        // soft delete. 회원권, 이용권, 결제, 트레이너 연결은 남는다
         $this->assertTrue($centerUser->fresh()->trashed());
         $this->assertNotNull($membership->fresh());
         $this->assertNotNull($ptTicket->fresh());
         $this->assertNotNull($trainerUser->fresh());
         $this->assertEquals($centerUser->name, $payment->fresh()->centerUser->name);
 
+        // 대표 회원 목록과 트레이너앱 회원 목록에서 빠진다
         $this->assertEquals([], $this->getCenterUsers()->assertStatus(200)->json('data'));
         $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/users')->assertStatus(200)->assertJsonPath('data', [])->assertJsonPath('total_count', 0);
     }
@@ -1244,6 +1335,7 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 대표는_삭제가_잠금을_기다리는_사이_수업이_생기면_삭제하지_않는다()
     {
+        // 예약 수락(명부 행을 잡고 수업을 만든다)이 먼저 끝난 순서를 흉내 낸다. 명부 행을 잡은 뒤 수업을 본다
         $centerUser = $this->createUnlinkedCenterUser();
         $ptTicket = $this->createKimMinsuTicket($centerUser);
         $this->changeWhenLocked($centerUser, fn () => Lesson::factory()->for($ptTicket)->create());
@@ -1280,6 +1372,7 @@ class CenterUsersTest extends BaseTestCase
             ->assertStatus(200)
             ->assertJsonPath('data.sent_count', 1);
 
+        // 앱과 이어진 행은 건너뛰고, 이어지지 않은 행의 휴대폰으로 앱 설치 안내 문자를 보낸다
         $this->assertCount(1, $this->sms->sentMessages);
         [$contact, $message] = $this->sms->sentMessages[0];
         $this->assertEquals(self::NEW_CONTACT, $contact);
@@ -1287,6 +1380,7 @@ class CenterUsersTest extends BaseTestCase
         $this->assertStringContainsString('스트롱핏 강남점을 선택하시면', $message);
         $this->assertStringEndsWith("\n앱 설치: https://app.prot.co.kr/install?center={$this->gangnam->id}", $message);
 
+        // 명부 행은 바뀌지 않는다
         $this->assertNull($unlinked->fresh()->user_id);
     }
 
@@ -1307,6 +1401,7 @@ class CenterUsersTest extends BaseTestCase
     {
         $unlinked = $this->createUnlinkedCenterUser();
 
+        // 보낸 행은 캐시 키를 남긴다. 키는 Cache::add 로 없을 때만 넣어 같은 행에 두 요청이 동시에 와도 하나만 보낸다 (동시 요청은 테스트로 재현되지 않는다)
         $this->requestLink([$unlinked->id])->assertStatus(200);
         $this->assertTrue(Cache::has(CenterUser::getLinkRequestKey($unlinked->id)));
 
@@ -1316,11 +1411,13 @@ class CenterUsersTest extends BaseTestCase
 
         $this->assertCount(1, $this->sms->sentMessages);
 
+        // 다른 요청이 먼저 키를 넣은 행은 보내지 않는다
         $other = $this->createUnlinkedCenterUser();
         Cache::add(CenterUser::getLinkRequestKey($other->id), true, CenterUser::LINK_REQUEST_DECAY_SECONDS);
         $this->requestLink([$other->id])->assertStatus(403)->assertJsonPath('message', '연동 요청을 보낼 회원이 없습니다.');
         $this->assertCount(1, $this->sms->sentMessages);
 
+        // 하루가 지나면 다시 보낸다 (정해야할것 11-M)
         $this->travel(CenterUser::LINK_REQUEST_DECAY_SECONDS + 1)->seconds();
         $this->requestLink([$unlinked->id])->assertStatus(200);
         $this->assertCount(2, $this->sms->sentMessages);
@@ -1341,6 +1438,7 @@ class CenterUsersTest extends BaseTestCase
             ->assertStatus(403)
             ->assertJsonPath('message', Sms::FAILED_MESSAGE);
 
+        // 보내지 못한 행은 24시간 제한을 남기지 않는다
         $this->assertFalse(Cache::has(CenterUser::getLinkRequestKey($unlinked->id)));
 
         $this->app->instance(Sms::class, $this->sms);
@@ -1358,6 +1456,7 @@ class CenterUsersTest extends BaseTestCase
 
         $this->requestLink([$unlinked->id])->assertStatus(500);
 
+        // 설정을 채운 뒤 바로 다시 보낼 수 있게 24시간 제한을 남기지 않는다
         $this->assertFalse(Cache::has(CenterUser::getLinkRequestKey($unlinked->id)));
         Http::assertNothingSent();
     }
@@ -1392,6 +1491,7 @@ class CenterUsersTest extends BaseTestCase
         $refunded = $this->createUnlinkedCenterUser();
         Membership::factory()->for($refunded)->refunded()->create();
 
+        // 12회를 모두 완료한 12회 이용권 (대표 회원 표 김재현 "12/12 완료")
         $usedUp = $this->createUnlinkedCenterUser();
         $this->createKimMinsuTicket($usedUp, 12, ['lesson_count' => 12]);
 
@@ -1410,10 +1510,12 @@ class CenterUsersTest extends BaseTestCase
         $eightDays = $this->createUnlinkedCenterUser();
         Membership::factory()->for($eightDays)->endingInDays(8)->create();
 
+        // 끝나는 회원권 뒤에 시작 전 재등록 회원권이 있으면 만료 임박이 아니다
         $reRegistered = $this->createUnlinkedCenterUser();
         Membership::factory()->for($reRegistered)->endingInDays(3)->create();
         Membership::factory()->for($reRegistered)->create(['started_on' => today()->addDays(4)->toDateString(), 'ended_on' => today()->addMonths(3)->toDateString()]);
 
+        // 만료 임박이면서 14일 넘게 체크인이 없어도 만료 임박이다 (순서)
         $dormantExpiring = $this->createUnlinkedCenterUser(['joined_on' => today()->subDays(30)->toDateString()]);
         Membership::factory()->for($dormantExpiring)->endingInDays(2)->create();
 
@@ -1436,6 +1538,7 @@ class CenterUsersTest extends BaseTestCase
         Membership::factory()->for($checkedIn13DaysAgo)->create();
         CheckIn::factory()->for($checkedIn13DaysAgo)->daysAgo(13)->create();
 
+        // 체크인이 없으면 가입일로 본다 (오늘 가입은 이용중)
         $joinedToday = $this->createUnlinkedCenterUser();
         Membership::factory()->for($joinedToday)->create();
 
@@ -1449,6 +1552,7 @@ class CenterUsersTest extends BaseTestCase
         $this->assertEquals(UserStatus::ACTIVE, $statuses[$joinedToday->id]);
         $this->assertEquals(UserStatus::DORMANT, $statuses[$joined14DaysAgo->id]);
 
+        // 대표 기준에는 신규가 나오지 않는다
         $this->assertNotContains(UserStatus::NEW, $statuses->all());
     }
 
@@ -1457,6 +1561,7 @@ class CenterUsersTest extends BaseTestCase
     {
         $centerUsers = $this->createStatusCenterUsers();
 
+        // 체크인이 오래된 휴면 회원 (가입일 대신 마지막 체크인으로 본다)
         $checkedInLongAgo = $this->createUnlinkedCenterUser(['joined_on' => today()->subDays(60)->toDateString()]);
         Membership::factory()->for($checkedInLongAgo)->create();
         CheckIn::factory()->for($checkedInLongAgo)->daysAgo(20)->create();
@@ -1468,6 +1573,7 @@ class CenterUsersTest extends BaseTestCase
             $this->assertEquals([$status], $rows->pluck('status')->unique()->values()->all(), $status);
         }
 
+        // 거른 목록을 합치면 전체 목록이다
         $total = collect(UserStatus::getOwnerValues())->sum(fn (string $status) => $this->getCenterUsers(['status' => $status])->json('meta.total'));
         $this->assertEquals(count($centerUsers) + 1, $total);
     }
@@ -1506,6 +1612,7 @@ class CenterUsersTest extends BaseTestCase
         $centerUser = $this->createUnlinkedCenterUser();
         Membership::factory()->for($centerUser)->create(['name' => '정기 1개월', 'ended_on' => today()->addDays(10)->toDateString()]);
         $later = Membership::factory()->for($centerUser)->create(['name' => '정기 3개월', 'ended_on' => today()->addMonths(3)->toDateString()]);
+        // 환불한 회원권은 고르지 않는다
         Membership::factory()->for($centerUser)->refunded()->create(['name' => '정기 12개월', 'ended_on' => today()->addYear()->toDateString()]);
 
         $this->getCenterUsers()
@@ -1517,6 +1624,7 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 데이터에서_지금_PT_이용권과_담당_트레이너와_진행_횟수를_조회할_수_있다()
     {
+        // 박서연 "PT 24회", 담당 김민수 "18/24 진행" (예약해 둔 수업도 진행 횟수에 든다, 정해야할것 00-16)
         $centerUser = $this->createUnlinkedCenterUser(['name' => '박서연']);
         $ptTicket = $this->createKimMinsuTicket($centerUser, 17, ['name' => 'PT 24회', 'lesson_count' => 24]);
         Lesson::factory()->for($ptTicket)->create();
@@ -1555,6 +1663,7 @@ class CenterUsersTest extends BaseTestCase
 
         $rows = collect($this->getCenterUsers()->assertStatus(200)->json('data'))->keyBy('id');
 
+        // 탈퇴한 회원의 행은 user_id 가 그대로이고 user.deleted_at 이 있다 (정해야할것 16-9)
         $this->assertEquals($withdrawn->user_id, $rows[$withdrawn->id]['user_id']);
         $this->assertNotNull($rows[$withdrawn->id]['user']['deleted_at']);
         $this->assertNull($rows[$active->id]['user']['deleted_at']);
@@ -1585,6 +1694,7 @@ class CenterUsersTest extends BaseTestCase
         $this->actingAs($this->admin, 'admin');
         $idsOf = fn (array $query) => collect($this->json('get', '/api/admin/center-users', $query)->assertStatus(200)->json('data'))->pluck('id')->all();
 
+        // 최신순, 센터 이름을 같이 준다
         $this->json('get', '/api/admin/center-users')->assertStatus(200)->assertJsonPath('data.0.center.name', '스트롱핏 역삼점');
         $this->assertEquals([$yeoksamCenterUser->id, $jungTaewoo->id, $parkSeoyeon->id], $idsOf([]));
 
@@ -1594,6 +1704,7 @@ class CenterUsersTest extends BaseTestCase
         $this->assertEquals([$yeoksamCenterUser->id, $jungTaewoo->id], $idsOf(['started_at' => '2026-04-01', 'ended_at' => '2026-05-20']));
         $this->assertEquals([$parkSeoyeon->id, $yeoksamCenterUser->id, $jungTaewoo->id], $idsOf(['order_by' => 'joined_on', 'order_direction' => 'asc']));
 
+        // 허용하지 않은 칸으로는 정렬하지 않는다
         $this->json('get', '/api/admin/center-users', ['order_by' => 'contact'])->assertStatus(422);
     }
 
@@ -1604,6 +1715,7 @@ class CenterUsersTest extends BaseTestCase
         $centerUser->user->withdraw(null);
         $centerUser->delete();
 
+        // 지운 행도 연다. 이어진 회원 계정은 탈퇴한 계정도 싣는다
         $this->actingAs($this->admin, 'admin')
             ->json('get', "/api/admin/center-users/{$centerUser->id}")
             ->assertStatus(200)
@@ -1654,6 +1766,8 @@ class CenterUsersTest extends BaseTestCase
     #[\PHPUnit\Framework\Attributes\Test]
     public function 관리자도_예정_수업이_있는_회원은_삭제할_수_없다()
     {
+        // 대표 삭제와 같다 (정해야할것 11-L). 지운 회원의 예정 수업은 트레이너 일정에 남고 수업 30분 전 알림도 간다
+        // 고른 회원 중 하나라도 걸리면 하나도 지우지 않는다 (센터 일괄 삭제와 같다)
         $centerUser = $this->createUnlinkedCenterUser();
         $other = $this->createUnlinkedCenterUser();
         $ptTicket = $this->createKimMinsuTicket($centerUser);

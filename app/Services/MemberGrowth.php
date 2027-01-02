@@ -11,12 +11,22 @@ use App\Models\XpHistory;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
+/*
+ * 회원 성장: 출석으로 쌓는 경험치(XP)와 칭호 (Figma 수정본 경험치와 칭호 안내 1030:3255, 신규 페이지 출석, 포인트, 칭호 운영안 477:2582)
+ * - 한국 시간 하루 첫 센터 출석(인증 출석)에 10 XP. 같은 날 다시 출석해도(다른 센터 포함) 하루로 센다
+ * - 월~일 중 서로 다른 3일에 출석하면 한 주 달성이다. 이어서 달성한 주가 2주가 되면 +20 XP, 4주가 되면 +50 XP 이고 그 주 세 번째 출석에 준다
+ *   4주차에는 4주 보너스만 주고 다음 주부터 새 회차를 센다. 달성하지 못하고 지난 주가 있으면 이어진 주 수만 처음부터 다시 센다
+ * - XP 는 쓰지 않고 줄지 않는다. 계정 단위로 쌓아서 헬스장을 바꿔도 이어진다 (정해야할것 회원-19)
+ * 값은 회원의 출석 기록(모든 센터 명부 행, 지운 명부 행 포함)에서 그때 센다. 칭호를 얻은 회원 수를 세려고 누적 XP 와 출석일은 users 에도 남긴다 (User::refreshGrowth)
+ */
 class MemberGrowth
 {
     const CHECK_IN_XP = 10;
 
+    // 한 주 달성에 필요한 서로 다른 출석일
     const WEEKLY_GOAL_DAYS = 3;
 
+    // 이어서 달성한 주 수 => 그 주에 주는 보너스 XP. 마지막 주(4주)를 채우면 다음 주부터 새 회차다
     const STREAK_BONUS_XP = [2 => 20, 4 => 50];
 
     const STREAK_CYCLE_WEEKS = 4;
@@ -120,6 +130,7 @@ class MemberGrowth
             return ['streak_weeks' => 0, 'this_week_count' => 0, 'today_bonus_weeks' => null];
         }
 
+        // 주(월요일 날짜) => 그 주에 출석한 날 (날짜 순)
         $datesByWeek = $attendanceDates->groupBy(fn (string $date) => Carbon::parse($date)->startOfWeek(Carbon::MONDAY)->toDateString());
 
         $streakWeeks = 0;
@@ -131,6 +142,7 @@ class MemberGrowth
             $isCurrentWeek = $week->equalTo($currentWeek);
 
             if ($weekDates->count() < self::WEEKLY_GOAL_DAYS) {
+                // 지난 주를 달성하지 못했으면 이어진 주 수를 처음부터 센다. 이번 주는 아직 끝나지 않아 끊지 않는다
                 if (!$isCurrentWeek) {
                     $streakWeeks = 0;
                 }
@@ -144,6 +156,7 @@ class MemberGrowth
                 $todayBonusWeeks = $streakWeeks;
             }
 
+            // 4주를 채우면 다음 주부터 새 회차다. 채운 주가 이번 주면 이번 주 동안은 4주 연속으로 보인다
             if ($streakWeeks === self::STREAK_CYCLE_WEEKS) {
                 $isCycleCompletedThisWeek = $isCurrentWeek;
                 $streakWeeks = 0;

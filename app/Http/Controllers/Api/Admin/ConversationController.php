@@ -10,6 +10,11 @@ use App\Models\Conversation;
 use App\Models\ConversationReport;
 use Illuminate\Database\Eloquent\Builder;
 
+/*
+ * 대화 목록과 상세. 대화는 회원, 트레이너, 대표, 수업 종료가 만들어 등록이 없고,
+ * 주고받은 기록이라 관리자가 고치거나 지우지 않는다. 공용 PATCH /api/admin/update 도 막는다 (AdminUtilController)
+ * 회원, 트레이너가 신고한 대화는 처리 상태로 걸러 처리 완료로 바꾼다 (사용자 지시 12-14)
+ */
 class ConversationController extends ApiController
 {
     public function index(ConversationRequest $request)
@@ -40,6 +45,7 @@ class ConversationController extends ApiController
         // 처리 전 긴급 신고가 있는 대화를 정렬 조건과 상관없이 먼저 보인다
         $query->orderByDesc('is_urgent');
 
+        // 목록 헤더 클릭 정렬. 허용 컬럼만 받는다 (ConversationRequest 의 order_by)
         $this->sortByRequest($query, $request);
 
         return ConversationResource::collection($query->paginate($request->per_page ?? 10));
@@ -72,6 +78,8 @@ class ConversationController extends ApiController
         return $this->failed($conversation->getOriginalRejectedMessage(auth()->user()) ?? Admin::APPROVAL_NEEDED_MESSAGE);
     }
 
+    /** 신고 처리 완료. 관리자가 상세에서 본 신고(last_report_id 까지)를 지금 처리한 것으로 바꾼다. 보는 사이 들어온 신고는 처리 전으로 남는다. 처리한 뒤에는 같은 대화를 다시 신고할 수 있고, 탈퇴한 사람의 메시지도 지워진다 (ErasesPersonalInfo)
+     */
     public function handleReports(ConversationRequest $request, Conversation $conversation)
     {
         if ($conversation->assigned_admin_id !== auth()->id()) {
