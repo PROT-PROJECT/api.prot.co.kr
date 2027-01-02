@@ -96,9 +96,11 @@ class ConversationController extends ApiController
 
     private function findWithHeader(int $conversationId): Conversation
     {
-        return Conversation::query()
+        $conversation = Conversation::query()
             ->with(['centerUser', 'trainer', 'owner'])
             ->withBlockId(auth()->id())
             ->findOrFail($conversationId);
+
+        return $conversation->setAttribute('is_trainer_resigned', (int) $conversation->isTrainerResigned());
     }
 }

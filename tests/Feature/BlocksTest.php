@@ -385,4 +385,18 @@ class BlocksTest extends BaseTestCase
 
         $this->json('post', '/api/blocks', ['trainer_id' => $former->id])->assertStatus(200);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function 차단_목록은_퇴사한_지점의_명부_이름을_쓰지_않는다()
+    {
+        $this->user->update(['name' => '계정이름']);
+        $this->createConversation($this->leeJihoon, $this->kimMinsu);
+        $this->leeJihoon->update(['name' => '명부이름']);
+        $this->actingAs($this->kimMinsu)->json('post', '/api/trainer/blocks', ['center_user_id' => $this->leeJihoon->id])->assertStatus(200);
+        $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/blocks')->assertJsonPath('data.0.name', '명부이름');
+
+        $this->kimMinsu->centerTrainers()->where('center_id', $this->gangnam->id)->update(['status' => \App\Enums\CenterTrainerStatus::RESIGNED]);
+
+        $this->actingAs($this->kimMinsu)->json('get', '/api/trainer/blocks')->assertJsonPath('data.0.name', '계정이름');
+    }
 }
