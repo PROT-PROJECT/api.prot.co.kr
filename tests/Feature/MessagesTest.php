@@ -8,6 +8,8 @@ use App\Enums\LessonSatisfaction;
 use App\Enums\LessonStatus;
 use App\Enums\MessageType;
 use App\Enums\NotificationType;
+use App\Enums\PtBookingStatus;
+use App\Enums\TrainerUserSource;
 use App\Models\Block;
 use App\Models\Center;
 use App\Models\CenterUser;
@@ -15,6 +17,8 @@ use App\Models\Conversation;
 use App\Models\Lesson;
 use App\Models\Message;
 use App\Models\Notification;
+use App\Models\PtBooking;
+use App\Models\TrainerUser;
 use App\Models\Owner;
 use App\Models\PtTicket;
 use App\Models\PushToken;
@@ -71,6 +75,51 @@ class MessagesTest extends BaseTestCase
         $ptTicket = PtTicket::factory()->for($centerUser ?? $this->leeJihoon)->create(['trainer_id' => ($trainer ?? $this->kimMinsu)->id]);
 
         return Lesson::factory()->for($ptTicket)->completed()->create($attributes);
+    }
+
+    public function test_send_requires_assigned_trainer_but_history_and_lesson_notices_remain(): void
+    {
+        // PT 이용권이 끝났고 남은 수업, 대기 신청이 없다
+        $ptTicket = PtTicket::factory()->for($this->leeJihoon)->create(['trainer_id' => $this->kimMinsu->id, 'expired_on' => '2026-05-11']);
+        $this->createMessage($this->conversation, $this->kimMinsu);
+
+        $this->sendMessage($this->user, $this->conversation, ['type' => MessageType::TEXT, 'body' => '안녕하세요'])->assertForbidden()->assertJsonPath('message', Conversation::UNASSIGNED_TRAINER_MESSAGE);
+        $this->sendMessage($this->kimMinsu, $this->conversation, ['type' => MessageType::TEXT, 'body' => '안녕하세요'])->assertForbidden()->assertJsonPath('message', Conversation::UNASSIGNED_USER_MESSAGE);
+
+        foreach ([$this->user, $this->kimMinsu] as $account) {
+            $this->getMessages($account, $this->conversation)->assertOk()->assertJsonCount(1, 'data');
+            $this->actingAs($account)->json('get', self::getPathPrefix($account) . "/conversations/{$this->conversation->id}")->assertJsonPath('data.is_unassigned', 1);
+        }
+
+        // 지난 대화가 있으면 메시지 버튼으로 다시 열 수 있다
+        $this->actingAs($this->user)->json('post', '/api/conversations', ['trainer_id' => $this->kimMinsu->id])->assertJsonPath('data.id', $this->conversation->id);
+        $this->actingAs($this->kimMinsu)->json('post', '/api/trainer/conversations', ['center_user_id' => $this->leeJihoon->id])->assertJsonPath('data.id', $this->conversation->id);
+
+        // 마지막 수업의 일지는 담당이 끝난 뒤에도 도착한다
+        $lesson = Lesson::factory()->for($ptTicket)->completed()->create();
+        $this->assertNotNull(Conversation::sendLessonNotice($lesson, MessageType::JOURNAL_ARRIVED));
+    }
+
+    public function test_open_and_buttons_require_assigned_trainer_when_there_is_no_conversation(): void
+    {
+        $this->conversation->delete();
+        TrainerUser::query()->delete();
+        TrainerUser::query()->create(['trainer_id' => $this->kimMinsu->id, 'center_user_id' => $this->leeJihoon->id, 'source' => TrainerUserSource::TICKET]);
+
+        $this->actingAs($this->user)->json('post', '/api/conversations', ['trainer_id' => $this->kimMinsu->id])->assertJsonPath('message', Conversation::UNASSIGNED_TRAINER_MESSAGE);
+        $this->actingAs($this->kimMinsu)->json('post', '/api/trainer/conversations', ['center_user_id' => $this->leeJihoon->id])->assertJsonPath('message', Conversation::UNASSIGNED_USER_MESSAGE);
+        $this->actingAs($this->user)->json('get', "/api/trainers/{$this->kimMinsu->id}")->assertJsonPath('data.can_message', 0);
+        $this->actingAs($this->kimMinsu)->json('get', "/api/trainer/users/{$this->leeJihoon->id}")->assertJsonPath('data.can_message', 0);
+        $this->assertDatabaseCount('conversations', 0);
+
+        // 처음 신청한 회원은 연결 행이 없어도 대기 신청이 있으면 담당이다
+        TrainerUser::query()->delete();
+        PtBooking::factory()->create(['center_id' => $this->gangnam->id, 'center_user_id' => $this->leeJihoon->id, 'trainer_id' => $this->kimMinsu->id, 'status' => PtBookingStatus::PENDING]);
+
+        $this->actingAs($this->user)->json('get', "/api/trainers/{$this->kimMinsu->id}")->assertJsonPath('data.can_message', 1);
+        $conversationId = $this->actingAs($this->user)->json('post', '/api/conversations', ['trainer_id' => $this->kimMinsu->id])->assertJsonPath('success', true)->json('data.id');
+        $this->sendMessage($this->user, Conversation::findOrFail($conversationId), ['type' => MessageType::TEXT, 'body' => '안녕하세요'])->assertJsonPath('success', true);
+        $this->sendMessage($this->kimMinsu, Conversation::findOrFail($conversationId), ['type' => MessageType::TEXT, 'body' => '반갑습니다'])->assertJsonPath('success', true);
     }
 
     private function createPushToken(User|Trainer|Owner $account): PushToken
@@ -404,6 +453,7 @@ class MessagesTest extends BaseTestCase
     public function 트레이너는_회원과_대화를_열_수_있다()
     {
         $jungTaeho = $this->createCenterUser($this->gangnam->id, '정태호');
+        TrainerUser::query()->create(['trainer_id' => $this->kimMinsu->id, 'center_user_id' => $jungTaeho->id, 'source' => TrainerUserSource::CODE]);
 
         $data = $this->actingAs($this->kimMinsu)->json('post', '/api/trainer/conversations', ['center_user_id' => $jungTaeho->id])->assertStatus(200)->json('data');
 

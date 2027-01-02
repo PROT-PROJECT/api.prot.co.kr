@@ -31,6 +31,7 @@ class ConversationResource extends JsonResource
                 fn () => $this->block_id,
             ),
             'is_trainer_resigned' => $this->whenHas('is_trainer_resigned'),
+            'is_unassigned' => $this->whenHas('is_unassigned'),
             'report_count' => $this->whenCounted('reports'),
             'pending_report_count' => $this->whenHas('pending_reports_count'),
             'is_urgent' => $this->whenHas('is_urgent', fn ($value) => (bool) $value),

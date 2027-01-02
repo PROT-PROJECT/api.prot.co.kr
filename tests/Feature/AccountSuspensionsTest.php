@@ -11,7 +11,6 @@ use App\Models\ContactVerification;
 use App\Models\ConversationReport;
 use App\Models\PushToken;
 use App\Models\Trainer;
-use App\Models\TrainerUser;
 use App\Models\User;
 use App\Utils\Constants;
 use Illuminate\Testing\TestResponse;
@@ -302,7 +301,6 @@ class AccountSuspensionsTest extends BaseTestCase
     public function 정지된_트레이너는_회원앱_목록과_프로필과_예약에서_제외된다()
     {
         $lee = $this->createTrainer('이서준', [$this->gangnam->id => CenterTrainerStatus::ACTIVE]);
-        TrainerUser::factory()->create(['trainer_id' => $this->kimMinsu->id, 'center_user_id' => $this->leeJihoon->id]);
         $listedIds = fn (array $query = []) => collect($this->actingAs($this->user, 'api')->json('get', '/api/trainers', $query)->assertStatus(200)->json('data'))->pluck('id')->all();
         $this->assertEqualsCanonicalizing([$this->kimMinsu->id, $lee->id], $listedIds());
         $this->assertEquals([$this->kimMinsu->id], $listedIds(['is_mine' => 1]));

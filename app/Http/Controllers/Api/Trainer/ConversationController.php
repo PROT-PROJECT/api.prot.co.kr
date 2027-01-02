@@ -46,6 +46,10 @@ class ConversationController extends ApiController
             return $this->failed(Conversation::UNLINKED_USER_MESSAGE);
         }
 
+        if (!Conversation::canEnter(auth()->id(), $centerUser->id)) {
+            return $this->failed(Conversation::UNASSIGNED_USER_MESSAGE);
+        }
+
         $conversation = Conversation::open($center, ConversationType::USER_TRAINER, $centerUser, auth()->user());
 
         return $this->success(ConversationResource::make($conversation->load('centerUser')));
@@ -60,6 +64,7 @@ class ConversationController extends ApiController
             ->with(['centerUser', 'owner'])
             ->withTrainerBlockId(auth()->id())
             ->findOrFail($conversation->id);
+        $conversation->setAttribute('is_unassigned', (int) $conversation->isUnassigned());
 
         return $this->success(ConversationResource::make($conversation));
     }

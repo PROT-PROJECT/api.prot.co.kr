@@ -13,6 +13,7 @@ class TrainerDetailResource extends JsonResource
         return [
             'id' => $this->id,
             'name' => $this->name,
+            'can_message' => $this->whenHas('can_message'),
             'gender' => $this->gender,
             'img' => $this->img()->useMedia(),
             'trainer_profile' => TrainerProfileResource::make($this->trainerProfile),

@@ -8,6 +8,7 @@ use App\Enums\ConversationReportStatus;
 use App\Enums\ConversationType;
 use App\Enums\MessageType;
 use App\Enums\NotificationType;
+use App\Enums\PtBookingStatus;
 use App\Events\MessageSent;
 use App\Services\Notifier;
 use App\Traits\FiltersByDays;
@@ -25,6 +26,10 @@ class Conversation extends BaseModel
 
     const CANNOT_SEND_MESSAGE = '대화할 수 없는 상대입니다.';
     const RESIGNED_TRAINER_MESSAGE = '퇴사한 트레이너에게는 메시지를 보낼 수 없습니다.';
+
+    const UNASSIGNED_TRAINER_MESSAGE = '담당 트레이너에게만 메시지를 보낼 수 있습니다.';
+
+    const UNASSIGNED_USER_MESSAGE = '담당 회원에게만 메시지를 보낼 수 있습니다.';
 
     const NOT_CENTER_TRAINER_MESSAGE = '지금 헬스장의 트레이너가 아닙니다.';
 
@@ -111,6 +116,26 @@ class Conversation extends BaseModel
         return $this->trainer_id !== null && !CenterTrainer::query()->whereWorking($this->center_id, $this->trainer_id)->exists();
     }
 
+    // 담당: TrainerUser::whereOngoing. 처음 신청한 회원은 수락 전까지 연결 행이 없어 대기 신청은 따로 본다
+    public static function isAssigned(int $trainerId, int $centerUserId): bool
+    {
+        return TrainerUser::query()->where('trainer_id', $trainerId)->where('center_user_id', $centerUserId)->whereOngoing()->exists()
+            || PtBooking::query()->where('trainer_id', $trainerId)->where('center_user_id', $centerUserId)->where('status', PtBookingStatus::PENDING)->exists();
+    }
+
+    // 대화를 열 수 있는지. 담당이 아니어도 이미 있는 대화는 지난 내용을 보게 연다
+    public static function canEnter(int $trainerId, int $centerUserId): bool
+    {
+        return static::isAssigned($trainerId, $centerUserId)
+            || static::query()->where('type', ConversationType::USER_TRAINER)->where('trainer_id', $trainerId)->where('center_user_id', $centerUserId)->exists();
+    }
+
+    // 담당이 아닌 회원과 트레이너의 대화는 읽기만 한다. 수업 안내 카드(sendLessonNotice)는 이 확인을 거치지 않는다
+    public function isUnassigned(): bool
+    {
+        return $this->type === ConversationType::USER_TRAINER && !static::isAssigned($this->trainer_id, $this->center_user_id);
+    }
+
     public function canSend(): bool
     {
         if ($this->center->trashed()) {
@@ -192,6 +217,10 @@ class Conversation extends BaseModel
             if ($status === CenterTrainerStatus::RESIGNED) {
                 return self::RESIGNED_TRAINER_MESSAGE;
             }
+        }
+
+        if ($this->isUnassigned()) {
+            return $sender instanceof Trainer ? self::UNASSIGNED_USER_MESSAGE : self::UNASSIGNED_TRAINER_MESSAGE;
         }
 
         return $this->sendMessage($sender, $data);
